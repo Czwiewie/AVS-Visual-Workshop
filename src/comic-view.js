@@ -211,7 +211,11 @@ export function createComicView({host,field,library,isActive,busy,sceneSelection
     }
 
     function editPanel(target,id,edit,updateEditor=false) {
-        return save(target,record=>({...record,panels:record.panels.map(panel=>panel.id===id ? edit(panel) : panel)}),[],updateEditor)
+        return save(target,record=>({...record,panels:record.panels.map(panel=>{
+            if(panel.id!==id)return panel;
+            const updated=edit(panel);
+            return updated?.scene ? {...updated,scene:retainSceneStructure(panel.scene,updated.scene)} : updated;
+        })}),[],updateEditor)
             .catch(()=>{});
     }
     function editLetter(target,id,index,changes) {
@@ -487,3 +491,4 @@ export function createComicView({host,field,library,isActive,busy,sceneSelection
     }
     return {bind,refresh,availability,queueSnapshot,imageForEdit,saveImageEdit,invalidate() { session=null; readVersion++; paintVersion++; }};
 }
+import {retainSceneStructure} from './scene-plan-state.js';

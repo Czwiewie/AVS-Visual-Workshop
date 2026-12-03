@@ -1,4 +1,5 @@
 import {identityCaption} from './identity.js';
+import {renderSceneStructure} from './scene-structure.js';
 
 export const SHOT_FIELDS = {framing:'景别', camera:'视角与机位', layout:'构图', focus:'视觉焦点', lighting:'光线'};
 export const SHOT_ROLE_FIELDS = {outfit:'这一幕的穿搭', pose:'动作与姿势', expression:'表情', gaze:'视线'};
@@ -8,20 +9,35 @@ export const SHOT_SIDES = {auto:'自动', left:'左', center:'中', right:'右'}
 export const SHOT_DEPTHS = {auto:'自动', foreground:'前景', midground:'中景', background:'后景'};
 
 const shotText = (value, max = 280) => typeof value === 'string' ? value.trim().replace(/\s+/g,' ').slice(0,max) : '';
-const shotFields = (value, fields) => Object.fromEntries(Object.keys(fields).map(key => [key,shotText(value?.[key])]));
+const shotFields = (value, fields) => Object.fromEntries(Object.keys(fields).map(key => {
+    const text=shotText(value?.[key],281);
+    if(text.length>280)throw Error(fields[key]+'超过 280 字符，请保留关键镜头或接触信息后重试。');
+    return [key,text];
+}));
 const shotOption = (value, choices) => Object.hasOwn(choices,value) ? value : 'auto';
 const roleFields = (role,index) => Object.fromEntries(Object.keys(SHOT_ROLE_FIELDS).map(key => {
     const limit = SHOT_ROLE_LIMITS[key];
     const text = shotText(role?.[key],limit+1);
-    if (key==='outfit' && text.length>limit) {
+    if (text.length>limit) {
+        if(key!=='outfit')throw Error('第 '+(index+1)+' 个人物的'+SHOT_ROLE_FIELDS[key]+'超过 '+limit+' 字符，请精简关键动作后重试。');
         throw Error('第 ' + (index+1) + ' 个人物的穿搭描述超过 ' + limit + ' 字符。请精简为短摘要，保留服饰、配饰、鞋履及材质要点后重试。');
     }
     return [key,key==='outfit' ? text : text.slice(0,limit)];
 }));
 
+export function assertCoherentFraming(framing) {
+    // Only reject explicit standalone mutually exclusive distances. Natural
+    // descriptions and negated crop directions remain the planner's concern.
+    const clauses=String(framing ?? '').toLowerCase().replace(/_/g,' ').split(/[,;；，]/).map(value=>value.trim());
+    const full=clauses.some(value=>/^(?:full[- ]body|wide shot|very wide shot|scene[- ]wide view|panoramic view)$/.test(value));
+    const close=clauses.some(value=>/^(?:close[- ]?up|extreme close[- ]?up|headshot|upper body|bust shot|face only)$/.test(value));
+    if(full && close)throw Error('镜头方案同时包含近景和全身或远景，请保留一种能交代关键动作的景别。');
+}
+
 export function normalizeShot(plan, characters) {
     if (!plan.shot) return {};
     const shot = shotFields(plan.shot,SHOT_FIELDS);
+    assertCoherentFraming(shot.framing);
     if (!shot.framing || !shot.focus) throw Error('结构化镜头须包含景别和视觉焦点。');
     const ids = new Set();
     for (const [index, role] of characters.entries()) {
@@ -53,7 +69,8 @@ const screenSide = role => role.side && role.side !== 'auto' ? role.side : '';
 const screenDepth = role => role.depth && role.depth !== 'auto' ? role.depth : '';
 
 export function renderShot(plan, protocol) {
-    if (!plan.shot) return plan;
+    if (!plan.shot) return renderSceneStructure(plan,protocol);
+    assertCoherentFraming(plan.shot.framing);
     const tagMode = protocol === 'nai';
     const {framing,camera,layout,focus,lighting} = plan.shot;
     const roles = new Map(plan.characters.map((role,index) => [role.id,{...role,number:index+1}]));
@@ -94,5 +111,5 @@ export function renderShot(plan, protocol) {
         return {...role,positive:shotList(fixed,role.outfit,role.pose,role.expression,role.gaze,
             leftRight && (leftRight === 'center' ? 'centered in the frame' : 'on the ' + leftRight),depth && 'in the ' + depth,...actions)};
     });
-    return {...plan,base,characters};
+    return renderSceneStructure({...plan,base,characters},protocol);
 }

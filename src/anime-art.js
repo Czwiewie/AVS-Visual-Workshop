@@ -1,5 +1,6 @@
 import {compileArtistTemplate} from './artist-template.js';
 import {REFERENCE_TECHNIQUE_FIELDS,REFERENCE_NAI_TAG_FIELDS,REFERENCE_SIGNATURE_FIELDS} from './style-analysis.js';
+import {transformSceneStructure} from './scene-structure.js';
 export {REFERENCE_TECHNIQUE_FIELDS,REFERENCE_NAI_TAG_FIELDS,REFERENCE_SIGNATURE_FIELDS} from './style-analysis.js';
 
 const LEGACY_TAGS = '2d anime illustration, azur lane style, anime game key visual, fine tapered lineart, layered cel shading, painted fabric highlights, graphic hair highlights';
@@ -61,6 +62,18 @@ const ART_DIRECTION = 'Create one original hand-drawn 2D anime illustration that
 const ART_PRIORITY = 'This is the highest-priority art direction. Interpret all subjects, surfaces and light as drawn anime. Keep the story’s cast, costume, proportions, pose, palette, setting and planned framing. Draw scene-specific objects and equipment. Treat lenses, focus, grain and lighting references as visible effects to paint in 2D. Apply product-ad polish only to the edges and reflections of selected objects.';
 const DEFAULT_FOCUS_PROSE = 'Concentrate the finest detail and sharpest contrast on the face, expression and important action. Keep background layers and peripheral effects subordinate, while preserving the setting and framing.';
 const DIRECTED_FOCUS_PROSE = 'Concentrate detail and contrast on the specified visual focus, whether it is a person, object or setting. Keep other elements subordinate and honor the stated scene exclusions.';
+const SCENE_FOCUS = {
+    action:{tag:'action focal point',prose:'Concentrate detail and contrast on the planned action, body orientation and key contact points. Keep the necessary supporting surfaces, object parts and surrounding space readable at the planned scale.'},
+    environment:{tag:'environment focal point',prose:'Concentrate detail and contrast on the planned environment, its spatial layers, structural boundaries and visible clearances. Keep any people at their planned relative scale and retain the stated room or landscape extent.'},
+    object:{tag:'object focal point',prose:'Concentrate detail and contrast on the named focal object, its structure, material, attachments and key contact points. Keep any people and surrounding setting at the planned relative scale.'},
+    balanced:{tag:'balanced scene composition',prose:'Distribute detail and contrast according to the planned relationships between people, objects and setting. Keep the important action and the necessary environmental structure readable together.'}
+};
+function sceneFocus(plan, tagMode = false) {
+    if (plan.userDirected) return tagMode ? '' : DIRECTED_FOCUS_PROSE;
+    const focus = SCENE_FOCUS[plan.sceneStructure?.intent];
+    if (focus) return tagMode ? focus.tag : focus.prose;
+    return plan.characters.length ? tagMode ? DEFAULT_FOCUS_TAG : DEFAULT_FOCUS_PROSE : '';
+}
 const DRAWING_FINISH = 'Draw fine tapered outlines, darker accents at contact and overlap, and colored inner lines. Use perspective, occlusion and a few broad light and shadow shapes for volume. Keep crisp shadow edges at cast shadows and folds under pressure, with soft painted color transitions and restrained colored bounce on gently rounded planes. Light the scene from a coherent direction. Shape visible light effects with clear silhouettes, drawn strokes and gaps.';
 const FIGURE_FINISH = 'Draw unmistakably anime facial features with a defined upper lash line, simplified nose and mouth, layered irises and small graphic catchlights. Group hair into distinct locks with broad painted highlights interrupted at overlap. Keep cheeks, shoulders and hands softly full through warm ivory planes, light peach halftones and small dewy highlights. Use narrow painted shadows under the fringe, chin and cuffs. Make fingers and their contact with props legible.';
 const UNSTRUCTURED_FIGURE_FINISH = 'Draw any people specified in the scene with clearly anime facial features, simple drawn nose and mouth, light peach halftones and small painted skin highlights. Use shallow, selective blends on the cheek and hands.';
@@ -185,11 +198,15 @@ function selectedStyleScene(plan) {
         ...Object.fromEntries(keys.filter(key=>typeof entry[key]==='string').map(key=>[key,stripWorkshopRendering(entry[key])]))};
     return {...fields(plan,['base']),
         shot:fields(plan.shot,['framing','camera','layout','focus','lighting']),
+        ...(plan.sceneStructure && {sceneStructure:transformSceneStructure(plan.sceneStructure,stripWorkshopRendering)}),
         characters:Array.isArray(plan.characters)?plan.characters.map(role=>
             fields(role,['positive','outfit','pose','expression','gaze'])):plan.characters,
         interactions:Array.isArray(plan.interactions)?plan.interactions.map(relation=>
             fields(relation,['action','response','object','contact'])):plan.interactions};
 }
+// Clean structured scene text before it is expanded into labelled sentences.
+// Keep the selected reference/artist source itself outside this cleanup.
+export const cleanSelectedStyleScene = selectedStyleScene;
 
 function stripArtistOverrides(value) {
     if (typeof value !== 'string') return value;
@@ -212,6 +229,7 @@ export function filterArtistPlannerScene(plan) {
     if (!plan || typeof plan !== 'object') return plan;
     return {...stripArtistFields(plan,['base','negative']),
         shot:stripArtistFields(plan.shot,['framing','camera','layout','focus','lighting']),
+        ...(plan.sceneStructure && {sceneStructure:transformSceneStructure(plan.sceneStructure,stripArtistOverrides)}),
         characters:Array.isArray(plan.characters) ? plan.characters.map(role=>
             stripArtistFields(role,['positive','negative','outfit','pose','expression','gaze'])) : plan.characters,
         interactions:Array.isArray(plan.interactions) ? plan.interactions.map(relation=>
@@ -258,7 +276,8 @@ function unpackArtPlan(plan) {
         ...[ANIME_TAGS,[...ANIME_TAGS,...CHARACTER_FINISH_TAGS],PREVIOUS_BASE_TAGS,
             [...PREVIOUS_BASE_TAGS,...PREVIOUS_CHARACTER_TAGS],PREVIOUS_ANIME_TAGS,
             PREVIOUS_SPLASH_TAGS,[...PREVIOUS_SPLASH_TAGS,...PREVIOUS_SPLASH_CHARACTER_TAGS]]
-            .flatMap(tags=>[[...tags,DEFAULT_FOCUS_TAG].join(', '),tags.join(', ')]),LEGACY_TAGS
+            .flatMap(tags=>[DEFAULT_FOCUS_TAG,...Object.values(SCENE_FOCUS).map(focus=>focus.tag),'']
+                .map(focus=>[...tags,...(focus?[focus]:[])].join(', '))),LEGACY_TAGS
     ].sort((a,b)=>b.length-a.length)
         .find(prefix => plan.base?.startsWith(prefix + ', '));
     if (tagPrefix) {
@@ -314,7 +333,7 @@ export function animeTagPlan(input, style) {
     const textileTags = TEXTILE_FINISH_TAGS.filter(([pattern]) => pattern.test(visibleMaterials)).map(([,tag]) => tag);
     return {
         base:artTags([...ANIME_TAGS,...(hasFigure ? CHARACTER_FINISH_TAGS : []),
-            !plan.userDirected && plan.characters.length ? DEFAULT_FOCUS_TAG : '',...textileTags,base,
+            sceneFocus(plan,true),...textileTags,base,
             accents.length ? NAI_REFERENCE_WEIGHT + accents.join(', ') + '::' : '']),
         negative:artTags([...ANIME_EXCLUSIONS,approvedNegative(plan.negative)]),
         characters
@@ -535,10 +554,11 @@ export function animeProsePlan(input, style, protocol, separateNegative = false)
         const negative = separateNegative ? '' : roleNegatives[index];
         return 'Subject ' + (index+1) + ' in the scene. ' + positive + (negative ? ' Avoid for this subject: ' + negative : '');
     });
-    const focus = plan.userDirected ? DIRECTED_FOCUS_PROSE : plan.characters.length ? DEFAULT_FOCUS_PROSE : '';
+    const focus = sceneFocus(plan);
     const empty = !plan.characters.length && EMPTY_SCENE.test(base);
     const figure = plan.characters.length || FIGURE_SUBJECT.test(base) ? FIGURE_FINISH : UNSTRUCTURED_FIGURE_FINISH;
-    const finish = [DRAWING_FINISH,!empty && figure,MATERIAL_FINISH,!plan.characters.length && ENVIRONMENT_FINISH,focus,PROVIDER_FINISH[protocol]]
+    const spatialSetting = plan.sceneStructure && plan.sceneStructure.intent !== 'character';
+    const finish = [DRAWING_FINISH,!empty && figure,MATERIAL_FINISH,(!plan.characters.length || spatialSetting) && ENVIRONMENT_FINISH,focus,PROVIDER_FINISH[protocol]]
         .filter(Boolean).join(' ');
     return {
         base:[ART_DIRECTION, ART_PRIORITY, 'Scene to illustrate: ' + base, ...subjects, finish,

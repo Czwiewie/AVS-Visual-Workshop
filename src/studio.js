@@ -40,10 +40,13 @@ import {createVibeView} from './vibe-view.js';
 import {fingerprintReference} from './reference-image.js';
 import {geminiImageTransport,geminiImagePath} from './image-providers.js';
 import {createNaiStyleCache} from './nai-style-cache.js';
+import {scenePlanKey,sceneStructureSummary} from './scene-plan-state.js';
+import {normalizeStoredReferenceStyles} from './reference-style-state.js';
+import {styleImagePreference,wantsStyleImage} from './request-style-trace.js';
 
 export function installStudio(host, owner, kind, css) {
     const {document, Option, MutationObserver, Image, URL} = host;
-    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.4.0';
+    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.4.2';
     const existing = host[slot];
     if (existing) {
         const order = version.localeCompare(existing.version ?? '', 'en', {numeric:true});
@@ -107,6 +110,7 @@ export function installStudio(host, owner, kind, css) {
     let pickedPassage, pickingSource, recovery, passageStart = -1;
     let briefSource, briefRetry;
     let lastNaiPortrait, draftStyle, draftReference, draftUserDirected = false, artistDraftTemplate, qualityTouched=false;
+    let draftSceneStructure,draftSceneStructureKey;
     const thumbnailUrls = [];
     const roleBindings = new WeakMap();
     const requestLog = {};
@@ -306,10 +310,12 @@ export function installStudio(host, owner, kind, css) {
         for (const kind of keyKinds) connection[kind + 'Key'] = text(kind + 'Key');
         connection.taskPresets = {...stored.taskPresets};
         const traceScope=archiveScope(context());
-        connection.onRequest = (type,path,body)=>{
+        connection.onRequest = (type,path,body,styleTrace)=>{
             if (disposed || traceScope!==archiveScope(context())) return;
             const secrets=keyKinds.map(kind=>connection[kind+'Key']).filter(Boolean);
-            requestLog[type] = path + '\n' + JSON.stringify(requestPreview(body,secrets),null,2).slice(0,120000);
+            requestLog[type] = path + '\n' +
+                (styleTrace ? '本次画风链路（仅核对客户端请求）\n'+JSON.stringify(styleTrace,null,2)+'\n\n实际请求内容\n' : '') +
+                JSON.stringify(requestPreview(body,secrets),null,2).slice(0,120000);
             showRequestPreview();
         };
         connection.imageProtocol = currentProtocol();
@@ -369,6 +375,8 @@ export function installStudio(host, owner, kind, css) {
             saved.selectedStyle = saved.styles[0]?.id || '';
             save();
         }
+        const normalized=normalizeStoredReferenceStyles(saved.styles);
+        if(normalized.changed) {saved.styles=normalized.styles;save();}
         return saved.styles;
     }
     function activeStyle() { return savedStyles().find(style => style.id === settings().selectedStyle); }
@@ -1312,6 +1320,8 @@ export function installStudio(host, owner, kind, css) {
     function writeImageDetails(row,values,prompt) {
         const native = NATIVE_IMAGE_PROVIDERS[row.imageProtocol];
         const draw = row.draw ?? {};
+        const method=row.styleTrace?.method ?? row.referenceUsage?.method;
+        const methodLabel=({'nai-precise':'NAI 精确参考','openai-multipart':'OpenAI 图片文件上传','qwen-compatible-json':'Qwen 兼容图片 JSON','gemini-image-input':'Gemini 图片输入','grok-image-input':'Grok 图片输入','qwen-image-input':'Qwen 原生图片输入','seedream-image-input':'Seedream 图片输入','minimax-image-input':'MiniMax 图片输入','text-only':'仅文字（未附画风原图）','comfy-text':'ComfyUI 画风文字','image-input':'图片输入'})[method] ?? method;
         const params = [['模型',row.model && modelLabel(row.model)], ['种子',row.seed],
             [row.artistString ? '画师串' : '画风',row.artistString?.name ?? row.styleName],
             ['画风使用方式',row.styleReferenceMode],
@@ -1331,8 +1341,13 @@ export function installStudio(host, owner, kind, css) {
         else if (row.model) params.push(['接口','NovelAI'],['请求尺寸',draw.width && draw.width+'×'+draw.height],
             ['采样器',SAMPLERS[draw.sampler] ?? draw.sampler],['步数',draw.steps],['引导强度',draw.scale],
             ['CFG Rescale',draw.rescale],['自动质量标签',draw.quality==null ? null : draw.quality?'开启':'关闭']);
-        if(row.referenceUsage)params.push(['本次请求附画风原图',row.referenceUsage.style?'是':'否'],['人物参考图数量',row.referenceUsage.characters ?? 0],
-            ['附图方式',({'nai-precise':'NAI 精确参考','openai-multipart':'OpenAI 图片文件上传','qwen-compatible-json':'Qwen 兼容图片 JSON','gemini-image-input':'Gemini 图片输入','grok-image-input':'Grok 图片输入','qwen-image-input':'Qwen 原生图片输入','seedream-image-input':'Seedream 图片输入','minimax-image-input':'MiniMax 图片输入'})[row.referenceUsage.method] ?? row.referenceUsage.method]);
+        if(row.styleTrace)params.push(['本次编译画风',({default:'默认画风',reference:'参考画风',artist:'画师串'})[row.styleTrace.mode] || row.styleTrace.mode],
+            ['画风名称',row.styleTrace.name],['本轮要求画风原图',row.styleTrace.requestedImage?'是':'否'],
+            ['客户端请求附画风原图',row.styleTrace.attachedImage?'是':'否'],['请求内参考图数量',row.styleTrace.imageCount],
+            ['附图方式',methodLabel],
+            ['画风链路核对范围','仅客户端请求，不代表服务端已使用或画风相似度达标']);
+        if(row.referenceUsage)params.push(...(!row.styleTrace ? [['本次请求附画风原图',row.referenceUsage.style?'是':'否']] : []),['人物参考图数量',row.referenceUsage.characters ?? 0],
+            ...(!row.styleTrace ? [['附图方式',methodLabel]] : []));
         if (row.recipeComparison) params.push(['出图方式','原镜头 · 当前参数对照']);
         if (row.identityImages?.length) params.push([row.naiReference?'NAI 精确角色参考':'人物参考图',row.identityImages.join('、')]);
         if (row.naiReference) params.push(['精确参考强度',row.model===MODELS[1]?row.naiReference.strength5:row.naiReference.strength45]);
@@ -1587,12 +1602,13 @@ export function installStudio(host, owner, kind, css) {
         if (job) for (const node of card.querySelectorAll('[data-lock]')) node.disabled = true;
     }
     function setDraft(plan, source = null, applyStyle = true, savedStyle, savedReference) {
+        draftSceneStructure=undefined;draftSceneStructureKey=undefined;
         draftAnchor = source;
         draftStyle = savedStyle ? structuredClone(savedStyle) : undefined;
         draftReference = savedReference && (savedReference.history || savedStyle?.reference) ? structuredClone(savedReference) : undefined;
         if(savedStyle?.reference && !draftReference) {
             const {enabled,...options}=savedStyle.naiStyleReference ?? {};
-            draftReference={referenceSettings:{sendOriginal:!!savedStyle.imageId && (currentProtocol()==='nai'?enabled ?? checked('sendNaiStyle'):currentProtocol()==='comfy'?false:savedStyle.sendOriginal!==false),
+            draftReference={referenceSettings:{sendOriginal:!!savedStyle.imageId && wantsStyleImage({imageProtocol:currentProtocol()},savedStyle),
                 naiStyleReference:{...readNaiStyleOptions(),...options}}};
         }
         draftUserDirected = plan.userDirected === true;
@@ -1601,6 +1617,11 @@ export function installStudio(host, owner, kind, css) {
         field('roles').replaceChildren();
         for (const role of plan.characters) addRole(role);
         showShot(plan);
+        draftSceneStructureKey=scenePlanKey(getDraft());
+        draftSceneStructure=plan.sceneStructure ? structuredClone(plan.sceneStructure) : undefined;
+        field('sceneStructureBox').hidden=!draftSceneStructure;
+        field('sceneStructureSummary').textContent=sceneStructureSummary(plan);
+        field('sceneStructureNote').textContent='这些关系随本次草稿保存。手动改变画面或动作后，旧自动关系会停用，以你当前填写的内容为准。';
         field('applyStyle').checked = applyStyle;
         const confirmed = plan.characters.filter(role => role.label).map(role => role.label);
         field('draftIdentities').hidden = !confirmed.length;
@@ -1632,7 +1653,10 @@ export function installStudio(host, owner, kind, css) {
         }
         const shot = shotInputs(field('shotFields'));
         const interactions = Array.from(field('shotActions').children).filter(row => !row.hidden).map(shotInputs);
-        return {...draft,...normalizeShot({shot,interactions,characters},characters)};
+        const current={...draft,...normalizeShot({shot,interactions,characters},characters)};
+        if(draftSceneStructure && scenePlanKey(current)===draftSceneStructureKey) return {...current,sceneStructure:structuredClone(draftSceneStructure)};
+        if(draftSceneStructure)field('sceneStructureNote').textContent='你已修改画面或动作，旧自动关系已停用；本轮按当前填写的内容生成。重新提取草稿可更新关系。';
+        return current;
     }
     const chosenArtStyle = () => draftReference?.history ? (checked('applyStyle') ? draftStyle ?? null : null) : activeArtistStyle() ??
         (checked('applyStyle') ? (draftStyle?.artist ? drawingStyle() : draftStyle ?? drawingStyle()) : null);
@@ -1710,7 +1734,7 @@ export function installStudio(host, owner, kind, css) {
         if(referenceState?.referenceSettings)field('sendStyleOriginal').checked=referenceState.referenceSettings.sendOriginal;
         setDraft(editable,source.index === null ? null : source,!!detail.requestStyle,detail.requestStyle,{...referenceState,history:true});
         go('prompts');
-        setStatus('已载入当时的提示词、参数与种子。'+(referenceState?.inferred ? '此旧图未完整记录原图设置，缺失项已沿用当前画风控件，可在画风中调整。' : ''));
+        setStatus('已载入当时的提示词、参数与种子。'+(referenceState?.inferred ? '此旧图未完整记录原图设置，已依据旧记录恢复开关；缺失强度采用当前值，可在画风中调整。' : ''));
     }
     async function removeHistory() {
         await manageImageHistory(async record=>{
@@ -1941,13 +1965,13 @@ export function installStudio(host, owner, kind, css) {
     async function styleImage(style,connection,signal) {
         if (style?.artist) return;
         if(!style?.imageId) {
-            if(style?.reference && connection.referenceSettings?.sendOriginal===true)throw Error('本轮要求发送画风原图，但原图记录已丢失。请重新上传或明确关闭原图参考。');
+            if(wantsStyleImage(connection,style))throw Error('本轮要求发送画风原图，但原图记录已丢失。请重新上传或明确关闭原图参考。');
             return;
         }
         describeReferenceTransport(style,connection);
         const nai=connection.imageProtocol==='nai';
         const options=connection.referenceSettings?.naiStyleReference ?? style.naiStyleReference ?? readNaiStyleOptions();
-        const enabled=connection.referenceSettings?.sendOriginal ?? (nai ? style.naiStyleReference?.enabled ?? checked('sendNaiStyle') : style.sendOriginal!==false);
+        const enabled=wantsStyleImage(connection,style);
         const hasText=!!style.embeddedPrompt && style.metadataImageOnly!==true || STYLE_FIELDS.some(key=>style[key]) || !!style.positive || Object.values(style.techniques ?? {}).some(Boolean) || Object.values(style.signature ?? {}).some(Boolean);
         if(!hasText && (!supportsStyleImage(connection) || !enabled)) throw Error('这套画风只有原图。请启用原图参考，或先从原图提取文字画风后再使用文字模式。');
         if (!supportsStyleImage(connection)) {
@@ -2010,7 +2034,7 @@ export function installStudio(host, owner, kind, css) {
         syncImageFields();
         setStatus('已使用模型：' + model);
     }
-    async function compile(source, connection, signal, brief, style=selectedDrawingStyle()) {
+    async function compile(source, connection, signal, brief, style=selectedDrawingStyle(),planningDraw=readDraw()) {
         if (source.index === null) throw Error('请选择 AI 回复作为画面来源。');
         if (!connection.visionModel || !connection.visionKey) throw Error('请在「设置」中填写视觉模型与密钥。');
         await prepareArtist(connection,signal,style);
@@ -2019,7 +2043,7 @@ export function installStudio(host, owner, kind, css) {
         signal.throwIfAborted();
         if (!matches(source)) throw Error('原楼层已变更，请重新选择。');
         stage('等待视觉模型编译提示词');
-        const plan = await planScene({...connection,referenceStyle:!!style?.reference},
+        const plan = await planScene({...connection,planningDraw,referenceStyle:!!style?.reference},
             connection.visionKey,source,looks,signal,brief);
         if (!matches(source)) throw Error('原楼层已变更，请重新选择。');
         return plan;
@@ -2124,11 +2148,11 @@ export function installStudio(host, owner, kind, css) {
     }
     function redrawConnection(record) {
         const connection = readConnections();
+        const referenceState=historyDraftReference(record);
         connection.artistString=record.requestStyle?.artist ?? record.artistString ?? undefined;
-        connection.referenceImageHash=record.referenceImageHash;
+        connection.referenceImageHash=referenceState?.referenceImageHash;
         connection.preparedVibes=record.preparedVibes ?? null;
-        connection.referenceSettings=record.referenceSettings ?? (typeof record.styleReferenceMode==='string' ?
-            {sendOriginal:record.styleReferenceMode.includes('原图')} : undefined);
+        connection.referenceSettings=referenceState?.referenceSettings ? structuredClone(referenceState.referenceSettings) : undefined;
         const imageProtocol = record.imageProtocol || 'nai';
         const imageProvider = record.imageProvider || 'official';
         if (imageProtocol==='comfy') {
@@ -2168,7 +2192,7 @@ export function installStudio(host, owner, kind, css) {
         signal.throwIfAborted();
         if (!matches(source)) throw Error('原楼层已变更。');
         stage('规划 '+spec.count+' 格漫画');
-        const plan = await planComic({...connection,referenceStyle:!!style?.reference},connection.visionKey,input,looks,spec,signal);
+        const plan = await planComic({...connection,planningDraw:readDraw(),referenceStyle:!!style?.reference},connection.visionKey,input,looks,spec,signal);
         if (!matches(source)) throw Error('原楼层已变更。');
         return plan;
     }
@@ -2221,6 +2245,7 @@ export function installStudio(host, owner, kind, css) {
             ...(request.vibeReferences && {vibeReferences:request.vibeReferences,preparedVibes:request.vibeSnapshot ?? connection.preparedVibes}),
             ...(style?.artist && {artistString:style.artist}),
             ...(request.referenceUsage && {referenceUsage:request.referenceUsage}),
+            ...(request.styleTrace && {styleTrace:request.styleTrace}),
             ...(request.styleImage && (connection.preparedNaiStyleImageHash || connection.preparedStyleImageHash) && {referenceImageHash:connection.preparedNaiStyleImageHash || connection.preparedStyleImageHash}),
             ...(style?.reference && {styleReferenceMode:(request.styleImage?'原图＋':'')+
                 styleSourceLabel(style),
@@ -2327,7 +2352,7 @@ export function installStudio(host, owner, kind, css) {
         let inferred=false;
         if (!referenceSettings && record.requestStyle?.reference && record.requestStyle.imageId) {
             const {enabled,...savedOptions}=record.requestStyle.naiStyleReference ?? {};
-            referenceSettings={sendOriginal:record.referenceImageHash ? true : typeof record.requestStyle.sendOriginal==='boolean' ? record.requestStyle.sendOriginal : typeof enabled==='boolean' ? enabled : (record.imageProtocol && record.imageProtocol!=='nai'?checked('sendStyleOriginal'):checked('sendNaiStyle')),
+            referenceSettings={sendOriginal:styleImagePreference({imageProtocol:record.imageProtocol || 'nai'},record.requestStyle) ?? !!record.referenceImageHash,
                 naiStyleReference:{...readNaiStyleOptions(),...savedOptions}};
             inferred=true;
         }
@@ -2373,7 +2398,7 @@ export function installStudio(host, owner, kind, css) {
             throw Error('草稿来自另一条回复。请选择原楼层，或从当前楼层重新提取草稿。');
         }
         if (!useDraft) {
-            const planned=await recoverPhase(signal,{attempt:()=>compile(source,connection,signal,brief,selectedStyle),
+            const planned=await recoverPhase(signal,{attempt:()=>compile(source,connection,signal,brief,selectedStyle,draw),
                 retry:next=>illustrate(next,{source,brief}),valid:()=>matches(source),label:'重试提取提示词'});
             setDraft(planned,source,checked('applyStyle'));
             if (brief) briefRetry = undefined;
@@ -2509,7 +2534,7 @@ export function installStudio(host, owner, kind, css) {
         if (!sameJobSource(snapshot)) throw Error('请先打开本任务所属的原聊天和回复版本。');
         const plan=snapshot.plan ?? (snapshot.kind==='poster'?
             await planPoster(connection,connection.visionKey,snapshot.character,snapshot.posterBrief,signal):
-            await compile(snapshot.source,connection,signal,snapshot.brief,style));
+            await compile(snapshot.source,connection,signal,snapshot.brief,style,snapshot.draw));
         signal.throwIfAborted();
         if (!sameJobSource(snapshot)) throw Error('任务来源已变更，本次未提交生图。');
         return {plan,style};

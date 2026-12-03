@@ -178,6 +178,11 @@ export function workshopPanel(samplers) {
 
         <p class="studio-note" data-field="draftSource"></p>
         <p class="studio-note" data-field="draftIdentities" hidden></p>
+        <details class="studio-card studio-stack" data-field="sceneStructureBox" hidden>
+          <summary>查看本轮场景与动作关系</summary>
+          <pre class="studio-prompt-view" data-field="sceneStructureSummary"></pre>
+          <p class="studio-note" data-field="sceneStructureNote"></p>
+        </details>
         <div class="studio-row studio-actions">
           <button type="button" data-field="plan" data-lock>从楼层提取草稿</button>
           <button type="button" data-field="copyPrompt">复制当前提示词</button>

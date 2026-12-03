@@ -1,4 +1,4 @@
-import {normalizeComicPlan} from './comics.js';
+import {normalizeComicPlan,comicPanelOptions} from './comics.js';
 import {readComicAreas} from './comic-lettering.js';
 import {prepareIdentityRoles} from './identity.js';
 import {fandomResponse} from './fandom.js';
@@ -10,7 +10,10 @@ import {taskPresetText} from './task-presets.js';
 import {applyRevision, revisionValue} from './revision.js';
 import {naiStreamParser, finalNaiFrame} from './nai-stream.js';
 import {NATIVE_IMAGE_PROVIDERS, nativeImageBody, nativeImageReferenceCapacity, geminiFinalImage, geminiImagePath, geminiReferenceBody} from './image-providers.js';
-import {animeTagPlan, animeProsePlan, artistPrompt, artistPromptTemplates, readArtistString, filterArtistPlannerScene, referenceStylePrompt, referenceNaiQuality} from './anime-art.js';
+import {animeTagPlan, animeProsePlan, artistPrompt, artistPromptTemplates, readArtistString, filterArtistPlannerScene, cleanSelectedStyleScene, referenceStylePrompt, referenceNaiQuality} from './anime-art.js';
+import {planningFrame,FRAME_PLANNING_INSTRUCTION} from './planning-frame.js';
+import {SCENE_STRUCTURE_INSTRUCTION} from './scene-structure.js';
+import {requestStyleTrace,styleImagePreference,wantsStyleImage} from './request-style-trace.js';
 import {artistTemplateInput, createArtistTemplate} from './artist-template.js';
 import {STYLE_ANALYSIS_INSTRUCTION, normalizeExtractedStyle} from './style-analysis.js';
 import {buildComfyRequest, generateWithComfy} from './comfyui.js';
@@ -56,11 +59,20 @@ export function drawOptions(values = {}) {
 }
 
 export function compileImagePrompt(protocol, plan, style) {
-    const rendered = renderShot(plan,protocol);
+    const scene=cleanStructureForStyle(plan,style);
+    const rendered = renderShot(scene,protocol);
     if (style?.artist) return artistPrompt(rendered,style.artist,protocol);
     if (style?.reference) return referenceStylePrompt(rendered,style,protocol);
     if (protocol === 'nai') return animeTagPlan(rendered,style);
     return animeProsePlan(rendered,style,protocol);
+}
+
+function cleanStructureForStyle(plan,style) {
+    // Preserve compiled default wrappers and user negative text for the existing
+    // unpacker. Only new nested facts need cleaning before labelled rendering.
+    if (!plan?.sceneStructure || !style?.artist && !style?.reference) return plan;
+    const clean=style.artist ? filterArtistPlannerScene : cleanSelectedStyleScene;
+    return {...plan,sceneStructure:clean({sceneStructure:plan.sceneStructure}).sceneStructure};
 }
 
 export function knownNaiModel(model) {
@@ -226,12 +238,12 @@ export async function scanComicArt(config, images, signal) {
         });
 }
 
-function scenePlannerInput(source,looks) {
+function scenePlannerInput(source,looks,config) {
     const appearance = looks.filter(({facts,items,identity}) => identity || Object.keys(facts).length || items.length)
         .map(({id,name,facts,items,identity,archiveSource}) => ({archiveId:id,name,facts,items,archiveSource,
             fandomIdentity:identity && {name:identity.romanName || identity.name,work:identity.work,aliases:identity.aliases,
                 features:identity.features}}));
-    return {selectedReply:source.selectedText ?? source.visualText ?? source.text, speaker:source.speaker,
+    return {planningFrame:planningFrame(config),selectedReply:source.selectedText ?? source.visualText ?? source.text, speaker:source.speaker,
         ...(source.cardCanon && {cardCanon:source.cardCanon}),
         optionalAppearance:appearance,optionalPriorContext:source.background ?? [],
         earlierInSameReply:source.earlierInReply ?? '',archiveTiming:source.passage ? 'before this reply' : 'selected reply',
@@ -248,7 +260,7 @@ function lockedArtistInput(config,protocol) {
 export async function planScene(config, key, source, looks, signal, brief) {
     const protocol = config.imageProtocol || 'nai';
     const compact = protocol === 'nai' && naiFormat(config) === MODELS[0];
-    const input = scenePlannerInput(source,looks);
+    const input = scenePlannerInput(source,looks,config);
     const locked=lockedArtistInput(config,protocol);
     const artistMode=!!locked;
     if (locked) input.lockedArtistPrompt=locked;
@@ -274,8 +286,10 @@ export async function planPoster(config,key,character,brief,signal) {
         (tagMode ? 'Use compact comma-separated English tags or short visual phrases. Prioritize distinctive details and avoid repetition. ' :
             'Use precise English phrases that describe how the character and her apparel look. ') +
         'Leave art direction to the workshop. If lockedArtistPrompt is present, match the template’s requested scene format without echoing or changing its style. ' +
-        'Return one JSON object with strings appearance, outfit, pose, expression, background and lighting. Put personal features in appearance and wearable details in outfit.';
-    const input = {character,posterDirections:typeof brief==='string' ? brief.trim().slice(0,POSTER_BRIEF_LIMIT) : '',lockedArtistPrompt:artist};
+        'Return one JSON object with strings appearance, outfit, pose, expression, background and lighting. Put personal features in appearance and wearable details in outfit. Keep appearance within 1300 characters, outfit within 1600, and pose, expression, background and lighting within 240 each; use much shorter phrases where possible. These capacities are not target lengths. ' +
+        FRAME_PLANNING_INSTRUCTION + ' ' + SCENE_STRUCTURE_INSTRUCTION +
+        ' For this poster, the only character id is p1. Keep sceneStructure intent character and the whole character visible. Optional scenery must not introduce story events.';
+    const input = {planningFrame:planningFrame(config),character,posterDirections:typeof brief==='string' ? brief.trim().slice(0,POSTER_BRIEF_LIMIT) : '',lockedArtistPrompt:artist};
     return jsonChat(config,key,system,JSON.stringify(input),signal,result=>{
         const plan = composePoster(result,tagMode);
         return artist ? filterArtistPlannerScene(plan) : plan;
@@ -285,8 +299,12 @@ export async function planPoster(config,key,character,brief,signal) {
 export async function planComic(config,key,source,looks,spec,signal) {
     const protocol = config.imageProtocol || 'nai';
     const compact = protocol === 'nai' && naiFormat(config) === MODELS[0];
-    const input = {...scenePlannerInput(source,looks),
-        requestedComic:{panelCount:spec.count,pages:spec.pages,readOrder:spec.cells.map(([, ,w,h])=>Math.round(100*w/h*2/3)/100)}};
+    const frames=spec.cells.map((cell,index)=>{
+        const options=comicPanelOptions(config,config.planningDraw ?? DRAW_DEFAULTS,cell,index);
+        return planningFrame(options.connection,options.draw);
+    });
+    const input = {...scenePlannerInput(source,looks,config),
+        requestedComic:{panelCount:spec.count,pages:spec.pages,frames,readOrder:spec.cells.map(([, ,w,h])=>Math.round(100*w/h*2/3)/100)}};
     const locked=lockedArtistInput(config,protocol);
     const artistMode=!!locked;
     if (locked) input.lockedArtistPrompt=locked;
@@ -301,13 +319,13 @@ export async function rewriteScene(config,key,plan,fields,directions,signal) {
     if (!fields.length || !directions.trim()) throw Error('请选择修改范围并填写修改要求。');
     const artist = lockedArtistInput(config,config.imageProtocol || 'nai');
     const editable = fields.map(({path,label})=>({path,label,current:revisionValue(plan,path)}));
-    const input = {directions,editable,original:{base:plan.base,shot:plan.shot,characters:plan.characters.map(role=>({
+    const input = {planningFrame:planningFrame(config),directions,editable,original:{base:plan.base,shot:plan.shot,sceneStructure:plan.sceneStructure,characters:plan.characters.map(role=>({
         label:role.label,positive:role.positive,outfit:role.outfit,pose:role.pose,side:role.side,depth:role.depth}))}};
     if (artist) input.lockedArtistPrompt = artist;
     const system = 'Revise a single existing image prompt. Return JSON {"changes":{"path":"new visual phrase"}} using only paths from editable. ' +
         'Keep existing identity, cast, wardrobe, framing, positions, actions and visual style unless the corresponding field is editable and the user asks to change it. ' +
         'A field may only describe its own subject (for example, use lighting for light, never to put new people into this image). ' +
-        'Use concise English compatible with the original prompt and do not repeat unchanged fields. For side use auto, left, center or right. For depth use auto, foreground, midground or background.' +
+        'Use concise English compatible with the original prompt and do not repeat unchanged fields. For side use auto, left, center or right. For depth use auto, foreground, midground or background. ' + FRAME_PLANNING_INSTRUCTION +
         (artist ? ' The selected artist template in lockedArtistPrompt is immutable. Match its scene fragment format, leave all art style, artist names, quality tags and medium directives to that template, and never echo or modify it in a changed field.' : '');
     return jsonChat(config,key,system,JSON.stringify(input),signal,result=>{
         let changes = result.changes;
@@ -396,6 +414,14 @@ function referenceDirections(protocol, references, defaultStyle) {
 }
 
 export function makeImageRequest(connection, plan, style, options, references = [], styleReference) {
+    if (styleReference && (!style?.reference || style.artist)) throw Error('提供了画风原图，但当前画风模式不是参考画风。请重新选择或上传参考画风，本轮未提交。');
+    if (styleReference && styleImagePreference(connection,style)===false) throw Error('本轮已明确关闭画风原图，却仍提供了原图数据，已停止提交。请重新选择本轮参考方式。');
+    if (wantsStyleImage(connection,style) && !styleReference) throw Error('本轮明确要求画风原图，但请求中没有原图数据，已停止提交。');
+    const prepared=buildImageRequest(connection,plan,style,options,references,styleReference);
+    return {...prepared,styleTrace:requestStyleTrace(connection,style,prepared)};
+}
+
+function buildImageRequest(connection, plan, style, options, references = [], styleReference) {
     connection={...connection,artistString:style?.artist};
     if (style?.reference && !style.artist && connection.referenceSettings?.sendOriginal===true && !styleReference) throw Error('本轮明确要求画风原图，但请求中没有原图数据，已停止提交。');
     if (styleReference && style?.reference && !style.artist && !supportsStyleImage(connection)) throw Error('当前线路未确认支持画风原图，本轮未提交。请选择对应原生图片协议、确认兼容接口的附图方式，或明确切换为只用文字。');
@@ -404,7 +430,7 @@ export function makeImageRequest(connection, plan, style, options, references = 
         const mode=connection.comfyPromptMode || 'tags';
         if (style?.artist) {
             const protocol=mode==='tags' ? 'comfy-tags' : 'comfy';
-            const rendered=renderShot(plan,mode==='tags' ? 'nai' : protocol);
+            const rendered=renderShot(cleanStructureForStyle(plan,style),mode==='tags' ? 'nai' : protocol);
             const prompt=artistPrompt(rendered,style.artist,protocol,!!workflow?.negative);
             return buildComfyRequest(workflow,mode,{positive:prompt.base,negative:prompt.negative},options);
         }
@@ -414,7 +440,7 @@ export function makeImageRequest(connection, plan, style, options, references = 
             positive=[tags.base,...tags.characters.map(role=>role.positive)].filter(Boolean).join(', ');
             negative=[tags.negative,...tags.characters.map(role=>role.negative)].filter(Boolean).join(', ');
         } else if (style?.reference) {
-            const prompt=referenceStylePrompt(renderShot(plan,'comfy'),style,'comfy',!!workflow?.negative);
+            const prompt=referenceStylePrompt(renderShot(cleanStructureForStyle(plan,style),'comfy'),style,'comfy',!!workflow?.negative);
             positive=prompt.base;
             negative=prompt.negative;
         } else {
@@ -532,7 +558,7 @@ export function generate(config, key, requestData, signal, onReceiving, taskId) 
     const address = protocol==='minimax' ? minimaxBaseAddress(base) : previousPath === IMAGE_PATHS.openai ? base.trim().replace(/\/images\/(?:generations|edits)\/*$/,'') :
         protocol==='nai' ? base.trim().replace(/\/ai\/generate-image(?:-stream)?\/*$/,'') :
         protocol==='gemini' ? base.trim().replace(/\/(?:interactions|models\/[^/]+:generateContent)\/*$/,'') : base;
-    config.onRequest?.('image',path,body);
+    config.onRequest?.('image',path,body,requestData?.styleTrace);
     return request(endpoint(address,path), key, body, signal, async (r, requestSignal) => {
         onReceiving();
         const contentType = r.headers.get('content-type') || '';

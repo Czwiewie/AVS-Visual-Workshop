@@ -340,7 +340,7 @@ export async function generateWithComfy(config,key,request,signal,readImage,onRe
         let submissionError = '';
         if (id == null) {
             comfyUrl(config.imageBase,'/prompt');
-            config.onRequest?.('image','/prompt',request.body);
+            config.onRequest?.('image','/prompt',request.body,request.styleTrace);
             combined.throwIfAborted();
             submissionPending = true;
             const response=await comfyFetch(config.imageBase,'/prompt',key,combined,{body:request.body});

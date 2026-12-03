@@ -1,6 +1,7 @@
 import {appearance} from './scene.js';
 import {NATIVE_IMAGE_PROVIDERS, nativeImageOptions} from './image-providers.js';
 import {SHOT_ROLE_LIMITS} from './shots.js';
+import {normalizeSceneStructure} from './scene-structure.js';
 
 export const POSTER_BRIEF_LIMIT = 400;
 
@@ -37,18 +38,22 @@ export function posterOptions(connection, draw) {
         const {aspects} = nativeImageOptions(protocol,connection.imageModel);
         if (aspects.includes('2:3')) connection = {...connection,[protocol+'Aspect']:'2:3'};
     } else if (protocol!=='comfy') connection = {...connection,otherSize:'1024x1536'};
-    return {connection,draw:options};
+    return {connection:{...connection,planningDraw:options},draw:options};
 }
 
 export function composePoster(fields, tagMode = false) {
-    const text = (key,limit=240) => typeof fields?.[key]==='string' ? fields[key].trim().slice(0,limit) : '';
+    const text = (key,limit=240) => {
+        const value=typeof fields?.[key]==='string' ? fields[key].trim() : '';
+        if(value.length>limit)throw Error('海报 '+key+' 超过 '+limit+' 字符，请精简关键画面信息后重试。');
+        return value;
+    };
     const appearance = text('appearance',1300);
     if (!appearance) throw Error('视觉模型未返回可用于立绘的角色外貌。');
     const outfit = typeof fields?.outfit==='string' ? fields.outfit.trim() : '';
     if (outfit.length>SHOT_ROLE_LIMITS.outfit) {
         throw Error('海报穿搭描述超过 ' + SHOT_ROLE_LIMITS.outfit + ' 字符。请精简为短摘要，保留服饰、配饰、鞋履及材质要点后重试。');
     }
-    return {
+    const plan = {
         base:tagMode ? 'solo, 1girl, full body, character splash art, ' + (text('background') || 'simple decorative backdrop') :
             'One standalone full-body character poster of the selected woman. ' + (text('background') || 'Use a quiet decorative background that complements her silhouette.'),
         shot:{framing:'full body, head to footwear visible, room around the silhouette',
@@ -59,4 +64,6 @@ export function composePoster(fields, tagMode = false) {
             pose:text('pose') || 'composed standing pose',expression:text('expression'),negative:''}],
         interactions:[],negative:'extra people, another character, cropped head, cropped feet, text, watermark',userDirected:true
     };
+    const sceneStructure=normalizeSceneStructure(fields?.sceneStructure,plan.characters);
+    return sceneStructure ? {...plan,sceneStructure} : plan;
 }

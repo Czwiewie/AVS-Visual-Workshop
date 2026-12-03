@@ -44,5 +44,8 @@ export function applyRevision(plan, fields, changes) {
         count++;
     }
     if (!count) throw Error('选中的细节没有变化，请调整要求。');
+    // Automatic relations belong to the original scene. A deliberate edit must
+    // never be overridden by a stale relation retained from that old plan.
+    delete updated.sceneStructure;
     return updated;
 }
