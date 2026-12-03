@@ -97,6 +97,13 @@ function referenceImage(value) {
     if (!data || data.length>Math.ceil(30*1024*1024*4/3) || !/^[A-Za-z0-9+/]*={0,2}$/.test(data) || data.length%4===1) {
         throw Error('Seedream 参考图数据无效或超过 30 MiB。');
     }
+    let decoded;
+    try { decoded=atob(data); }
+    catch { throw Error('Seedream 参考图 Base64 无效。'); }
+    if (!decoded.length || decoded.length>30*1024*1024) throw Error('Seedream 参考图数据为空或超过 30 MiB。');
+    if (image.blob!==undefined && (!Number.isFinite(image.blob?.size) || image.blob.size!==decoded.length)) {
+        throw Error('Seedream 参考图 Base64 字节长度与保存的原图不一致。');
+    }
     return 'data:'+type+';base64,'+data;
 }
 

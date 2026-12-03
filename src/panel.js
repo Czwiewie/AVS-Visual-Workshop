@@ -66,8 +66,18 @@ export function workshopPanel(samplers) {
           <button type="button" data-field="clearPassage" data-lock hidden>恢复自动选画面</button>
         </div>
         <div class="studio-stack" data-field="passagePicker" hidden>
+          <label>选取方式<select data-field="passageMode" data-lock>
+            <option value="multiple">逐段多选</option><option value="range">连续范围</option>
+          </select></label>
           <p class="studio-note" data-field="passageHelp" role="status"></p>
-          <div class="studio-stack studio-passage-list" data-field="passageRows"></div>
+          <div class="studio-passage-list" data-field="passageRows" role="group" aria-label="选择正文片段" tabindex="0"></div>
+          <p class="studio-note" data-field="passageSummary" role="status" aria-live="polite"></p>
+          <div class="studio-actions">
+            <button type="button" data-field="clearPassageSelection" data-lock>清空已选</button>
+            <button type="button" data-field="cancelPassages" data-lock>取消</button>
+            <button type="button" class="studio-primary" data-field="confirmPassages" data-lock disabled>确认使用</button>
+          </div>
+          <p class="studio-note">已选片段共同用于本次插画，张数按画布设置。</p>
         </div>
         </div><figure data-field="result" hidden>
           <figcaption data-field="caption"></figcaption>

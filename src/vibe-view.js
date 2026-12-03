@@ -5,7 +5,7 @@ export function vibeMarkup() {
       <summary>NAI 氛围参考文件库</summary>
       <p class="studio-note" data-field="vibeSupport" role="status"></p>
       <label class="studio-check"><input type="checkbox" data-field="vibeEnabled" data-lock>启用已选氛围参考</label>
-      <p class="studio-note">使用支持的 NAI 4.5 Full 线路。首次编码可能额外消耗 Anlas，准备后复用缓存；这是额外的画风混合层：默认画风或只用文字的参考画风会与它一起生效；画师串模式不叠加，原图精确参考不能与它同时使用。参考强度不等于画风相似度。</p>
+      <p class="studio-note">工坊当前仅接入 NAI 4.5 Full 氛围参考；NAI 5 Full 可使用原图精确画风参考，仍需服务商支持。首次氛围编码可能额外消耗 Anlas，准备后复用缓存；中转须支持编码接口，或导入已有编码的参考文件。这是额外的画风混合层：默认画风或只用文字的参考画风会与它一起生效；画师串模式不叠加，原图精确参考不能与它同时使用。参考强度不等于画风相似度。</p>
       <label class="studio-file">添加图片或导入 NAI 参考文件<input type="file" multiple accept="image/png,image/jpeg,image/webp,.naiv4vibe,.naiv4vibebundle,.json" data-field="vibeImport" data-lock></label>
       <label class="studio-check"><input type="checkbox" data-field="vibeNormalize" data-lock checked>参考强度合计较高时归一化</label>
       <div class="studio-stack" data-field="vibeRows"></div>
@@ -26,7 +26,7 @@ export function createVibeView({host,field,store,connection,run,busy=()=>false,c
         if(!unsupported && !artist && state.items.some(item=>item.enabled))try{referenceGuard(value);}catch(error){conflict=error.message;}
         field('vibeSupport').textContent=artist?'本轮使用画师串，氛围参考不会叠加。':unsupported?
             '当前线路未支持这类氛围编码。本轮不会发送；切回 NAI 4.5 Full 后可继续使用。':conflict ||
-            '当前线路支持 NAI 4.5 Full 氛围编码。';
+            '当前型号可使用 NAI 4.5 Full 氛围参考；中转服务还需支持对应参数与编码接口。';
         field('vibePrepare').disabled=busy() || artist || unsupported || !!conflict || !state.items.some(item=>item.enabled);
         field('vibeExport').disabled=busy() || !state.items.length;
         return !unsupported && !artist && !conflict;

@@ -64,6 +64,7 @@ function referenceData(input,modern) {
     let bytes;
     try {bytes=atob(data);} catch {throw Error('MiniMax 参考图 Base64 无效。');}
     if (!bytes.length||bytes.length>IMAGE_LIMIT||image.blob?.size>IMAGE_LIMIT) throw Error('MiniMax 参考图超过当前工坊的 10 MiB 上限。');
+    if(image.blob!==undefined && (!Number.isFinite(image.blob?.size)||image.blob.size!==bytes.length))throw Error('MiniMax 参考图 Base64 字节长度与保存的原图不一致。');
     if (modern&&(image.width!==undefined||image.height!==undefined)) {
         const width=image.width,height=image.height;
         if (!Number.isInteger(width)||!Number.isInteger(height)||width<128||height<128||width>8192||height>8192||Math.max(width,height)/Math.min(width,height)>4) {
@@ -131,17 +132,24 @@ export function minimaxFinalImage(payload) {
             (error?.message||base?.status_msg?' · '+cleanMessage(error?.message??base?.status_msg):''));
     }
     const rows=payload.data;
+    const hasValue=value=>typeof value!=='string' || value.trim().length>0;
     if (Array.isArray(rows)) {
         const failures=[];
         for (const row of rows) {
             if (row?.error) {failures.push(cleanMessage(row.error.message??row.error.code));continue;}
-            if (row?.b64_json) return outputBase64(row.b64_json);
-            if (row?.url) return outputUrl(row.url);
+            if (row?.b64_json && hasValue(row.b64_json)) return outputBase64(row.b64_json);
+            if (row?.url && hasValue(row.url)) return outputUrl(row.url);
         }
         throw Error('MiniMax 未返回可用图片'+(failures.length?' · '+failures.join(' / '):'。'));
     }
-    if (Array.isArray(rows?.image_base64)&&rows.image_base64.length) return outputBase64(rows.image_base64[0]);
-    if (Array.isArray(rows?.image_urls)&&rows.image_urls.length) return outputUrl(rows.image_urls[0]);
+    if (Array.isArray(rows?.image_base64)) {
+        const data=rows.image_base64.find(value=>value!==undefined && value!==null && hasValue(value));
+        if(data!==undefined)return outputBase64(data);
+    }
+    if (Array.isArray(rows?.image_urls)) {
+        const url=rows.image_urls.find(value=>value!==undefined && value!==null && hasValue(value));
+        if(url!==undefined)return outputUrl(url);
+    }
     if (payload.task_id||payload.id) throw Error('MiniMax 仅返回任务或跟踪编号，没有成图；未自动重新提交。');
     throw Error('MiniMax 未返回可用图片，请核对模型、图片接口和服务端结果。');
 }

@@ -19,7 +19,7 @@ import {STYLE_ANALYSIS_INSTRUCTION, normalizeExtractedStyle} from './style-analy
 import {buildComfyRequest, generateWithComfy} from './comfyui.js';
 import {SEEDREAM_PATH,seedreamBody} from './seedream-provider.js';
 import {QWEN_PATH,qwenBody,qwenFinalImage} from './qwen-provider.js';
-import {openaiReferenceCapacity,openaiReferenceMode,buildOpenAIReferenceRequest} from './openai-reference.js';
+import {openaiReferenceCapacity,openaiReferenceMode,buildOpenAIReferenceRequest,buildOpenAIImageBody,validateOpenAIImageBody} from './openai-reference.js';
 import {MINIMAX_PATH,minimaxBody,minimaxImagePath,minimaxOptions,minimaxFinalImage} from './minimax-provider.js';
 
 export const MODELS = ['nai-diffusion-4-5-full', 'nai-diffusion-5-full'];
@@ -29,6 +29,12 @@ export const IMAGE_PATHS = {nai:'/ai/generate-image', openai:'/images/generation
     seedream:SEEDREAM_PATH,qwen:QWEN_PATH,minimax:MINIMAX_PATH};
 const NAI_STREAM_PATH = '/ai/generate-image-stream';
 const IMAGE_EDIT_PATH = '/images/edits';
+// Explicit relay endpoint only. A bare /v1 base does not establish a relay's
+// proprietary NovelAI wrapper or image-reference support.
+function naiGenerationsEndpoint(base) {
+    if (typeof base!=='string' || !base.trim()) return false;
+    return new URL(base.trim()).pathname.replace(/\/+$/,'').endsWith(IMAGE_PATHS.openai);
+}
 export const STYLE_FIELDS = ['line', 'color', 'light', 'rendering', 'composition'];
 export const SAMPLERS = {
     k_euler_ancestral:'Euler Ancestral',
@@ -87,6 +93,26 @@ function naiFormat(connection) {
     return knownNaiModel(connection.imageModel) ?? connection.naiModel;
 }
 
+// A complete endpoint is distinct from a user-defined service prefix. Reject
+// known foreign leaves rather than appending another API path to them. Model
+// names do not establish which wire protocol a third-party relay supports.
+function imageEndpointKind(path) {
+    const patterns=[
+        ['images',/\/images\/(?:generations|edits)$/,'图片生成／编辑'],
+        ['nai',/\/ai\/generate-image(?:-stream)?$/,'NovelAI 原生图片'],
+        ['gemini',/\/(?:interactions|models\/[^/]+:generateContent)$/,'Gemini 原生图片'],
+        ['qwen',/\/api\/v1\/services\/aigc\/multimodal-generation\/generation$/,'Qwen 原生同步图片'],
+        ['qwen-async',/\/(?:text2image|image2image)\/image-synthesis$/,'Qwen 旧版异步图片'],
+        ['minimax',/\/image_generation$/,'MiniMax 旧版图片'],
+        ['comfy',/\/prompt$/,'ComfyUI 工作流']
+    ];
+    for(const [family,pattern,label]of patterns) {
+        const match=pattern.exec(path);
+        if(match)return {family,leaf:match[0],label};
+    }
+    return null;
+}
+
 export function endpoint(base, suffix) {
     const u = new URL(base.trim());
     if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password || u.search || u.hash) throw Error('接口地址须为 HTTP(S) 基础地址或完整端点。');
@@ -94,9 +120,22 @@ export function endpoint(base, suffix) {
     if (suffix===QWEN_PATH && /\/compatible-mode\/v1(?:\/.*)?$/.test(path)) throw Error('Qwen 原生图片接口不能使用 compatible-mode 聊天地址，请填 DashScope 服务域名或同步图片完整端点。');
     if (suffix===QWEN_PATH && path.endsWith('/api/v1')) path=path.slice(0,-7);
     if (suffix===QWEN_PATH && /\/(?:text2image|image2image)\/image-synthesis$/.test(path)) throw Error('这是 Qwen 旧版异步图片地址，请改用同步图片接口；旧模型可用 ComfyUI 或对应兼容服务。');
+    const wanted=imageEndpointKind(suffix),complete=imageEndpointKind(path);
+    if(wanted && /\/(?:chat\/completions|responses|completions|models)$/.test(path)) {
+        throw Error('当前填写的是聊天或模型列表端点，不能拼接为图片接口。请核对兼容协议，并填写生图服务基础地址或对应的完整生图端点。');
+    }
+    const naiGenerations=wanted?.family==='nai' && complete?.family==='images' && path.endsWith(IMAGE_PATHS.openai);
+    if(wanted && complete && wanted.family!==complete.family && !naiGenerations) {
+        throw Error('当前填写的是'+complete.label+'端点，与所选图片协议不匹配。请核对兼容协议，或按服务商说明填写当前协议的基础地址或完整生图端点。');
+    }
     const explicitNaiStream = suffix === IMAGE_PATHS.nai && path.endsWith(NAI_STREAM_PATH);
+    const explicitNaiGenerations = wanted?.family==='nai' && path.endsWith(IMAGE_PATHS.openai);
     const explicitImageEdit = suffix === IMAGE_PATHS.openai && path.endsWith(IMAGE_EDIT_PATH);
-    u.pathname = path.endsWith(suffix) || explicitNaiStream || explicitImageEdit ? path : path + suffix;
+    // A protocol may expose several complete leaves. Preserve the established
+    // explicit-URL exceptions; otherwise replace the old leaf, not its prefix.
+    if(wanted && complete && wanted.family===complete.family && !path.endsWith(suffix) &&
+        !explicitNaiStream && !explicitNaiGenerations && !explicitImageEdit) path=path.slice(0,-complete.leaf.length);
+    u.pathname = path.endsWith(suffix) || explicitNaiStream || explicitNaiGenerations || explicitImageEdit ? path : path + suffix;
     return u.href;
 }
 
@@ -244,6 +283,7 @@ function scenePlannerInput(source,looks,config) {
             fandomIdentity:identity && {name:identity.romanName || identity.name,work:identity.work,aliases:identity.aliases,
                 features:identity.features}}));
     return {planningFrame:planningFrame(config),selectedReply:source.selectedText ?? source.visualText ?? source.text, speaker:source.speaker,
+        ...(source.passage?.ranges && {selectedPassages:source.passage.ranges.map(({start,end,text})=>({start,end,text}))}),
         ...(source.cardCanon && {cardCanon:source.cardCanon}),
         optionalAppearance:appearance,optionalPriorContext:source.background ?? [],
         earlierInSameReply:source.earlierInReply ?? '',archiveTiming:source.passage ? 'before this reply' : 'selected reply',
@@ -367,8 +407,7 @@ export function makeImageBody(connection, plan, style, options) {
     if (protocol === 'nai') return {...naiBody(naiFormat(connection),plan,style,options),model};
     const prompt = compileImagePrompt(protocol,plan,style).base;
     if (Object.hasOwn(NATIVE_IMAGE_PROVIDERS,protocol)) return nativeImageBody(protocol,connection,prompt);
-    return {model, prompt, n:1, size:connection.otherSize || 'auto',
-        ...(connection.otherReply === 'b64_json' && !isGptImageModel(model) ? {response_format:'b64_json'} : {})};
+    return buildOpenAIImageBody({...connection,imageModel:model},prompt);
 }
 
 function referenceCapacity(connection) {
@@ -414,10 +453,22 @@ function referenceDirections(protocol, references, defaultStyle) {
 }
 
 export function makeImageRequest(connection, plan, style, options, references = [], styleReference) {
+    if (connection.imageProtocol==='openai') {
+        let host='';
+        try {host=new URL(connection.imageBase || '').hostname;} catch { /* Address validation supplies the configuration error. */ }
+        const hasInputs=!!styleReference || references.length>0;
+        if (hasInputs && host==='generativelanguage.googleapis.com') throw Error('Google 官方 OpenAI 兼容文生图未确认读取这些参考图字段。请改用 Gemini 原生图片接口发送原图，本轮未提交，也未去掉原图。');
+        if (hasInputs && ['api.x.ai','us.api.x.ai','eu.api.x.ai'].includes(host) && openaiReferenceMode(connection)==='edits') throw Error('Grok 官方图片编辑要求 JSON，不能使用 GPT 图片文件格式。请选择「Grok 图片 JSON」或 Grok 原生协议，本轮未提交。');
+        const miniJSON=connection.openaiReferenceMode==='minimax-json';
+        if (style?.artist && miniJSON && hasInputs) throw Error('MiniMax H3 带图编辑会强制扩写提示词，不能锁定画师串。请使用纯文字画师串出图，本轮未提交。');
+        if (style?.artist && !miniJSON && minimaxOptions(connection.imageModel).modern) throw Error('MiniMax H3 的普通 OpenAI 兼容连接未配置关闭提示词扩写，无法锁定画师串。请选择 MiniMax H3 JSON 或 MiniMax 原生图片协议；纯文字会关闭扩写，带图编辑仍不能锁定原串。本轮未提交。');
+    }
+    if (connection.imageProtocol==='openai' && knownNaiModel(connection.imageModel)) throw Error('当前选择的是 NovelAI 模型，不能使用 OpenAI 图片编辑协议。请选择「NovelAI 参数接口」；若服务商要求 images/generations，请在 API 地址填写完整的 /v1/images/generations 端点。不同中转的参数包装可能不同，请以服务商说明为准。');
     if (styleReference && (!style?.reference || style.artist)) throw Error('提供了画风原图，但当前画风模式不是参考画风。请重新选择或上传参考画风，本轮未提交。');
     if (styleReference && styleImagePreference(connection,style)===false) throw Error('本轮已明确关闭画风原图，却仍提供了原图数据，已停止提交。请重新选择本轮参考方式。');
     if (wantsStyleImage(connection,style) && !styleReference) throw Error('本轮明确要求画风原图，但请求中没有原图数据，已停止提交。');
     const prepared=buildImageRequest(connection,plan,style,options,references,styleReference);
+    if(connection.imageProtocol==='openai' && connection.openaiReferenceMode==='minimax-json')validateOpenAIImageBody(prepared.body,'minimax-json',{final:true,references:!!prepared.styleImage || prepared.referenceUsage?.characters>0});
     return {...prepared,styleTrace:requestStyleTrace(connection,style,prepared)};
 }
 
@@ -464,7 +515,10 @@ function buildImageRequest(connection, plan, style, options, references = [], st
     const body = makeImageBody(connection,plan,style,options);
     let path = protocol==='gemini'?geminiImagePath(connection):IMAGE_PATHS[protocol];
     const explicitNaiStream = (connection.imageBase || connection.naiBase || '').trim().replace(/\/+$/,'').endsWith(NAI_STREAM_PATH);
-    if (protocol === 'nai' && (connection.imageProvider === 'official' || explicitNaiStream)) {
+    if (protocol === 'nai' && naiGenerationsEndpoint(connection.imageBase || connection.naiBase)) {
+        path = IMAGE_PATHS.openai;
+        body.prompt = body.input;
+    } else if (protocol === 'nai' && (connection.imageProvider === 'official' || explicitNaiStream)) {
         path = NAI_STREAM_PATH;
         body.parameters.stream = 'msgpack';
     }
@@ -502,7 +556,7 @@ function buildImageRequest(connection, plan, style, options, references = [], st
     }
     const referenceRequest=buildOpenAIReferenceRequest({...body,prompt},inputs,openaiReferenceMode(connection));
     return {...referenceRequest,prompt,model:body.model,styleImage:!!styleInput,
-        referenceUsage:{method:openaiReferenceMode(connection)==='qwen-json'?'qwen-compatible-json':'openai-multipart',style:!!styleInput,characters:inputs.filter(ref=>!ref.style).length}};
+        referenceUsage:{method:({'qwen-json':'qwen-compatible-json','grok-json':'grok-compatible-json','seedream-json':'seedream-compatible-json','minimax-json':'minimax-compatible-json'})[openaiReferenceMode(connection)] || 'openai-multipart',style:!!styleInput,characters:inputs.filter(ref=>!ref.style).length}};
 }
 
 const MAX_IMAGE_BYTES = 64 * 1024 * 1024;
@@ -547,6 +601,7 @@ async function imageResponseBytes(response, limit, signal, interrupted, stream) 
 
 export function generate(config, key, requestData, signal, onReceiving, taskId) {
     const protocol = config.imageProtocol || 'nai';
+    const miniJSON=protocol==='openai' && config.openaiReferenceMode==='minimax-json';
     if (protocol==='comfy') {
         return generateWithComfy(config,key,requestData,signal,async (response,requestSignal)=>
             requireImage(await imageResponseBytes(response,MAX_IMAGE_BYTES,requestSignal)),onReceiving,undefined,taskId);
@@ -556,7 +611,7 @@ export function generate(config, key, requestData, signal, onReceiving, taskId) 
     const base = config.imageBase || config.naiBase;
     const previousPath = IMAGE_PATHS[protocol];
     const address = protocol==='minimax' ? minimaxBaseAddress(base) : previousPath === IMAGE_PATHS.openai ? base.trim().replace(/\/images\/(?:generations|edits)\/*$/,'') :
-        protocol==='nai' ? base.trim().replace(/\/ai\/generate-image(?:-stream)?\/*$/,'') :
+        protocol==='nai' ? base.trim().replace(/\/(?:ai\/generate-image(?:-stream)?|images\/generations)\/*$/,'') :
         protocol==='gemini' ? base.trim().replace(/\/(?:interactions|models\/[^/]+:generateContent)\/*$/,'') : base;
     config.onRequest?.('image',path,body,requestData?.styleTrace);
     return request(endpoint(address,path), key, body, signal, async (r, requestSignal) => {
@@ -577,13 +632,13 @@ export function generate(config, key, requestData, signal, onReceiving, taskId) 
             return requireImage(base64ImageBytes(final));
         }
         let imageInfo;
-        if (protocol==='qwen' || protocol==='minimax') {
+        if (protocol==='qwen' || protocol==='minimax' || miniJSON) {
             let payload;
             try {payload=JSON.parse(new TextDecoder().decode(bytes));}
-            catch {throw Error((protocol==='minimax'?'MiniMax':'Qwen')+' 图片接口未返回有效 JSON。');}
+            catch {throw Error((protocol==='minimax' || miniJSON?'MiniMax':'Qwen')+' 图片接口未返回有效 JSON。');}
             let result;
-            try {result=protocol==='minimax'?minimaxFinalImage(payload):qwenFinalImage(payload);} catch(error) {throw serviceError(null,error.message,key);}
-            if (protocol==='minimax') {
+            try {result=protocol==='minimax' || miniJSON?minimaxFinalImage(payload):qwenFinalImage(payload);} catch(error) {throw serviceError(null,error.message,key);}
+            if (protocol==='minimax' || miniJSON) {
                 const first=Array.isArray(payload.data)?payload.data.find(item=>item?.url || item?.b64_json):undefined;
                 imageInfo={
                     ...(typeof first?.revised_prompt==='string'?{servicePrompt:first.revised_prompt.slice(0,32000)}:{}),
@@ -626,7 +681,7 @@ export function generate(config, key, requestData, signal, onReceiving, taskId) 
         });
         if (imageInfo) generatedImageMetadata.set(blob,Object.freeze(imageInfo));
         return blob;
-    },protocol);
+    },miniJSON?'minimax':protocol);
 }
 
 function image(bytes) {
@@ -691,14 +746,30 @@ function requireNaiFrame(frame) {
 }
 
 function imageReference(payload) {
-    for (let depth = 0; depth < 4; depth++) {
-        if (typeof payload === 'string') return payload.trim();
-        if (Array.isArray(payload)) payload = payload.at(-1);
-        else if (payload && typeof payload === 'object') {
-            payload = payload.b64_json ?? payload.base64 ?? payload.image ?? payload.url ?? payload.data ?? payload.images;
-        } else break;
+    // Some compatible gateways serialize unused image fields as empty strings
+    // or empty containers. These must not hide a usable sibling URL/image.
+    // A nonempty primary value remains authoritative: corrupted Base64 is an
+    // error, not a reason to silently try another image from the response.
+    const fields=['b64_json','base64','image','url','data','images'];
+    let remaining=128;
+    function candidate(value,depth) {
+        if(depth>4 || remaining--<=0)return '';
+        if(typeof value==='string')return value.trim();
+        if(Array.isArray(value)) {
+            for(let i=value.length-1;i>=0 && remaining>0;i--) {
+                const found=candidate(value[i],depth+1);
+                if(found)return found;
+            }
+        } else if(value && typeof value==='object') {
+            for(const field of fields) {
+                if(!Object.hasOwn(value,field))continue;
+                const found=candidate(value[field],depth+1);
+                if(found)return found;
+            }
+        }
+        return '';
     }
-    return typeof payload === 'string' ? payload.trim() : '';
+    return candidate(payload,0);
 }
 
 export async function decodeImage(bytes, {contentType = '', readError = error => serviceError(null,error), signal, loadImageUrl} = {}) {
@@ -729,6 +800,7 @@ export async function decodeImage(bytes, {contentType = '', readError = error =>
 export async function availableModels(base, key, signal, suffix = '/chat/completions') {
     const completion = new URL(endpoint(base, suffix));
     const currentPath = suffix === IMAGE_PATHS.nai && completion.pathname.endsWith(NAI_STREAM_PATH) ? NAI_STREAM_PATH :
+        suffix === IMAGE_PATHS.nai && completion.pathname.endsWith(IMAGE_PATHS.openai) ? IMAGE_PATHS.openai :
         suffix === IMAGE_PATHS.openai && completion.pathname.endsWith(IMAGE_EDIT_PATH) ? IMAGE_EDIT_PATH : suffix;
     completion.pathname = completion.pathname.slice(0, -currentPath.length) + '/models';
     const headers = key ? {Authorization:'Bearer ' + key} : {};

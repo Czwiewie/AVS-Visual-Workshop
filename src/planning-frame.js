@@ -86,8 +86,12 @@ export function planningFrame(config={},draw) {
         if (value==='auto') return unknown('provider-auto','The image provider chooses the canvas; do not promise an exact crop.');
         return aspectFrame(value) ?? unknown('configured','The configured aspect is not a readable numeric ratio.');
     }
-    // OpenAI-compatible requests send otherSize unchanged, including auto.
+    // Most compatible automatic sizes are omitted and belong to the provider.
+    // The explicit MiniMax H3 adapter instead fixes its pure-text default to
+    // aspect_ratio=2:3 (area=2K); describe that actual choice without guessing
+    // the provider's resulting pixel dimensions.
     const value=config.otherSize || 'auto';
+    if(value==='auto' && config.openaiReferenceMode==='minimax-json')return aspectFrame('2:3');
     if (value==='auto') return unknown('provider-auto','The image provider chooses the canvas; do not promise an exact crop.');
     const match=typeof value==='string' && /^(\d+)x(\d+)$/.exec(value);
     const width=match && dimension(match[1]),height=match && dimension(match[2]);

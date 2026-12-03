@@ -37,7 +37,8 @@ export function posterOptions(connection, draw) {
     else if (Object.hasOwn(NATIVE_IMAGE_PROVIDERS,protocol)) {
         const {aspects} = nativeImageOptions(protocol,connection.imageModel);
         if (aspects.includes('2:3')) connection = {...connection,[protocol+'Aspect']:'2:3'};
-    } else if (protocol!=='comfy') connection = {...connection,otherSize:'1024x1536'};
+    } else if (protocol!=='comfy') connection = {...connection,otherSize:connection.openaiReferenceMode==='grok-json'?'auto':
+        ['seedream-json','minimax-json'].includes(connection.openaiReferenceMode)?'1664x2496':'1024x1536'};
     return {connection:{...connection,planningDraw:options},draw:options};
 }
 

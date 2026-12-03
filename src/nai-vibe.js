@@ -214,6 +214,7 @@ export function naiVibeEncodingEndpoint(connection) {
     const base=connection.imageBase || connection.naiBase;
     let url;try{url=new URL(base.trim());}catch{throw Error('请填写有效的 NAI 地址。');}
     if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash) throw Error('NAI 地址格式无效。');
+    if(/\/images\/(?:generations|edits)\/?$/.test(url.pathname)) throw Error('当前地址只指定了中转生图端点，无法确定氛围编码接口。请导入已有 NAI 4.5 Full 编码的参考文件，或使用明确提供 ai/encode-vibe 的 NAI 接口地址；本次未提交编码或生图请求。');
     const path=url.pathname.replace(/\/+$/,'').replace(/\/ai\/generate-image(?:-stream)?$/,'');
     url.pathname=path+'/ai/encode-vibe';return url.href;
 }

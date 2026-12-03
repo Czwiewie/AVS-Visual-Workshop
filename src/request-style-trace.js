@@ -83,7 +83,7 @@ function bodyImageCount(connection,request) {
     }
     if(protocol==='grok')return countLocations(body.image)+countLocations(body.images);
     // Seedream and explicitly selected Qwen-compatible OpenAI routes use image.
-    if(protocol==='seedream' || protocol==='openai')return countLocations(body.image);
+    if(protocol==='seedream' || protocol==='openai')return countLocations(body.image)+countLocations(body.images);
     return 0;
 }
 

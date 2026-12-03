@@ -1,3 +1,4 @@
+import {passageKey} from './scene.js';
 import {placeComicLetters, comicMarginLetters, paintComicLetters} from './comic-lettering.js';
 import {normalizeScenePlan} from './planning.js';
 import {prepareIdentityRoles} from './identity.js';
@@ -30,7 +31,9 @@ export function comicSpec(layout,pages) {
 }
 
 export function comicSourceKey(source) {
-    return JSON.stringify([source.key,source.passage?.start ?? null,source.passage?.end ?? null,source.text]);
+    const key=[source.key,source.passage?.start ?? null,source.passage?.end ?? null,source.text];
+    if (source.passage?.ranges) key.push(passageKey(source.passage));
+    return JSON.stringify(key);
 }
 
 export function comicPageAsset(record,page,id=record.historyId) {
@@ -107,7 +110,9 @@ export function comicPanelOptions(connection,draw,cell,index) {
         const {aspects} = nativeImageOptions(protocol,connection.imageModel);
         config = {...connection,[protocol+'Aspect']:nearestComicAspect(aspects.filter(aspect=>aspect!=='auto'),ratio)};
     } else if (protocol!=='comfy') {
-        config = {...connection,otherSize:nearestComicAspect(['1024x1024','1024x1536','1536x1024'],ratio)};
+        const mode=connection.openaiReferenceMode;
+        const sizes=['seedream-json','minimax-json'].includes(mode)?['2048x2048','1664x2496','2496x1664']:['1024x1024','1024x1536','1536x1024'];
+        config = {...connection,otherSize:mode==='grok-json'?'auto':nearestComicAspect(sizes,ratio)};
     }
     return {connection:config,draw:options};
 }

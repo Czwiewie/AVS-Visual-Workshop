@@ -11,7 +11,7 @@ export function recipeRoute(connection) {
 }
 
 const recipeText = (value,max) => typeof value === 'string' ? value.trim().slice(0,max) : '';
-const recipeImageSizes = ['auto','1024x1024','1024x1536','1536x1024'];
+const recipeImageSizes = ['auto','1024x1024','1024x1536','1536x1024','2048x2048','1664x2496','2496x1664'];
 
 function clampRecipeOption(value,fallback,max) {
     const n = Number(value ?? fallback);

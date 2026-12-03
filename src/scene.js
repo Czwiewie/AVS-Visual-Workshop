@@ -53,6 +53,14 @@ export function passageRanges(text) {
 }
 
 export function withPassage(source, passage) {
+    if (Array.isArray(passage?.ranges)) {
+        const selected = withPassages(source,passage.ranges);
+        const value = selected.passage;
+        if (passage.start !== value.start || passage.end !== value.end || passage.text !== value.text) {
+            throw Error('这段正文已变更，请重新选择。');
+        }
+        return selected;
+    }
     const {start,end} = passage;
     if (!Number.isInteger(start) || !Number.isInteger(end) ||
         start < 0 || end <= start || end > source.visualText?.length) throw Error('正文范围已失效，请重新选择。');
@@ -60,6 +68,31 @@ export function withPassage(source, passage) {
     if (text !== passage.text) throw Error('这段正文已变更，请重新选择。');
     return {...source,passage:{start,end,text},selectedText:text,
         earlierInReply:source.visualText.slice(0,start).trim().slice(-1800)};
+}
+
+/** Keep exact offsets for each excerpt. Gaps are never turned into selected story. */
+export function withPassages(source, ranges) {
+    if (!Array.isArray(ranges) || !ranges.length) throw Error('请至少选择一段正文。');
+    const sorted = ranges.map(range => withPassage(source,{start:range?.start,end:range?.end,text:range?.text}).passage)
+        .sort((a,b) => a.start-b.start || a.end-b.end);
+    const selected = [];
+    for (const range of sorted) {
+        const previous = selected.at(-1);
+        if (previous && range.start <= previous.end) {
+            previous.end = Math.max(previous.end,range.end);
+            previous.text = source.visualText.slice(previous.start,previous.end);
+        } else selected.push({...range});
+    }
+    if (selected.length === 1) return withPassage(source,selected[0]);
+    const start = selected[0].start, end = selected.at(-1).end;
+    const text = selected.map(range => range.text).join('\n\n');
+    return {...source,passage:{start,end,text,ranges:selected},selectedText:text,
+        earlierInReply:source.visualText.slice(0,start).trim().slice(-1800)};
+}
+
+export function passageKey(passage) {
+    if (!passage) return '';
+    return JSON.stringify((passage.ranges ?? [passage]).map(({start,end,text}) => [start,end,text]));
 }
 
 const visualGroups = {
