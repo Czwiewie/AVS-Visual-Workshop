@@ -441,16 +441,22 @@ function compactReferenceTags(style, hasFigure) {
     const cached=style.naiTags && (!style.naiTagsSource ||
         JSON.stringify(referenceStyleSource(style.naiTagsSource))===JSON.stringify(source));
     const keys = hasFigure ? REFERENCE_NAI_TAG_FIELDS : ['style'];
-    const modelTags = cached ? keys.flatMap(key=>Array.isArray(style.naiTags[key]) ? style.naiTags[key] : [])
-        .filter(tag=>typeof tag==='string' && !REFERENCE_NEGATION.test(tag)) : [];
-    const traits=[...REFERENCE_SIGNATURE_FIELDS.map(key=>style.signature?.[key]),
-        style.line,style.color,style.light,style.rendering,style.composition,
-        ...(hasFigure ? REFERENCE_TECHNIQUE_FIELDS.map(key=>style.techniques?.[key]) : [])]
-        .map(value=>applicableReferenceText(value,hasFigure));
-    const tags = modelTags.length ? modelTags : traits.flatMap(shortTechniqueTags);
-    return [...new Set([...tags.filter(tag=>typeof tag==='string' && tag.length<=64 &&
+    const usable=tag=>typeof tag==='string' && tag.trim() && tag.length<=64 &&
         !REFERENCE_CONTENT_TAG.test(tag) && !REFERENCE_QUALITY_TAG.test(tag) &&
-        (hasFigure || !REFERENCE_FIGURE_CUE.test(tag))),...shortTechniqueTags(style.positive)
+        !REFERENCE_NEGATION.test(tag) && (hasFigure || !REFERENCE_FIGURE_CUE.test(tag));
+    // A usable explicit group overrides only that group. Missing or fully
+    // filtered groups can still use the existing conservative short projection;
+    // one broad style tag must not swallow a precise, supported eye cue.
+    const tags=keys.flatMap(key=>{
+        const explicit=cached && Array.isArray(style.naiTags[key]) ? style.naiTags[key].filter(usable) : [];
+        if(explicit.length)return explicit;
+        const traits=key==='style'
+            ? [...REFERENCE_SIGNATURE_FIELDS.map(field=>style.signature?.[field]),
+                style.line,style.color,style.light,style.rendering,style.composition]
+            : [style.techniques?.[key]];
+        return traits.map(value=>applicableReferenceText(value,hasFigure)).flatMap(shortTechniqueTags).filter(usable);
+    });
+    return [...new Set([...tags,...shortTechniqueTags(style.positive)
             .filter(tag=>hasFigure || !REFERENCE_FIGURE_CUE.test(tag))])].slice(0,32);
 }
 

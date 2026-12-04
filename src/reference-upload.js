@@ -30,8 +30,15 @@ export async function analyzeReferenceUpload({original,connection,signal,raster,
         try {
             const configured=await visualConnection();signal?.throwIfAborted();
             const image=await raster(original);signal?.throwIfAborted();
-            extracted=normalizeExtractedStyle(await analyzePixels(configured,configured.visionKey,image,signal));
+            let knowledge;
+            const requestConnection={...configured,onRequest:(...args)=>{
+                const receipt=args[3];
+                if(receipt?.kind==='prompt-knowledge' && receipt.task==='style')knowledge=structuredClone(receipt);
+                configured.onRequest?.(...args);
+            }};
+            extracted=normalizeExtractedStyle(await analyzePixels(requestConnection,configured.visionKey,image,signal));
             signal?.throwIfAborted();ready=true;visualAnalysis.status='ready';visualAnalysis.model=configured.visionModel;
+            if(knowledge)visualAnalysis.knowledge=knowledge;
         } catch(error) {
             signal?.throwIfAborted();
             visualAnalysis.status='failed';visualAnalysis.error=publicError(error,connection);

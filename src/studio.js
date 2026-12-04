@@ -52,7 +52,7 @@ import {styleImagePreference,wantsStyleImage} from './request-style-trace.js';
 
 export function installStudio(host, owner, kind, css) {
     const {document, Option, MutationObserver, Image, URL} = host;
-    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.4.11';
+    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.4.13';
     const existing = host[slot];
     if (existing) {
         const order = version.localeCompare(existing.version ?? '', 'en', {numeric:true});
@@ -333,18 +333,19 @@ export function installStudio(host, owner, kind, css) {
         syncArtistChoice();
         vibeView?.describe();
     }
-    function readConnections({vision = false, image = false, persist = false} = {}) {
+    function readConnections({vision = false, image = false, persist = false, task} = {}) {
         const stored = settings();
         const connection = Object.fromEntries(Object.keys(defaults).map(key => [key, text(key)]));
         const other = connection.imageProvider === 'other';
         for (const kind of keyKinds) connection[kind + 'Key'] = text(kind + 'Key');
         connection.taskPresets = {...stored.taskPresets};
+        connection.knowledgeSettings=Object.fromEntries(['creative','aesthetic','reference'].map(key=>[key,stored.knowledgeSettings?.[key]!==false]));
         const traceScope=archiveScope(context());
         connection.onRequest = (type,path,body,styleTrace)=>{
             if (disposed || traceScope!==archiveScope(context())) return;
             const secrets=keyKinds.map(kind=>connection[kind+'Key']).filter(Boolean);
             requestLog[type] = path + '\n' +
-                (styleTrace ? '本次画风链路（仅核对客户端请求）\n'+JSON.stringify(styleTrace,null,2)+'\n\n实际请求内容\n' : '') +
+                (styleTrace ? (styleTrace.kind==='prompt-knowledge'?'本次提示词任务与知识模块（客户端请求）':'本次画风链路（仅核对客户端请求）')+'\n'+JSON.stringify(styleTrace,null,2)+'\n\n实际请求内容\n' : '') +
                 JSON.stringify(requestPreview(body,secrets),null,2).slice(0,120000);
             showRequestPreview();
         };
@@ -367,7 +368,7 @@ export function installStudio(host, owner, kind, css) {
         const imageValidationBase=connection.imageProtocol==='minimax'?connection.imageBase?.replace(/\/(?:image_generation|images\/(?:generations|edits))\/*$/,''):connection.imageBase;
         if (image || (persist && connection.imageBase)) endpoint(imageValidationBase,connection.imageProtocol==='gemini'?geminiImagePath(connection):
             connection.imageProtocol==='minimax' && ['image-01','image-01-live'].includes(connection.imageModel)?'/image_generation':IMAGE_PATHS[connection.imageProtocol]);
-        if (vision && checked('useVisionPreset')) {
+        if (vision && task!=='style' && checked('useVisionPreset')) {
             const ctx = context();
             connection.promptPreset = visionPreset(chatPresetManager(ctx), text('visionPresetName'), ctx);
         }
@@ -1889,7 +1890,7 @@ export function installStudio(host, owner, kind, css) {
         const canUsePixels=supportsStyleImage(connection) && (connection.imageProtocol!=='nai' || settings().sendNaiStyle!==false);
         const naiOptions=connection.imageProtocol==='nai'?{...readNaiStyleOptions(),enabled:settings().sendNaiStyle!==false}:undefined;
         const result=await analyzeReferenceUpload({original,connection,signal,raster,decodePixels:decodeReferencePixels,
-            visualConnection:()=>readConnections({vision:true}),onStage:stage});
+            visualConnection:()=>readConnections({vision:true,task:'style'}),onStage:stage});
         signal.throwIfAborted();
         if(!valid() || disposed)throw Error('角色聊天已切换，请重新选择参考图。');
         const imageId=uniqueId();
@@ -1932,7 +1933,7 @@ export function installStudio(host, owner, kind, css) {
         } finally {URL.revokeObjectURL(url);}
     }
     async function visualStyleFromSaved(signal) {
-        const style=activeStyle(),connection=readConnections({vision:true});
+        const style=activeStyle(),connection=readConnections({vision:true,task:'style'});
         if(!style?.imageId)throw Error('当前画风没有保存原图，请重新上传。');
         if(!connection.visionModel || !connection.visionKey)throw Error('请先配置支持看图的视觉提示词 API。');
         stage('读取原图并提取绘画方式');
@@ -1949,6 +1950,7 @@ export function installStudio(host, owner, kind, css) {
 
     async function styleImage(style,connection,signal) {
         if (style?.artist) return;
+        if (style?.imageId || wantsStyleImage(connection,style)) stage('检查画风原图与生图连接');
         if(!style?.imageId) {
             if(wantsStyleImage(connection,style))throw Error('本轮要求发送画风原图，但原图记录已丢失。请重新上传或明确关闭原图参考。');
             return;
@@ -1958,11 +1960,15 @@ export function installStudio(host, owner, kind, css) {
         const options=connection.referenceSettings?.naiStyleReference ?? style.naiStyleReference ?? readNaiStyleOptions();
         const enabled=wantsStyleImage(connection,style);
         const hasText=!!style.embeddedPrompt && style.metadataImageOnly!==true || STYLE_FIELDS.some(key=>style[key]) || !!style.positive || Object.values(style.techniques ?? {}).some(Boolean) || Object.values(style.signature ?? {}).some(Boolean);
-        if(!hasText && (!supportsStyleImage(connection) || !enabled)) throw Error('这套画风只有原图。请启用原图参考，或先从原图提取文字画风后再使用文字模式。');
         if (!supportsStyleImage(connection)) {
+            if ((enabled || connection.referenceSettings?.sendOriginal) && nai && connection.imageProvider==='other' && !connection.naiReferenceRelay) {
+                throw Error('当前 NAI 中转未确认能发送画风原图。若服务商明确支持原图精确参考，请在「设置 → 生图连接」勾选「此 NAI 中转明确支持原图精确参考」并保存；仅支持文字生图还不够。若不支持，请在「画风」明确关闭 NAI 原图参考，只用已提炼的文字画风。');
+            }
             if (enabled || connection.referenceSettings?.sendOriginal) throw Error('所选线路未确认能发送画风原图。请在连接中选择对应原生图片协议，或按服务商说明确认兼容接口的参考图传输方式；也可明确关闭原图，只用文字画风。');
+            if(!hasText)throw Error('这套画风只有原图。请启用原图参考，或先从原图提取文字画风后再使用文字模式。');
             return;
         }
+        if(!hasText && !enabled) throw Error('这套画风只有原图。请启用原图参考，或先从原图提取文字画风后再使用文字模式。');
         if (!enabled) return;
         try {
             if (nai) {
@@ -2028,7 +2034,7 @@ export function installStudio(host, owner, kind, css) {
         signal.throwIfAborted();
         if (!matches(source)) throw Error('原楼层已变更，请重新选择。');
         stage('等待视觉模型编译提示词');
-        const plan = await planScene({...connection,planningDraw,referenceStyle:!!style?.reference},
+        const plan = await planScene({...connection,planningDraw,referenceStyle:!!style?.reference,referenceDrawing:style},
             connection.visionKey,source,looks,signal,brief);
         if (!matches(source)) throw Error('原楼层已变更，请重新选择。');
         return plan;
@@ -2190,7 +2196,7 @@ export function installStudio(host, owner, kind, css) {
         signal.throwIfAborted();
         if (!matches(source)) throw Error('原楼层已变更。');
         stage('规划 '+spec.count+' 格漫画');
-        const plan = await planComic({...connection,planningDraw:readDraw(),referenceStyle:!!style?.reference},connection.visionKey,input,looks,spec,signal);
+        const plan = await planComic({...connection,planningDraw:readDraw(),referenceStyle:!!style?.reference,referenceDrawing:style},connection.visionKey,input,looks,spec,signal);
         if (!matches(source)) throw Error('原楼层已变更。');
         return plan;
     }
@@ -2199,13 +2205,14 @@ export function installStudio(host, owner, kind, css) {
         const connection = original ? redrawConnection(original) : readConnections({image:true});
         validateImageConnection(connection);
         const selectedStyle=original ? original.requestStyle : selectedDrawingStyle();
+        const reference=await styleImage(selectedStyle,connection,signal);
         if (!original) await prepareArtist(connection,signal,selectedStyle);
         signal.throwIfAborted();
         if (!matches(source)) throw Error('原楼层已变更，请重新选择。');
         const draw=original ? {...original.draw,seed:null,count:1} : readDraw();
         const style=original ? original.requestStyle : connection.artistString ?
             {name:connection.artistString.name,artist:connection.artistString} : selectedStyle;
-        return {connection,draw,style,scope:archiveScope(context()),cardKey:fandomCardKey(context()),
+        return {connection,draw,style,reference,scope:archiveScope(context()),cardKey:fandomCardKey(context()),
             fandomWorks:configuredFandomWorks(fandomSetup()).works,source};
     }
     async function scanComicPageArt(blobs,signal) {
@@ -2283,7 +2290,7 @@ export function installStudio(host, owner, kind, css) {
             const scene = scopeFandom(panel.scene,adaptedDrawingCard(options.canon) ? [] : options.fandomWorks);
             const plan = {...scene,base:scene.base+', single text-free comic panel, artwork to the edges'+space,
                 negative:[scene.negative,'text, lettering, speech bubbles, panel borders, caption bands, letterbox bars'].filter(Boolean).join(', ')};
-            const reference = await styleImage(style,connection,signal);
+            const reference = Object.hasOwn(options,'reference') ? options.reference : await styleImage(style,connection,signal);
             const references = await identityImages(plan,connection,options.scope,signal,reference);
             signal.throwIfAborted();
             const request = await prepareImageRequest(connection,plan,style,draw,references,reference,signal);
@@ -2309,6 +2316,7 @@ export function installStudio(host, owner, kind, css) {
             posterOptions(readConnections({vision:true,image:true}),readDraw());
         const {connection,draw} = options;
         validateImageConnection(connection);
+        const reference = await styleImage(selectedStyle,connection,signal);
         if (!previous) await prepareArtist(connection,signal,selectedStyle);
         const style = previous ? previous.requestStyle : connection.artistString ?
             {name:connection.artistString.name,artist:connection.artistString} : selectedStyle;
@@ -2316,11 +2324,10 @@ export function installStudio(host, owner, kind, css) {
         if (!plan) {
             if (!connection.visionKey || !connection.visionModel) throw Error('请在「设置」中填写视觉提示词 API 的模型与密钥。');
             stage('按档案编写立绘提示词');
-            const makePlan=async next=>recoverPhase(next,{attempt:()=>planPoster(connection,connection.visionKey,character,brief,next),
+            const makePlan=async next=>recoverPhase(next,{attempt:()=>planPoster({...connection,referenceDrawing:style},connection.visionKey,character,brief,next),
                 retry:async retrySignal=>drawPoster(retrySignal,previous,await makePlan(retrySignal)),valid,label:'重试提取海报提示词'});
             plan = await makePlan(signal);
         }
-        const reference = await styleImage(style,connection,signal);
         signal.throwIfAborted();
         if (scope!==archiveScope(context())) throw Error('角色聊天已切换，请重新选择。');
         const request = await prepareImageRequest(connection,plan,style,draw,[],reference,signal);
@@ -2394,6 +2401,7 @@ export function installStudio(host, owner, kind, css) {
         let draw = previous && !recipeComparison ? {...previous.draw,seed:null,count:1} : readDraw();
         if (recipeComparison) draw = {...draw,seed:previous.seed ?? null,count:1};
         validateImageConnection(connection);
+        const reference = await styleImage(selectedStyle,connection,signal);
         if (!previous || recipeComparison) await prepareArtist(connection,signal,selectedStyle);
         if (edited && draftAnchor && !isSelected(draftAnchor)) {
             throw Error('草稿来自另一条回复。请选择原楼层，或从当前楼层重新提取草稿。');
@@ -2419,7 +2427,6 @@ export function installStudio(host, owner, kind, css) {
         const scope = archiveScope(context());
         const cardKey=fandomCardKey(context());
         const valid = () => scope===archiveScope(context()) && matches(source);
-        const reference = await styleImage(style,connection,signal);
         const references = await identityImages(plan,connection,scope,signal,reference);
         let completed = 0, storedCount = 0, pending;
         const finish=async (nextSignal,task)=>{
@@ -2534,7 +2541,7 @@ export function installStudio(host, owner, kind, css) {
         if (connection.artistString) style={name:connection.artistString.name,artist:connection.artistString};
         if (!sameJobSource(snapshot)) throw Error('请先打开本任务所属的原聊天和回复版本。');
         const plan=snapshot.plan ?? (snapshot.kind==='poster'?
-            await planPoster(connection,connection.visionKey,snapshot.character,snapshot.posterBrief,signal):
+            await planPoster({...connection,referenceDrawing:style},connection.visionKey,snapshot.character,snapshot.posterBrief,signal):
             await compile(snapshot.source,connection,signal,snapshot.brief,style,snapshot.draw));
         signal.throwIfAborted();
         if (!sameJobSource(snapshot)) throw Error('任务来源已变更，本次未提交生图。');
@@ -2549,11 +2556,11 @@ export function installStudio(host, owner, kind, css) {
         if (snapshot.kind==='comic') return executeComicJob(snapshot,connection,signal,task);
         let draw={...snapshot.draw}, config=connection;
         if (snapshot.kind==='poster') ({connection:config,draw}=posterOptions(connection,draw));
+        const reference=await styleImage(task.checkpointData?.style ?? snapshot.style,config,signal);
         const {plan,style}=await prepareJobPlan({...snapshot,plan:task.checkpointData?.plan ?? snapshot.plan,
             style:task.checkpointData?.style ?? snapshot.style},config,signal);
         let checkpoint={...task.checkpointData,plan,style};
         await task.checkpoint?.(checkpoint);
-        const reference=await styleImage(style,config,signal);
         const referenceImageHash=config.preparedNaiStyleImageHash || config.preparedStyleImageHash || reference?.sourceHash || config.referenceImageHash;
         if(referenceImageHash) {checkpoint={...checkpoint,referenceImageHash};await task.checkpoint?.(checkpoint);}
         const references=snapshot.kind==='poster'?[]:await identityImages(plan,config,snapshot.scope,signal,reference);
@@ -2585,11 +2592,13 @@ export function installStudio(host, owner, kind, css) {
         let record=await pictures.getComic(snapshot.comicSource);
         const fingerprint=value=>JSON.stringify([value.layout,value.pages,value.panels.map(panel=>[panel.id,panel.scene,panel.letters])]);
         if (!record || record.historyId!==snapshot.comicHistory || fingerprint(record)!==snapshot.comicFingerprint) throw Error('分镜已变更，请把最新版重新加入清单。');
+        if (record.panels.every(panel=>panel.imageId)) return {comicId:record.historyId};
         const baseline=record.generationBaseline ?? record.panels.find(panel=>panel.imageId && panel.generation)?.generation;
         if (baseline) connection.preparedVibes=baseline.preparedVibes ?? baseline.vibeSnapshot ?? null;
+        const reference=await styleImage(snapshot.style,connection,signal);
         connection.artistString=snapshot.style?.artist;await prepareArtist(connection,signal,snapshot.style);
         const style=connection.artistString?{name:connection.artistString.name,artist:connection.artistString}:snapshot.style;
-        const options={connection,draw:snapshot.draw,style,scope:snapshot.scope,cardKey:snapshot.card,fandomWorks:snapshot.fandomWorks,source:snapshot.source};
+        const options={connection,draw:snapshot.draw,style,reference,scope:snapshot.scope,cardKey:snapshot.card,fandomWorks:snapshot.fandomWorks,source:snapshot.source};
         const spec=comicSpec(record.layout,record.pages);
         let first=true;
         for (let i=0;i<record.panels.length;i++) {
@@ -2628,6 +2637,7 @@ export function installStudio(host, owner, kind, css) {
         prepared.snapshot.automatic=true;
         await run(async next=>{
             const connection=jobConnection(prepared.snapshot);
+            if (settings().automaticDrawing?.generate) await styleImage(prepared.snapshot.style,connection,next);
             const result=await prepareJobPlan(prepared.snapshot,connection,next);
             prepared.snapshot.plan=result.plan;prepared.snapshot.style=result.style;
             if (isSelectedFloor(source)) setDraft(result.plan,source,true,result.style);
@@ -2849,6 +2859,10 @@ export function installStudio(host, owner, kind, css) {
         }
         revisions.bind();
         field('taskPreset').onchange = showTaskPreset;
+        for(const [key,name] of Object.entries({creative:'knowledgeCreative',aesthetic:'knowledgeAesthetic',reference:'knowledgeReference'})) {
+            field(name).checked=stored.knowledgeSettings?.[key]!==false;
+            field(name).onchange=()=>{(settings().knowledgeSettings ??= {})[key]=checked(name);save();};
+        }
         showTaskPreset();
         field('requestStage').onchange = showRequestPreview;
         showRequestPreview();

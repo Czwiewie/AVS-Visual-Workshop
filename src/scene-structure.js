@@ -6,7 +6,7 @@ export const SCENE_STRUCTURE_LIMITS = Object.freeze({objects:8,poses:22,relation
 export const SCENE_STRUCTURE_INSTRUCTION =
     'Also return sceneStructure, a compact account of the SAME visible instant, separate from visual style. ' +
     'Use explicit drawingBrief directions first, current card/lore and the selected moment next, and compatible archive/context facts to fill gaps. ' +
-    'Do not add plot actions, people, objects or weather to fill a form. Small compatible design completions are allowed, but unknown facts may stay empty. ' +
+    'Actively complete unspecified visual design: setting structure, scale, spatial arrangement, compatible supporting objects, material detail and light. Keep explicit plot actions, people, current states and established weather consistent with the selected moment and user directions. Added design must support that moment without introducing a new event or a contradictory fact. Unknown factual identity or history is not a blank that must be invented. ' +
     'Choose intent character, action, environment, object or balanced from the actual requested focus, not merely the presence of a person. ' +
     'Describe only important visible objects with reusable IDs o1, o2; character references use the existing p1, p2 IDs. ' +
     'For affected characters, poses describes one action phase, body/trunk direction, the key limbs and their ownership, support or airborne state, and visibility. ' +

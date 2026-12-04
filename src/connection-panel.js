@@ -128,7 +128,8 @@ export function connectionPanel(modelButtons) {
           <div class="studio-row studio-actions"><label class="studio-grow">视觉模型名<input data-field="visionModel" autocomplete="off" data-lock></label>
             <button type="button" data-field="models" data-lock>获取模型</button></div>
           <label>视觉 API 密钥<input data-field="visionKey" type="password" autocomplete="off" data-lock></label>
-          <label class="studio-check"><input data-field="useVisionPreset" type="checkbox" data-lock>使用对话补全预设</label>
+          <label class="studio-check"><input data-field="useVisionPreset" type="checkbox" data-lock>正文创作使用对话补全预设</label>
+          <p class="studio-note">画风提取使用独立的看图分析规则，沿用上方支持看图的连接，不带入正文创作预设。</p>
           <div class="studio-row studio-actions" data-field="visionPresetRow" hidden>
             <label class="studio-grow">所选预设<input data-field="visionPresetName" readonly placeholder="请选预设"></label>
             <button type="button" data-field="chooseVisionPreset" data-lock>选择预设</button>
@@ -157,6 +158,13 @@ export function connectionPanel(modelButtons) {
       <details class="studio-group studio-stack">
         <summary class="studio-group-heading">高级：任务要求与请求记录</summary>
         <p class="studio-note">需要调整提取方式或排查接口问题时再展开，不影响日常一键绘图。</p>
+          <details class="studio-card studio-stack">
+            <summary>专业知识与审美指导</summary>
+            <label class="studio-check"><input type="checkbox" data-field="knowledgeCreative" data-lock checked>正文：主动视觉设计与专业美术指导</label>
+            <label class="studio-check"><input type="checkbox" data-field="knowledgeAesthetic" data-lock checked>默认画风：增强商业二次元审美指导</label>
+            <label class="studio-check"><input type="checkbox" data-field="knowledgeReference" data-lock checked>参考图片：专业观察与画法迁移指导</label>
+            <p class="studio-note">默认启用，关闭可作对照。参考画风和画师串按所选来源表现；画风提取忠实观察原图。仅关闭此处的审美指导不会更换已选画风。沿用原有调用，不额外增加分析轮次。</p>
+          </details>
           <details class="studio-card studio-stack">
             <summary>任务预设</summary>
             <label>选择任务<select data-field="taskPreset" data-lock>${Object.entries(TASK_PRESETS).map(([value,{label}])=>
