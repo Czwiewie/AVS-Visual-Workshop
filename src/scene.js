@@ -1,3 +1,4 @@
+import {replyReader} from './reply-reading.js';
 import {matchingCharacters, briefCastHints} from './identity.js';
 
 function legacyFloorText(message) {
@@ -10,30 +11,26 @@ function legacyFloorText(message) {
 }
 
 
-export function prose(message) {
-    return legacyFloorText(message)
-        .replace(/<!--[\s\S]*?(?:-->|$)/g,'')
-        .replace(/^[ \t]*(`{3,}|~{3,})[^\r\n]*\r?\n[\s\S]*?(?:^[ \t]*\1[ \t]*(?=\r?$)|(?![\s\S]))/gm,'')
-        .replace(/<(script|style|template)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,'')
-        .replace(/<(wave_plan|planning|plan|analysis|summary|choices|options|status_bar|UpdateVariable)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'')
-        .replace(/<(?:wave_plan|planning|plan|analysis|summary|choices|options|status_bar|UpdateVariable)\b[^>]*>[\s\S]*$/gi,'')
-        .replace(/<(?:now_plot|gametxt|story|narrative)\b[^>]*>|<\/(?:now_plot|gametxt|story|narrative)\s*>/gi,'')
-        .replace(/<\/(?:p|div)\s*>|<br\s*\/?>/gi,'\n')
-        .replace(/<\/?(?:p|div|em|strong|span|i|b)\b[^>]*>/gi,'')
-        .trim();
+export function readReplyMessage(message, context) {
+    if (!message || message.is_user || message.is_system || message.extra?.isSmallSys) return replyReader.read('');
+    return replyReader.read(String(message.mes ?? ''),replyReader.config(context));
 }
+
+export function prose(message, context) { return readReplyMessage(message,context).narrative; }
 
 export function sourceAt(ctx, selected = 'latest') {
     const chat = ctx?.chat ?? [];
-    const index = selected === 'latest' ? chat.findLastIndex(m => prose(m)) : Number(selected);
+    const index = selected === 'latest' ? chat.findLastIndex(m => prose(m,ctx)) : Number(selected);
     const m = chat[index];
-    const visualText = prose(m);
+    const reading = readReplyMessage(m,ctx),visualText=reading.narrative;
     const text = legacyFloorText(m);
     if (!Number.isInteger(index) || !visualText) throw Error('请选择一条已有正文的 AI 回复。');
     const chatId = ctx.chatId || ctx.getCurrentChatId?.();
     if (!chatId) throw Error('请先打开一个已保存的角色聊天。');
     const key = JSON.stringify([ctx.groupId ?? null, ctx.characterId ?? null, chatId, index, m.swipe_id ?? 0]);
-    return {key, index, text, visualText, speaker: m.name || '', latest: index === chat.findLastIndex(m => prose(m))};
+    return {key, index, text, visualText, readingPolicy:reading.policyKey,
+        reading:{revision:reading.revision,policyKey:reading.policyKey,references:reading.references,spans:reading.spans},
+        referenceModules:replyReader.referencePacket(reading), speaker: m.name || '', latest: index === chat.findLastIndex(m => prose(m,ctx))};
 }
 
 export function passageRanges(text) {
@@ -67,6 +64,7 @@ export function withPassage(source, passage) {
     const text = source.visualText.slice(start,end);
     if (text !== passage.text) throw Error('这段正文已变更，请重新选择。');
     return {...source,passage:{start,end,text},selectedText:text,
+        ...(source.reading && {referenceModules:replyReader.referencePacket(source.reading,{start,end})}),
         earlierInReply:source.visualText.slice(0,start).trim().slice(-1800)};
 }
 
@@ -87,6 +85,7 @@ export function withPassages(source, ranges) {
     const start = selected[0].start, end = selected.at(-1).end;
     const text = selected.map(range => range.text).join('\n\n');
     return {...source,passage:{start,end,text,ranges:selected},selectedText:text,
+        ...(source.reading && {referenceModules:replyReader.referencePacket(source.reading,{start,end})}),
         earlierInReply:source.visualText.slice(0,start).trim().slice(-1800)};
 }
 
@@ -212,6 +211,6 @@ export async function optionalLooks(bridge, source, bindings = {}, useArchive = 
 
 export function priorContext(ctx, index, count) {
     if (!count) return [];
-    return ctx.chat.slice(0, index).map(m => prose(m)).filter(Boolean).slice(-count)
+    return ctx.chat.slice(0, index).map(m => prose(m,ctx)).filter(Boolean).slice(-count)
         .map(text => text.slice(-1800));
 }

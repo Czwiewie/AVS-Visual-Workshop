@@ -1,3 +1,4 @@
+import {resolveNaiConnection,assertNaiRelayConnection,naiRelayWireBody} from './nai-relay.js';
 import {normalizeComicPlan,comicPanelOptions} from './comics.js';
 import {readComicAreas} from './comic-lettering.js';
 import {prepareIdentityRoles} from './identity.js';
@@ -286,6 +287,7 @@ function scenePlannerInput(source,looks,config) {
         ...(source.passage?.ranges && {selectedPassages:source.passage.ranges.map(({start,end,text})=>({start,end,text}))}),
         ...(source.cardCanon && {cardCanon:source.cardCanon}),
         optionalAppearance:appearance,optionalPriorContext:source.background ?? [],
+        ...(source.referenceModules?.length && {supplementary_state:source.referenceModules}),
         earlierInSameReply:source.earlierInReply ?? '',archiveTiming:source.passage ? 'before this reply' : 'selected reply',
         requestedFocus:source.focus ?? ''};
 }
@@ -402,6 +404,8 @@ export function naiBody(model, plan, style, options = {}) {
 }
 
 export function makeImageBody(connection, plan, style, options) {
+    connection=resolveNaiConnection(connection);
+    assertNaiRelayConnection(connection);
     const protocol = connection.imageProtocol || 'nai';
     const model = connection.imageModel || connection.naiModel;
     if (protocol === 'nai') return {...naiBody(naiFormat(connection),plan,style,options),model};
@@ -417,6 +421,7 @@ function referenceCapacity(connection) {
 }
 
 export function identityImageLimit(connection, roleCount, hasStyleImage = false) {
+    connection=resolveNaiConnection(connection);
     if (connection.imageProtocol==='minimax' && connection.artistString && minimaxOptions(connection.imageModel).modern) return 0;
     if (connection.imageProtocol === 'nai') {
         return supportsStyleImage(connection) && connection.naiReference?.enabled && roleCount === 1 ? 1 : 0;
@@ -426,6 +431,7 @@ export function identityImageLimit(connection, roleCount, hasStyleImage = false)
 }
 
 export function supportsStyleImage(connection) {
+    connection=resolveNaiConnection(connection);
     if (connection.imageProtocol==='minimax') return minimaxOptions(connection.imageModel).modern===true;
     if (connection.imageProtocol === 'nai') return (connection.imageProvider==='official' || connection.naiReferenceRelay===true) && MODELS.includes(naiFormat(connection));
     return referenceCapacity(connection) > 0;
@@ -453,6 +459,8 @@ function referenceDirections(protocol, references, defaultStyle) {
 }
 
 export function makeImageRequest(connection, plan, style, options, references = [], styleReference) {
+    connection=resolveNaiConnection(connection);
+    assertNaiRelayConnection(connection);
     if (connection.imageProtocol==='openai') {
         let host='';
         try {host=new URL(connection.imageBase || '').hostname;} catch { /* Address validation supplies the configuration error. */ }
@@ -463,7 +471,7 @@ export function makeImageRequest(connection, plan, style, options, references = 
         if (style?.artist && miniJSON && hasInputs) throw Error('MiniMax H3 带图编辑会强制扩写提示词，不能锁定画师串。请使用纯文字画师串出图，本轮未提交。');
         if (style?.artist && !miniJSON && minimaxOptions(connection.imageModel).modern) throw Error('MiniMax H3 的普通 OpenAI 兼容连接未配置关闭提示词扩写，无法锁定画师串。请选择 MiniMax H3 JSON 或 MiniMax 原生图片协议；纯文字会关闭扩写，带图编辑仍不能锁定原串。本轮未提交。');
     }
-    if (connection.imageProtocol==='openai' && knownNaiModel(connection.imageModel)) throw Error('当前选择的是 NovelAI 模型，不能使用 OpenAI 图片编辑协议。请选择「NovelAI 参数接口」；若服务商要求 images/generations，请在 API 地址填写完整的 /v1/images/generations 端点。不同中转的参数包装可能不同，请以服务商说明为准。');
+
     if (styleReference && (!style?.reference || style.artist)) throw Error('提供了画风原图，但当前画风模式不是参考画风。请重新选择或上传参考画风，本轮未提交。');
     if (styleReference && styleImagePreference(connection,style)===false) throw Error('本轮已明确关闭画风原图，却仍提供了原图数据，已停止提交。请重新选择本轮参考方式。');
     if (wantsStyleImage(connection,style) && !styleReference) throw Error('本轮明确要求画风原图，但请求中没有原图数据，已停止提交。');
@@ -515,7 +523,7 @@ function buildImageRequest(connection, plan, style, options, references = [], st
     const body = makeImageBody(connection,plan,style,options);
     let path = protocol==='gemini'?geminiImagePath(connection):IMAGE_PATHS[protocol];
     const explicitNaiStream = (connection.imageBase || connection.naiBase || '').trim().replace(/\/+$/,'').endsWith(NAI_STREAM_PATH);
-    if (protocol === 'nai' && naiGenerationsEndpoint(connection.imageBase || connection.naiBase)) {
+    if (protocol === 'nai' && (connection.naiRelayTransport==='generations' || naiGenerationsEndpoint(connection.imageBase || connection.naiBase))) {
         path = IMAGE_PATHS.openai;
         body.prompt = body.input;
     } else if (protocol === 'nai' && (connection.imageProvider === 'official' || explicitNaiStream)) {
@@ -600,14 +608,19 @@ async function imageResponseBytes(response, limit, signal, interrupted, stream) 
 }
 
 export function generate(config, key, requestData, signal, onReceiving, taskId) {
+    config=resolveNaiConnection(config);
+    assertNaiRelayConnection(config);
     const protocol = config.imageProtocol || 'nai';
     const miniJSON=protocol==='openai' && config.openaiReferenceMode==='minimax-json';
     if (protocol==='comfy') {
         return generateWithComfy(config,key,requestData,signal,async (response,requestSignal)=>
             requireImage(await imageResponseBytes(response,MAX_IMAGE_BYTES,requestSignal)),onReceiving,undefined,taskId);
     }
-    const {body,path,model} = requestData?.path ? requestData :
+    let {body,path,model} = requestData?.path ? requestData :
         {body:requestData,path:IMAGE_PATHS[protocol],model:requestData.model};
+    if(protocol==='nai' && config.naiRelayTransport==='generations') {
+        path=IMAGE_PATHS.openai;body=naiRelayWireBody(config,body);
+    }
     const base = config.imageBase || config.naiBase;
     const previousPath = IMAGE_PATHS[protocol];
     const address = protocol==='minimax' ? minimaxBaseAddress(base) : previousPath === IMAGE_PATHS.openai ? base.trim().replace(/\/images\/(?:generations|edits)\/*$/,'') :

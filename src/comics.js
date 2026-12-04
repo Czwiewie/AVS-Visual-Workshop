@@ -33,6 +33,7 @@ export function comicSpec(layout,pages) {
 export function comicSourceKey(source) {
     const key=[source.key,source.passage?.start ?? null,source.passage?.end ?? null,source.text];
     if (source.passage?.ranges) key.push(passageKey(source.passage));
+    if (source.readingPolicy) key.push(source.readingPolicy);
     return JSON.stringify(key);
 }
 

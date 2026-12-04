@@ -6,7 +6,8 @@ export function createEmbeddedStyleView({document,field,onClassify,onError,busy=
     function render(style) {
         const previous=current;
         current=style;
-        const token=++revision, prompt=style?.embeddedPrompt;
+        const token=++revision, prompt=style?.embeddedPrompt ?? style?.metadataPrompt;
+        const archiveOnly=!style?.embeddedPrompt && !!style?.metadataPrompt;
         const card=field('metadataCard'), parts=field('metadataParts');
         const positive=field('metadataPositive'), negative=field('metadataNegative'), params=field('metadataParams');
         parts.replaceChildren();
@@ -19,6 +20,13 @@ export function createEmbeddedStyleView({document,field,onClassify,onError,busy=
         if (!prompt) {
             card.open=false;
             field('metadataStatus').textContent='';
+            return;
+        }
+        if(archiveOnly) {
+            field('metadataStatus').textContent=(style.metadataSource || '图片内嵌资料')+' · '+
+                (style.visualAnalysis?.status==='ready'?'当前画风来自图片视觉分析。':'图片视觉画风提炼尚未完成。')+
+                '下方原文仅供查看，不参与当前画风编译；可另存内嵌词方案。';
+            if(previous?.id!==style.id)card.open=false;
             return;
         }
         const state=artistTemplateStatus(prompt);

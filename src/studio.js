@@ -1,3 +1,8 @@
+import {naiConnectionProtocol,resolveNaiConnection,assertNaiRelayConnection,imageConnectionBindingKey} from './nai-relay.js';
+import {analyzeReferenceUpload,referenceMetadataArchive,referenceVisualStatus} from './reference-upload.js';
+import {createReferenceStyleTestView} from './reference-style-test-view.js';
+import {replyReader} from './reply-reading.js';
+import {openReplyReadingView} from './reply-reading-view.js';
 import {RECIPE_ROUTES, recipeRoute, snapshotRecipe, readRecipe, decodeRecipeFile, encodeRecipeFile, comparableRecipe} from './recipes.js';
 import {comicPanelOptions,comicSpec} from './comics.js';
 import {createComicView} from './comic-view.js';
@@ -47,7 +52,7 @@ import {styleImagePreference,wantsStyleImage} from './request-style-trace.js';
 
 export function installStudio(host, owner, kind, css) {
     const {document, Option, MutationObserver, Image, URL} = host;
-    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.4.6';
+    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.4.11';
     const existing = host[slot];
     if (existing) {
         const order = version.localeCompare(existing.version ?? '', 'en', {numeric:true});
@@ -117,6 +122,7 @@ export function installStudio(host, owner, kind, css) {
     const requestLog = {};
     let fandomFormCard,styleProfiles,workQueue,queueView,automatic,storageView,comfyProfiles,vibeStore,vibeView,imageEditor,inlineTools;
     let applyingProfile=false;
+    let referenceStyleTests;
     const field = key => dialog.querySelector('[data-field="' + key + '"]');
     const text = key => field(key).value.trim();
     const checked = key => field(key).checked;
@@ -231,7 +237,8 @@ export function installStudio(host, owner, kind, css) {
     }
     function currentProtocol() {
         const provider=text('imageProvider');
-        return provider==='other' ? text('otherProtocol') || 'openai' : provider==='comfy' ? 'comfy' : 'nai';
+        const protocol=provider==='other'?text('otherProtocol') || 'openai':provider==='comfy'?'comfy':'nai';
+        return provider==='other'?naiConnectionProtocol({imageProtocol:protocol,imageModel:text('otherModel'),openaiReferenceMode:readOpenAIReferenceMode()}):protocol;
     }
     function thirdPartyNaiModel() {
         if (text('imageProvider') === 'other' && !nativeProtocols.includes(currentProtocol())) return knownNaiModel(text('otherModel'));
@@ -246,7 +253,7 @@ export function installStudio(host, owner, kind, css) {
             if (thirdPartyNaiModel()) {
                 field('otherModel').value = model;
                 if (stored.imageProvider === 'other' && stored.otherBase === text('otherBase') &&
-                    stored.otherProtocol === currentProtocol()) stored.otherModel = model;
+                    stored.otherProtocol === text('otherProtocol')) stored.otherModel = model;
             } else {
                 field('naiModel').value = model;
                 stored.naiModel = model;
@@ -286,6 +293,14 @@ export function installStudio(host, owner, kind, css) {
                 select.value = values.includes(current) ? current : values.includes(defaults[name])?defaults[name]:values[0];
             }
             field('grokQualityRow').hidden = protocol !== 'grok' || !allowed.qualities.length;
+        }
+        field('naiRelayStatus').hidden=!(other && nai);
+        if(other && nai) {
+            const route=resolveNaiConnection({imageProtocol:text('otherProtocol'),imageModel:text('otherModel'),imageBase:text('otherBase'),
+                imageProvider:'other',openaiReferenceMode:readOpenAIReferenceMode()});
+            field('naiRelayStatus').textContent='当前使用你的中转地址和密钥 · '+
+                (route.naiRelayTransport==='generations'?'images/generations · '+(route.naiRelayPayload==='nai-extension'?'nai 扩展 JSON':'NovelAI 参数 JSON'):
+                    route.naiRelayTransport==='stream'?'NovelAI 流式转发':'NovelAI 原生参数转发')+'。原图参考需要下方确认服务商支持。';
         }
         field('otherSizeRow').hidden = !generic;
         syncOtherReferenceMode();
@@ -333,7 +348,7 @@ export function installStudio(host, owner, kind, css) {
                 JSON.stringify(requestPreview(body,secrets),null,2).slice(0,120000);
             showRequestPreview();
         };
-        connection.imageProtocol = currentProtocol();
+        connection.imageProtocol = other?text('otherProtocol') || 'openai':currentProtocol();
         connection.artistString = currentArtist();
         const imageKind = connection.imageProtocol==='comfy' || nativeProtocols.includes(connection.imageProtocol) ?
             connection.imageProtocol : other ? 'other' : 'nai';
@@ -344,6 +359,10 @@ export function installStudio(host, owner, kind, css) {
             connection.comfyWorkflow = settings().comfyWorkflow;
             connection.imageModel = connection.comfyWorkflow?.name;
         }
+        const sourceImageBase=connection.imageBase;
+        connection.openaiReferenceMode=readOpenAIReferenceMode(sourceImageBase,connection.imageModel);
+        Object.assign(connection,resolveNaiConnection(connection));
+        if(image || persist)assertNaiRelayConnection(connection);
         if (vision || (persist && connection.visionBase)) endpoint(connection.visionBase,'/chat/completions');
         const imageValidationBase=connection.imageProtocol==='minimax'?connection.imageBase?.replace(/\/(?:image_generation|images\/(?:generations|edits))\/*$/,''):connection.imageBase;
         if (image || (persist && connection.imageBase)) endpoint(imageValidationBase,connection.imageProtocol==='gemini'?geminiImagePath(connection):
@@ -369,8 +388,7 @@ export function installStudio(host, owner, kind, css) {
         }
         connection.naiModel = selectedNaiModel();
         connection.naiReference = readNaiReference();
-        connection.naiReferenceRelay=connection.imageProtocol==='nai' && other && naiRelayApproved(connection.imageBase);
-        connection.openaiReferenceMode=readOpenAIReferenceMode(connection.imageBase,connection.imageModel);
+        connection.naiReferenceRelay=connection.imageProtocol==='nai' && other && naiRelayApproved(sourceImageBase,connection);
         connection.referenceSettings=referenceSnapshot(selectedDrawingStyle(),connection);
         return connection;
     }
@@ -670,6 +688,8 @@ export function installStudio(host, owner, kind, css) {
         field('sendStyleOriginal').checked=snapshot?.sendOriginal ?? reference?.sendOriginal!==false;
         field('styleLink').textContent = '更换画风';
         field('styleLink').title=effective?.name || '选择默认、参考图片或画师串';
+        field('styleVisualStatus').textContent=referenceVisualStatus(selected);
+        field('styleVisualStatus').hidden=!selected?.imageId;
         embeddedView.render(selected);
         syncArtistChoice();
     }
@@ -688,22 +708,27 @@ export function installStudio(host, owner, kind, css) {
                 (connection.imageProtocol==='minimax'?' MiniMax 带图编辑会由服务端强制扩写，实际扩写结果会随回图记录。':'');
     }
     function naiRelayBase(base=text('otherBase')) {
-        try {return endpoint(base,IMAGE_PATHS.nai).replace(/-stream$/,'');} catch {return '';}
+        try {
+            const route=resolveNaiConnection({imageProtocol:text('otherProtocol') || 'nai',imageProvider:'other',imageBase:base,
+                imageModel:text('otherModel'),openaiReferenceMode:readOpenAIReferenceMode(base,text('otherModel'))});
+            return endpoint(route.imageBase || base,IMAGE_PATHS.nai).replace(/-stream$/,'');
+        }catch{return '';}
     }
-    function naiRelayApproved(base) {
-        const key=naiRelayBase(base);
+    function naiRelayApproved(base,route) {
+        let key;
+        try {key=route?.imageProtocol==='nai'?endpoint(route.imageBase,IMAGE_PATHS.nai).replace(/-stream$/,''):naiRelayBase(base);}
+        catch{return false;}
         return !!key && settings().naiReferenceRelayBase===key;
     }
     function openAIReferenceBindingKey(base=text('otherBase'),model=text('otherModel')) {
-        if(!model?.trim())return '';
-        try {return endpoint(base,IMAGE_PATHS.openai).replace(/\/images\/(?:generations|edits)$/,'')+'\n'+model.trim();} catch {return '';}
+        return imageConnectionBindingKey(base,model);
     }
     function readOpenAIReferenceMode(base=text('otherBase'),model=text('otherModel')) {
         const binding=settings().otherReferenceBinding,key=openAIReferenceBindingKey(base,model);
-        return key && binding?.key===key && ['edits','qwen-json','grok-json','seedream-json','minimax-json'].includes(binding.mode)?binding.mode:'auto';
+        return key && binding?.key===key && ['edits','qwen-json','grok-json','seedream-json','minimax-json','nai-json','nai-envelope','nai-native','nai-stream'].includes(binding.mode)?binding.mode:'auto';
     }
     function syncOtherReferenceMode() {
-        field('otherReferenceModeRow').hidden=currentProtocol()!=='openai';
+        field('otherReferenceModeRow').hidden=text('imageProvider')!=='other' || text('otherProtocol')!=='openai';
         const mode=readOpenAIReferenceMode();
         field('otherReferenceMode').value=mode;
         const defaultSize=field('otherSize').querySelector?.('option[value="auto"]');
@@ -761,6 +786,8 @@ export function installStudio(host, owner, kind, css) {
         assertNaiVibeCompatible({...connection,naiPreciseReferenceActive:active===true});
     }
     function styleSourceLabel(style) {
+        if(style.visualAnalysis?.status==='ready')return '图片视觉分析提炼的画风';
+        if(style.visualAnalysis?.status)return '参考原图（视觉提炼尚未完成）';
         return style.metadataImageOnly===true?'原图画风参考（内嵌原文待分析）':style.embeddedPrompt?'图片内嵌提示词':style.imageId ?
             STYLE_FIELDS.some(key=>style[key]) || style.positive || Object.values(style.techniques ?? {}).some(Boolean) ? '看图提取的画风描述' : '原图画风参考（尚无文字画风）' : '手动设置的画风文字';
     }
@@ -798,17 +825,24 @@ export function installStudio(host, owner, kind, css) {
         }
     }
     async function reanalyzeEmbeddedReference(signal) {
-        const style=activeStyle();
-        if (!style?.embeddedPrompt) throw Error('请先选择带内嵌提示词的画风。');
+        const style=activeStyle(),source=style?.embeddedPrompt ?? style?.metadataPrompt;
+        if(!source)throw Error('当前图片没有内嵌提示词资料。');
         const connection=readConnections({vision:true});
-        if (!connection.visionKey || !connection.visionModel) throw Error('请先配置视觉提示词 API。');
-        stage('分析图片内嵌提示词');
-        const prepared=await analyzeArtistTemplate(connection,connection.visionKey,style.embeddedPrompt,signal);
+        if(!connection.visionKey || !connection.visionModel)throw Error('请先配置视觉提示词 API。');
+        stage('按用户选择分析内嵌词，另存文字方案');
+        const prepared=await analyzeArtistTemplate(connection,connection.visionKey,
+            style.embeddedPrompt || {name:style.name,...source,mode:'adaptive'},signal);
         signal.throwIfAborted();
-        if (disposed || !dialog.open) return;
-        saveEmbeddedStyle(style,prepared);
-        if (artistTemplateStatus(prepared)==='review') field('metadataCard').open=true;
-        setStatus(artistTemplateStatus(prepared)==='ready'?'已提取并锁定图片内的画风片段。':'已完成分析，请检查不确定片段。');
+        if(disposed || !dialog.open || activeStyle()?.id!==style.id)throw Error('当前参考画风已变化，请重新选择。');
+        if(style.embeddedPrompt)saveEmbeddedStyle(style,prepared);
+        else {
+            const {metadataPrompt,...archive}=referenceMetadataArchive(style);
+            addStyle({name:style.name.slice(0,64)+' · 内嵌词',...archive,embeddedPrompt:prepared,reference:true,
+                imageId:style.imageId,sendOriginal:style.sendOriginal!==false,
+                ...(style.naiStyleReference?{naiStyleReference:style.naiStyleReference}:{})},false);
+        }
+        if(artistTemplateStatus(prepared)==='review')field('metadataCard').open=true;
+        setStatus(artistTemplateStatus(prepared)==='ready'?'已按选择启用内嵌词方案；看图提炼版仍保留。':'已完成文字分析，请检查不确定片段。');
     }
     function addStyle(style, replace) {
         const saved = settings(), list = savedStyles();
@@ -841,7 +875,7 @@ export function installStudio(host, owner, kind, css) {
         if (!name || !selected?.embeddedPrompt && !selected?.imageId && ![positive, negative, ...Object.values(traits),...Object.values(techniques),...Object.values(signature),...avoid].some(Boolean)) {
             throw Error('请为画风命名，并填写至少一项美术特征或提示词。');
         }
-        const carry=selected ? Object.fromEntries(['imageId','embeddedPrompt','metadataSource','metadataParameters','metadataWarnings','metadataImageOnly','sendOriginal','techniques','signature','avoid','naiTags','naiTagsSource','naiStyleReference']
+        const carry=selected ? Object.fromEntries(['imageId','embeddedPrompt','metadataPrompt','visualAnalysis','metadataSource','metadataParameters','metadataWarnings','metadataImageOnly','sendOriginal','techniques','signature','avoid','naiTags','naiTagsSource','naiStyleReference']
             .filter(key=>selected[key]!==undefined).map(key=>[key,selected[key]])) : {};
         if (selected && (STYLE_FIELDS.some(key=>(traits[key] || '')!==(selected[key] || '')) ||
             REFERENCE_TECHNIQUE_FIELDS.some(key=>(techniques[key] || '')!==(selected.techniques?.[key] || '')) ||
@@ -951,6 +985,11 @@ export function installStudio(host, owner, kind, css) {
         else save();
         syncImageFields();
         populateStyles();
+        if(p==='nai' && row.route==='nai-compatible' && cfg.naiRelayTransport) {
+            field('otherProtocol').value='openai';saved.otherProtocol='openai';
+            const key=openAIReferenceBindingKey(),mode=cfg.naiRelayTransport==='native'?'nai-native':cfg.naiRelayTransport==='stream'?'nai-stream':cfg.naiRelayPayload==='nai-extension'?'nai-envelope':'nai-json';
+            saved.otherReferenceBinding=key?{key,mode}:null;
+        }
         if(cfg.referenceSettings) {setNaiStyleOptions(cfg.referenceSettings.naiStyleReference,cfg.referenceSettings.sendOriginal);field('sendStyleOriginal').checked=cfg.referenceSettings.sendOriginal;if(p==='nai')saveNaiStyleOptions();else saveOriginalStyleOption();}
         setStatus('已应用「'+row.name+'」。','success');
     }
@@ -1009,7 +1048,7 @@ export function installStudio(host, owner, kind, css) {
         setStatus('已删除绘图预设。');
     }
 
-    const sameFloor = (first, second) => first?.key === second?.key && first?.text === second?.text;
+    const sameFloor = (first, second) => first?.key === second?.key && first?.text === second?.text && first?.readingPolicy === second?.readingPolicy;
     function selectedFloor() {
         if (text('mode') === 'manual') return {key:'manual', text:'', index:null};
         return sourceAt(context(), text('floor') || 'latest');
@@ -1358,7 +1397,7 @@ export function installStudio(host, owner, kind, css) {
         const chat = context().chat || [], prior = reset ? 'latest' : (select.value || 'latest');
         const options = [new Option('最新 AI 回复','latest')];
         for (let i=chat.length-1; i>=0; i--) {
-            const body = prose(chat[i]);
+            const body = prose(chat[i],context());
             if (body) options.push(new Option('#' + i + ' · ' + body.replace(/\s+/g,' ').slice(0,42), String(i)));
         }
         select.replaceChildren(...options);
@@ -1842,67 +1881,30 @@ export function installStudio(host, owner, kind, css) {
         });
     }
     async function analyze(file, signal) {
-        const connection = readConnections();
-        const scope=archiveScope(context()), valid=()=>scope===archiveScope(context());
-        if (file.size>16*1024*1024) {
-            throw Error('请选择 16 MB 内的 PNG、JPEG 或 WebP 参考图。');
-        }
-        const original=await referenceBlob(file);
-        signal.throwIfAborted();
+        const connection=readConnections();
+        const scope=archiveScope(context()),valid=()=>scope===archiveScope(context());
+        if(file.size>16*1024*1024)throw Error('请选择 16 MB 内的 PNG、JPEG 或 WebP 参考图。');
+        const original=await referenceBlob(file);signal.throwIfAborted();
         const name=String(file.name || '参考图').replace(/\.[^.]+$/, '').slice(0,70) || '参考图画风';
-        const warnings=[];
-        stage('优先读取图片内嵌提示词');
-        const metadata=await readImageMetadata(original,{maxBytes:16*1024*1024,maxTextBytes:128*1024,
-            decodePixels:decodeReferencePixels,onWarning:message=>warnings.push(message)});
-        signal.throwIfAborted();
         const canUsePixels=supportsStyleImage(connection) && (connection.imageProtocol!=='nai' || settings().sendNaiStyle!==false);
         const naiOptions=connection.imageProtocol==='nai'?{...readNaiStyleOptions(),enabled:settings().sendNaiStyle!==false}:undefined;
-        let extracted, note='';
-        if (metadata) {
-            let embeddedPrompt={name,positive:metadata.positive,negative:metadata.negative || '',mode:'adaptive'};
-            if (connection.visionModel && connection.visionKey) {
-                stage('从作者原提示词中提取可复用画风');
-                try {embeddedPrompt=await analyzeArtistTemplate(connection,connection.visionKey,embeddedPrompt,signal);}
-                catch(error) {signal.throwIfAborted(); note='原文已保存，画风分析未完成：'+error.message;}
-            } else note='原文已保存，配置视觉提示词 API 后可分析画风片段。';
-            const metadataImageOnly=canUsePixels && artistTemplateStatus(embeddedPrompt)==='pending';
-            if(metadataImageOnly)note+=' 本轮只用原图，未分析的原文不会混入新画面。';
-            extracted={embeddedPrompt,metadataImageOnly,metadataSource:metadata.source,metadataParameters:metadata.parameters,
-                metadataWarnings:[...new Set([...warnings,...(metadata.warnings || [])])]};
-        } else {
-            if (!connection.visionModel || !connection.visionKey) {
-                if(!canUsePixels)throw Error('图片没有可读取的内嵌提示词。请配置视觉提示词 API 提取，或选择支持附图的生图线路后先保存原图。');
-                extracted={};note='已先保存为原图画风参考，文字提取可稍后补充。';
-            } else {
-                stage('未读到内嵌提示词，等待视觉模型看图提取');
-                const data=await raster(original);signal.throwIfAborted();
-                const visualConnection=readConnections({vision:true});
-                if(canUsePixels) {
-                    try {extracted=await extractStyle(visualConnection,visualConnection.visionKey,data,signal);}
-                    catch(error) {signal.throwIfAborted();extracted={};note='文字提取未完成，已先保存原图参考，可稍后重提取：'+error.message;}
-                } else extracted=await recoverPhase(signal,{attempt:()=>extractStyle(visualConnection,visualConnection.visionKey,data,signal),
-                    retry:next=>analyze(file,next),valid,label:'重试看图提取画风'});
-                if(warnings.length)note+=(note?' ':'')+'图片元数据读取提示：'+warnings.join(' ');
-            }
-        }
+        const result=await analyzeReferenceUpload({original,connection,signal,raster,decodePixels:decodeReferencePixels,
+            visualConnection:()=>readConnections({vision:true}),onStage:stage});
         signal.throwIfAborted();
-        if (!valid() || disposed) throw Error('角色聊天已切换，请重新选择参考图。');
-        const imageId = uniqueId();
+        if(!valid() || disposed)throw Error('角色聊天已切换，请重新选择参考图。');
+        const imageId=uniqueId();
         await pictures.putStyleImage(imageId,original);
-        if (signal.aborted || !valid() || disposed) {
-            await pictures.removeStyleImage(imageId).catch(()=>{});
-            signal.throwIfAborted();
+        if(signal.aborted || !valid() || disposed) {
+            await pictures.removeStyleImage(imageId).catch(()=>{});signal.throwIfAborted();
             throw Error('角色聊天已切换，请重新选择参考图。');
         }
-        signal.throwIfAborted();
-        if (!valid() || disposed) throw Error('角色聊天已切换，请重新选择参考图。');
-        addStyle({name,...extracted,reference:true,imageId,sendOriginal:true,...(naiOptions?{naiStyleReference:naiOptions}:{})}, false);
-        if (!qualityTouched && !Object.hasOwn(settings().draw ?? {},'quality')) {
-            field('quality').checked=true;
-            saveDraw();
+        addStyle({name,...result.style,reference:true,imageId,sendOriginal:true,...(naiOptions?{naiStyleReference:naiOptions}:{})},false);
+        if(!qualityTouched && !Object.hasOwn(settings().draw ?? {},'quality')) {
+            field('quality').checked=true;saveDraw();
         }
-        if (extracted.embeddedPrompt && artistTemplateStatus(extracted.embeddedPrompt)!=='ready') field('metadataCard').open=true;
-        notify((metadata?'已读取 '+metadata.source+' 并保存原提示词。':STYLE_FIELDS.some(key=>extracted[key])?'已通过看图提取并保存画风。':'已保存参考原图。')+(naiOptions?.enabled?' NAI 出图将附精确画风原图，可能额外消耗 Anlas，可在画风中关闭。':canUsePixels?' 出图会发送原图参考，可在画风中关闭。':'')+(note?' '+note:''),note?'warning':'success');
+        const attached=naiOptions?.enabled?' NAI 出图将附精确画风原图，可能额外消耗 Anlas。':canUsePixels?' 出图会同时发送参考原图。':'';
+        notify(result.ready?'已由视觉模型看图提炼并保存画风。'+attached:
+            '参考原图已保存，视觉画风提炼尚未完成。'+(result.style.visualAnalysis.status==='unconfigured'?'请配置视觉提示词 API 后重新提炼。':'详情见参考图片下方的分析状态。'),result.ready?'success':'warning');
     }
     async function referenceBlob(blob) {
         if (!blob || blob.size>16*1024*1024) throw Error('参考图不存在或超过 16 MB。');
@@ -1930,19 +1932,19 @@ export function installStudio(host, owner, kind, css) {
         } finally {URL.revokeObjectURL(url);}
     }
     async function visualStyleFromSaved(signal) {
-        const style=activeStyle(), connection=readConnections({vision:true});
-        if (!style?.imageId) throw Error('当前画风没有保存原图，请重新上传。');
-        if (!connection.visionModel || !connection.visionKey) throw Error('请先配置支持看图的视觉提示词 API。');
+        const style=activeStyle(),connection=readConnections({vision:true});
+        if(!style?.imageId)throw Error('当前画风没有保存原图，请重新上传。');
+        if(!connection.visionModel || !connection.visionKey)throw Error('请先配置支持看图的视觉提示词 API。');
         stage('读取原图并提取绘画方式');
-        const blob=await pictures.getStyleImage(style.imageId);
-        if (!blob) throw Error('原图不存在，请重新上传。');
-        const data=await raster(blob);
+        const original=await referenceBlob(await pictures.getStyleImage(style.imageId));signal.throwIfAborted();
+        const result=await analyzeReferenceUpload({original,connection,signal,raster,decodePixels:decodeReferencePixels,
+            existingStyle:style,onStage:stage});
         signal.throwIfAborted();
-        const extracted=await extractStyle(connection,connection.visionKey,data,signal);
-        signal.throwIfAborted();
-        if (disposed || !dialog.open || activeStyle()?.id!==style.id) throw Error('当前参考画风已变化，请重新选择。');
-        addStyle({name:(style.name+' · 看图').slice(0,70),...extracted,reference:true,imageId:style.imageId},false);
-        setStatus('已另存看图提取画风，原来的内嵌提示词版本仍保留。');
+        if(disposed || !dialog.open || activeStyle()?.id!==style.id)throw Error('当前参考画风已变化，请重新选择。');
+        if(!result.ready)throw Error(result.note+' 原有画风与原图保留。');
+        addStyle({name:style.name.slice(0,64)+' · 看图',...result.style,reference:true,imageId:style.imageId,
+            sendOriginal:style.sendOriginal!==false,...(style.naiStyleReference?{naiStyleReference:style.naiStyleReference}:{})},false);
+        setStatus('已看图提炼并启用视觉画风。原有版本保留，内嵌提示词仅作资料查看。');
     }
 
     async function styleImage(style,connection,signal) {
@@ -1990,7 +1992,7 @@ export function installStudio(host, owner, kind, css) {
     async function listModels(signal, kind = 'vision') {
         const modelField = kind + 'Model';
         const url = text(kind + 'Base'), key = text(kind + 'Key');
-        const suffix = kind === 'vision' ? '/chat/completions' : IMAGE_PATHS[text('otherProtocol')];
+        const suffix = kind === 'vision' ? '/chat/completions' : IMAGE_PATHS[currentProtocol()];
         stage('等待接口返回模型列表');
         const models = await availableModels(url,key,signal,suffix);
         if (!models.length) {
@@ -2145,7 +2147,10 @@ export function installStudio(host, owner, kind, css) {
                 imageModel:record.model,comfyWorkflow:record.comfyWorkflow,comfyPromptMode:record.comfyPromptMode};
         }
         const kind = nativeProtocols.includes(imageProtocol) ? imageProtocol : imageProvider === 'other' ? 'other' : 'nai';
-        const imageBase = connection[kind + 'Base'];
+        const sourceImageBase = connection[kind + 'Base'];
+        const restoredNai=resolveNaiConnection({imageProtocol,imageProvider,imageBase:sourceImageBase,imageModel:record.model,
+            naiRelayTransport:record.naiRelayTransport,naiRelayPayload:record.naiRelayPayload});
+        const imageBase=restoredNai.imageBase;
         endpoint(imageProtocol==='minimax'?imageBase?.replace(/\/(?:image_generation|images\/(?:generations|edits))\/*$/,''):imageBase,
             imageProtocol==='minimax' && ['image-01','image-01-live'].includes(record.model)?'/image_generation':IMAGE_PATHS[imageProtocol]);
         const openaiReferenceMode=readOpenAIReferenceMode(imageBase,record.model);
@@ -2157,7 +2162,8 @@ export function installStudio(host, owner, kind, css) {
         }
         return {...connection,imageProtocol,imageProvider,imageBase,imageKey:connection[kind + 'Key'],imageModel:record.model,
             naiModel:record.naiModel || knownNaiModel(record.model) || connection.naiModel,
-            naiReferenceRelay:imageProtocol==='nai' && imageProvider==='other' && naiRelayApproved(imageBase),otherSize:record.otherSize,
+            naiReferenceRelay:imageProtocol==='nai' && imageProvider==='other' && naiRelayApproved(sourceImageBase,restoredNai),otherSize:record.otherSize,
+            naiRelayTransport:restoredNai.naiRelayTransport,naiRelayPayload:restoredNai.naiRelayPayload,naiRelayConflict:undefined,
             openaiReferenceMode,
             ...(imageProtocol==='gemini'?{geminiTransport:record.nativeOptions?.transport ?? 'interactions'}:{}),
             otherReply:record.otherReply,naiReference:record.naiReference,
@@ -2232,6 +2238,7 @@ export function installStudio(host, owner, kind, css) {
         } : undefined;
         const form = body instanceof FormData;
         const result = {date:Date.now(),model,naiModel:connection.naiModel,styleName:style?.name,
+            ...(protocol==='nai' && connection.imageProvider==='other'?{naiRelayTransport:connection.naiRelayTransport,naiRelayPayload:connection.naiRelayPayload}:{}),
             ...(protocol==='minimax' || protocol==='openai' && connection.openaiReferenceMode==='minimax-json'?generatedImageInfo(blob):{}),
             ...(protocol==='openai' && connection.openaiReferenceMode && connection.openaiReferenceMode!=='auto'?{openaiCompatibilityMode:connection.openaiReferenceMode}:{}),
             ...(protocol==='openai' && connection.openaiReferenceMode==='minimax-json'?{promptEnhancement:body.images?.length?'required':'disabled'}:{}),
@@ -2679,7 +2686,7 @@ export function installStudio(host, owner, kind, css) {
         if (connection.imageProtocol==='comfy') connection.comfyProfileId=settings().activeComfyProfile;
             const keys=['imageProtocol','imageProvider','imageModel','naiModel','comfyPromptMode','otherSize','otherReply',
             ...nativeProtocols.flatMap(protocol=>[protocol+'Aspect',protocol+'Resolution',protocol+'Quality',protocol+'Watermark']),
-            'naiReference','referenceSettings','geminiTransport','comfyWorkflow','comfyProfileId'];
+            'naiReference','referenceSettings','geminiTransport','comfyWorkflow','comfyProfileId','naiRelayTransport','naiRelayPayload'];
         return {style:style?.artist ? {kind:'artist',id:style.artist.id} : style?.reference ?
             {kind:'reference',id:style.id} : {kind:'default'},
             connection:structuredClone(Object.fromEntries(keys.filter(key=>connection[key]!==undefined).map(key=>[key,connection[key]]))),draw:readDraw(),
@@ -2693,7 +2700,14 @@ export function installStudio(host, owner, kind, css) {
             if (p!=='comfy') field('otherProtocol').value=p;
             if (p==='nai') {
                 field('naiModel').value=connection.naiModel || connection.imageModel;
-                if (connection.imageProvider!=='official') field('otherModel').value=connection.imageModel;
+                if (connection.imageProvider!=='official') {
+                    field('otherModel').value=connection.imageModel;
+                    if(connection.naiRelayTransport) {
+                        field('otherProtocol').value='openai';
+                        const key=openAIReferenceBindingKey(),mode=connection.naiRelayTransport==='native'?'nai-native':connection.naiRelayTransport==='stream'?'nai-stream':connection.naiRelayPayload==='nai-extension'?'nai-envelope':'nai-json';
+                        saved.otherReferenceBinding=key?{key,mode}:null;
+                    } else if(saved.otherReferenceBinding?.key===openAIReferenceBindingKey() && saved.otherReferenceBinding.mode?.startsWith('nai-'))saved.otherReferenceBinding=null;
+                }
             } else if (nativeProtocols.includes(p)) {
                 if(p==='gemini')field('geminiTransport').value=connection.geminiTransport ?? 'interactions';
                 field(p+'Model').value=connection.imageModel;
@@ -2856,7 +2870,7 @@ export function installStudio(host, owner, kind, css) {
         field('otherReferenceMode').onchange=()=>{
             const key=openAIReferenceBindingKey(),mode=text('otherReferenceMode');
             if(!key)throw Error('请先填写有效的接口地址与生图模型。');
-            settings().otherReferenceBinding=['edits','qwen-json','grok-json','seedream-json','minimax-json'].includes(mode)?{key,mode}:null;save();syncImageFields();
+            settings().otherReferenceBinding=['edits','qwen-json','grok-json','seedream-json','minimax-json','nai-json','nai-envelope','nai-native','nai-stream'].includes(mode)?{key,mode}:null;save();syncImageFields();
         };
         field('naiRelayReference').onchange=()=>{
             settings().naiReferenceRelayBase=checked('naiRelayReference')?naiRelayBase():'';save();syncImageFields();
@@ -3029,6 +3043,21 @@ export function installStudio(host, owner, kind, css) {
         action('artistAnalyze',()=>run(analyzeArtistEditor));
         action('metadataAnalyze',()=>run(reanalyzeEmbeddedReference));
         action('metadataVisual',()=>run(visualStyleFromSaved));
+        referenceStyleTests=createReferenceStyleTestView({host,field,run,stage,notify,
+            isCurrent:()=>!disposed && !!dialog?.isConnected,cancel:()=>job?.abort('user'),
+            confirm:message=>feedback.confirm(message,{title:'删除参考画风测试',accept:'删除',danger:true}),
+            readInput:async signal=>{
+                const connection=readConnections({image:true});validateImageConnection(connection);
+                const style=structuredClone(selectedDrawingStyle());
+                if(!style?.reference || style.artist || !style.imageId)throw Error('请先选择已保存原图的参考画风，再开始实测。');
+                const testing={...connection,referenceSettings:{...connection.referenceSettings,sendOriginal:true}};
+                const original=await referenceBlob(await pictures.getStyleImage(style.imageId));
+                signal.throwIfAborted();
+                const reference=await styleImage(style,testing,signal);
+                signal.throwIfAborted();
+                return {connection:testing,style,reference,original,draw:{...readDraw(),count:1}};
+            }});
+
         field('upload').onchange = event => {
             const file = event.target.files[0]; event.target.value = '';
             if (file) run(signal => analyze(file,signal));
@@ -3110,6 +3139,7 @@ export function installStudio(host, owner, kind, css) {
             if (!field('drawBrief').open) briefSource = undefined;
         });
         passagePicker.bind();
+        action('replyReading', () => openReplyReadingView(host,context));
         action('pickPassage', openPassagePicker);
         action('clearPassage', () => { pickedPassage = null; closePassagePicker(); showSource(selectedFloor()); });
         action('redrawPreview', () => previewRow?.regionEdit?imageEditor.open(previewRow):run(signal => illustrate(signal,{previous:previewRow})));
@@ -3175,7 +3205,13 @@ export function installStudio(host, owner, kind, css) {
         action('removeImage', removeHistory);
         action('zoom', () => { if (previewUrl) host.open(previewUrl,'_blank','noopener'); });
         action('historyZoom', () => { if (historyUrl) host.open(historyUrl,'_blank','noopener'); });
+        const readingChanged=()=>{pickedPassage=null;closePassagePicker();briefRetry=undefined;
+            if(field('drawBrief').open)field('drawBrief').close();
+            if(dialog.open)void refresh();};
+        host.addEventListener('avs-reply-reading-changed',readingChanged);
+        listeners.push(()=>host.removeEventListener('avs-reply-reading-changed',readingChanged));
         dialog.addEventListener('close', () => {
+            referenceStyleTests?.close();
             ++refreshVersion;
             ++posterRevision;
             closePassagePicker();
@@ -3263,7 +3299,7 @@ export function installStudio(host, owner, kind, css) {
             if (historyUrl) URL.revokeObjectURL(historyUrl);
             clearThumbnails();
             naiStyleCache.close();
-            for (const controller of [inlineTools,automatic,queueView,workQueue,styleProfiles,comfyProfiles,storageView,vibeView,imageEditor]) controller?.dispose?.();
+            for (const controller of [inlineTools,automatic,queueView,workQueue,styleProfiles,comfyProfiles,storageView,vibeView,imageEditor,referenceStyleTests]) controller?.dispose?.();
             if (dialog) comicHistory.close();
             chatArt.dispose();
             dialog?.remove(); entry?.remove(); localStyle?.remove(); pictures.close();

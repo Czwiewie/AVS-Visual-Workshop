@@ -35,7 +35,15 @@ export function readRecipe(raw) {
                 strength45:clampRecipeOption(precise.strength45,NAI_REFERENCE_DEFAULTS.strength45,1) || NAI_REFERENCE_DEFAULTS.strength45,
                 fidelity45:clampRecipeOption(precise.fidelity45,NAI_REFERENCE_DEFAULTS.fidelity45,1),
                 strength5:clampRecipeOption(precise.strength5,NAI_REFERENCE_DEFAULTS.strength5,5) || NAI_REFERENCE_DEFAULTS.strength5}};
-        
+
+        if(value.naiRelayTransport!==undefined) {
+            if(!['native','stream','generations'].includes(value.naiRelayTransport))throw Error('配方的NAI中转端点类型无效。');
+            config.naiRelayTransport=value.naiRelayTransport;
+        }
+        if(value.naiRelayPayload!==undefined) {
+            if(!['native','nai-extension'].includes(value.naiRelayPayload))throw Error('配方的NAI中转参数包装无效。');
+            config.naiRelayPayload=value.naiRelayPayload;
+        }
     } else if (Object.hasOwn(NATIVE_IMAGE_PROVIDERS,route)) {
         if (!NATIVE_IMAGE_PROVIDERS[route].customModels && !Object.hasOwn(NATIVE_IMAGE_PROVIDERS[route].models,model)) throw Error('配方模型与原生线路不匹配。');
         const {aspects,resolutions,qualities} = nativeImageOptions(route,model);
@@ -63,6 +71,7 @@ export function snapshotRecipe(name,connection,draw,style) {
     const route = recipeRoute(connection);
     const p = connection.imageProtocol;
     const config = p === 'nai' ? {format:connection.naiModel,draw,precise:connection.naiReference,
+        ...(connection.naiRelayTransport?{naiRelayTransport:connection.naiRelayTransport}:{}),...(connection.naiRelayPayload?{naiRelayPayload:connection.naiRelayPayload}:{}),
         ...(connection.referenceSettings!==undefined?{referenceSettings:connection.referenceSettings}:{})}
         : {aspect:connection[p+'Aspect'], resolution:connection[p+'Resolution'], quality:connection.grokQuality,watermark:connection[p+'Watermark'],
             size:connection.otherSize, reply:connection.otherReply,transport:connection.geminiTransport,

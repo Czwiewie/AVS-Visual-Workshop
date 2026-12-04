@@ -56,7 +56,7 @@ export function connectionPanel(modelButtons) {
             <label>NovelAI Token<input data-field="naiKey" type="password" autocomplete="off" data-lock></label>
           </div>
           <div class="studio-stack" data-field="otherConnection" hidden>
-            <div data-field="naiRelayReferenceRow" hidden><label class="studio-check"><input type="checkbox" data-field="naiRelayReference" data-lock>此 NAI 中转明确支持原图精确参考</label><p class="studio-note">按接口说明开启，仅记住当前地址。未启用时只用文字画风；已要求原图的历史任务会停止并提示，不自动改成文字出图。</p></div>
+            <div data-field="naiRelayReferenceRow" hidden><label class="studio-check"><input type="checkbox" data-field="naiRelayReference" data-lock>此 NAI 中转明确支持原图精确参考</label><p class="studio-note">按接口说明开启，仅记住当前端点。未确认时不发送精确参考；本轮明确要求原图时会停止提示，不会悄悄改成文字出图。</p></div>
             <label>兼容协议<select data-field="otherProtocol" data-lock>
               <option value="openai">OpenAI 兼容图片生成</option>
               <option value="nai">NovelAI 参数接口（含中转）</option>
@@ -68,11 +68,12 @@ export function connectionPanel(modelButtons) {
             </select></label>
             <div class="studio-stack" data-field="compatibleConnection">
               <label>API 地址<input data-field="otherBase" type="url" data-lock></label>
-              <p class="studio-note" data-nai-only>NAI 中转请按服务商说明填写地址。若要求 images/generations，请填写完整生图地址，例如 https://服务商域名/v1/images/generations；工坊会使用 NAI 参数 JSON。原图精确参考还需服务商支持并在上方确认。</p>
+              <p class="studio-note" data-nai-only>NAI 中转请按服务商说明填写地址。原生转发可选 NovelAI 参数接口；常用 images/generations 中转可选 OpenAI 兼容，并在下方使用自动识别或 NovelAI 中转 JSON。可填写基础地址 /v1 或完整生图端点。原图精确参考还需服务商支持并在上方确认。</p>
               <label>API 密钥<input data-field="otherKey" type="password" autocomplete="off" data-lock></label>
               <div class="studio-row studio-actions"><label class="studio-grow">生图模型名<input data-field="otherModel" autocomplete="off" data-lock></label>
                 <button type="button" data-field="otherModels" data-lock>获取模型</button></div>
-              <div data-field="otherReferenceModeRow"><label>图片参数与参考图方式<select data-field="otherReferenceMode" data-lock><option value="auto">自动识别已知 GPT 图片模型</option><option value="edits">服务商确认支持 GPT 格式图片文件上传（images/edits）</option><option value="qwen-json">服务商确认支持 Qwen 图片 JSON（images/generations）</option><option value="grok-json">服务商确认支持 Grok 图片 JSON（images/edits）</option><option value="seedream-json">服务商确认支持 Seedream JSON（images/generations）</option><option value="minimax-json">服务商确认支持 MiniMax H3 JSON（images/edits）</option></select></label><p class="studio-note">兼容聊天、文生图和参考图是三项不同能力。同名 images/edits 也可能要求不同格式，请按服务商说明选择。仅记住当前地址与模型，换地址或模型后不继承；未确认的参考方式会停止，不会去掉原图或自动换协议重发。</p><p class="studio-note">Gemini 兼容文生图可继续使用本协议；参考图需服务商明确支持，Google 官方地址请使用 Gemini 原生图片接口。Grok、Qwen 的原生 JSON 与 GPT 图片文件格式不同；Seedream、MiniMax 中转可选择上方各自的 JSON 方式，完整参数也可使用对应原生协议。MiniMax H3 带图会强制扩写，不能锁定画师串；纯文字会关闭扩写。</p></div>
+              <div data-field="otherReferenceModeRow"><label>图片参数与参考图方式<select data-field="otherReferenceMode" data-lock><option value="auto">自动识别已知 GPT／NAI 图片模型</option><option value="nai-json">NovelAI 中转参数 JSON（images/generations）</option><option value="nai-envelope">NovelAI nai 扩展 JSON（images/generations，按服务商说明）</option><option value="nai-native">NovelAI 原生 JSON 转发（ai/generate-image）</option><option value="nai-stream">NovelAI 流式转发（ai/generate-image-stream）</option><option value="edits">服务商确认支持 GPT 格式图片文件上传（images/edits）</option><option value="qwen-json">服务商确认支持 Qwen 图片 JSON（images/generations）</option><option value="grok-json">服务商确认支持 Grok 图片 JSON（images/edits）</option><option value="seedream-json">服务商确认支持 Seedream JSON（images/generations）</option><option value="minimax-json">服务商确认支持 MiniMax H3 JSON（images/edits）</option></select></label><p class="studio-note">NAI 4.5／5 在自动识别下使用 NovelAI 中转参数 JSON，继续用当前地址与密钥；自定义别名可显式选择 NovelAI 中转 JSON，再用上方按钮选择4.5或5参数格式。nai 扩展包装请按服务商说明选择。兼容聊天、文生图和参考图是三项不同能力。同名 images/edits 也可能要求不同格式，请按服务商说明选择。仅记住当前地址与模型，换地址或模型后不继承；未确认的参考方式会停止，不会去掉原图或自动换协议重发。</p><p class="studio-note">Gemini 兼容文生图可继续使用本协议；参考图需服务商明确支持，Google 官方地址请使用 Gemini 原生图片接口。Grok、Qwen 的原生 JSON 与 GPT 图片文件格式不同；Seedream、MiniMax 中转可选择上方各自的 JSON 方式，完整参数也可使用对应原生协议。MiniMax H3 带图会强制扩写，不能锁定画师串；纯文字会关闭扩写。</p></div>
+              <p class="studio-note" data-field="naiRelayStatus" role="status" hidden></p>
               <label data-field="otherSizeRow">画幅<select data-field="otherSize" data-lock>
                 <option value="auto">由服务商决定</option>
                 <option value="1024x1024">方形 · 1024 × 1024</option>

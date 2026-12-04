@@ -6,7 +6,7 @@ const protocols=new Set(['nai','openai','gemini','grok','comfy','seedream','qwen
 const text=(value,max)=>typeof value==='string'?value.trim().slice(0,max):'';
 const object=value=>value && typeof value==='object' && !Array.isArray(value);
 const connectionFields=['imageProtocol','imageProvider','imageModel','naiModel','comfyPromptMode','comfyProfileId',
-    'otherSize','otherReply','geminiTransport','grokAspect','grokResolution','grokQuality','geminiAspect','geminiResolution',
+    'otherSize','otherReply','naiRelayTransport','naiRelayPayload','geminiTransport','grokAspect','grokResolution','grokQuality','geminiAspect','geminiResolution',
     'seedreamAspect','seedreamResolution','seedreamWatermark','qwenAspect','qwenResolution',
     'minimaxAspect','minimaxResolution','minimaxWatermark'];
 const credential=/^(?:api[_-]?key|authorization|secret|password|access[_-]?token|refresh[_-]?token|token)$/i;
@@ -105,6 +105,8 @@ export function validateStyleProfileSnapshot(raw) {
             connection.naiReference[key]=value;
         }
     }
+    if(c.naiRelayTransport!==undefined && !['native','stream','generations'].includes(c.naiRelayTransport))throw Error('画风方案的NAI中转端点类型无效。');
+    if(c.naiRelayPayload!==undefined && !['native','nai-extension'].includes(c.naiRelayPayload))throw Error('画风方案的NAI中转包装无效。');
     if (c.referenceSettings!==undefined) connection.referenceSettings=validateReferenceSettings(c.referenceSettings);
     const draw={...drawOptions(raw.draw),quality:raw.draw?.quality===true};
     let accent;

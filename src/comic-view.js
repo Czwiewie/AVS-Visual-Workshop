@@ -6,10 +6,10 @@ const workGeneration = record => record.generationBaseline ?? record.panels.find
 function generationBaseline(generation) {
     if (!generation?.model) return;
     const {model,imageProvider,imageProtocol,requestStyle,referenceSettings,referenceImageHash,referenceUsage,referenceTransport,styleReferenceMode,draw,
-        nativeOptions,naiModel,naiReference,otherSize,otherReply,comfyWorkflow,comfyPromptMode,
+        nativeOptions,naiModel,naiReference,naiRelayTransport,naiRelayPayload,otherSize,otherReply,comfyWorkflow,comfyPromptMode,
         preparedVibes,vibeSnapshot,vibeReferences,scope,cardKey}=generation;
     return {model,imageProvider,imageProtocol,requestStyle,referenceSettings,referenceImageHash,referenceUsage,referenceTransport,styleReferenceMode,draw,
-        nativeOptions,naiModel,naiReference,otherSize,otherReply,comfyWorkflow,comfyPromptMode,
+        nativeOptions,naiModel,naiReference,naiRelayTransport,naiRelayPayload,otherSize,otherReply,comfyWorkflow,comfyPromptMode,
         preparedVibes,vibeSnapshot,vibeReferences,scope,cardKey};
 }
 

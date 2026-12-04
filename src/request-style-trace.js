@@ -64,7 +64,7 @@ function bodyImageCount(connection,request) {
     }
     const protocol=connection?.imageProtocol || 'nai';
     if(protocol==='nai') {
-        const parameters=body.parameters;
+        const parameters=body.parameters ?? body.nai?.parameters;
         return list(parameters?.director_reference_images).filter(presentString).length +
             list(parameters?.director_reference_images_cached).filter(presentString).length;
     }

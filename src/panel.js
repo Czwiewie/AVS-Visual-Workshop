@@ -1,3 +1,4 @@
+import {referenceStyleTestMarkup} from './reference-style-test-view.js';
 import {connectionPanel} from './connection-panel.js';
 import {COMIC_LAYOUTS} from './comics.js';
 import {MODEL_NAMES} from './api.js';
@@ -62,6 +63,7 @@ export function workshopPanel(samplers) {
         <p class="studio-note" data-field="fandomStatus" role="status" hidden></p>
         <p class="studio-note" data-field="excerpt"></p>
         <div class="studio-row studio-actions" data-field="passageActions">
+          <button type="button" data-field="replyReading">正文读取规则与预览</button>
           <button type="button" data-field="pickPassage" data-lock aria-expanded="false">指定正文片段</button>
           <button type="button" data-field="clearPassage" data-lock hidden>恢复自动选画面</button>
         </div>
@@ -267,13 +269,15 @@ export function workshopPanel(samplers) {
         
         
 
-        <p class="studio-note">上传后使用这张图的画风，人物与画面内容按本轮要求。支持附图的线路会保存并发送原图；没有配置提示词 API 时，也可先存原图，稍后再提取文字。</p>
+        <p class="studio-note">上传后由视觉模型读取图片，提炼线条、色彩、光影、五官与材质等画风；人物与画面内容按本轮要求。内嵌提示词另存为查看资料，不代替看图分析。未配置视觉提示词 API 时先保存原图，配置后可重新提炼。</p>
         <label>当前参考<select data-field="styles" data-lock></select></label>
         
         
         <a class="studio-artist-source" href="https://www.pixiv.net/ranking.php?mode=monthly" target="_blank" rel="noopener noreferrer" aria-label="打开 Pixiv 月度热榜（新标签页）">打开 Pixiv 月度热榜</a>
         <p class="studio-note">去 Pixiv 月榜挑图，手动保存到设备后，再回来上传参考图。</p>
-        <label class="studio-file">上传参考图 · 优先读取内嵌提示词<input data-field="upload" type="file" accept="image/png,image/jpeg,image/webp" data-lock></label>
+        <label class="studio-file">上传参考图 · 自动看图提炼画风<input data-field="upload" type="file" accept="image/png,image/jpeg,image/webp" data-lock></label>
+        <p class="studio-note" data-field="styleVisualStatus" role="status" hidden></p>
+        <button type="button" data-field="styleReanalyze" data-lock>从当前原图重新提炼画风</button>
         <label class="studio-check" data-field="sendNaiStyleRow"><input type="checkbox" data-field="sendNaiStyle" data-lock>NAI 同时发送画风原图（额外消耗点数）</label>
         <label class="studio-check" data-field="sendStyleOriginalRow" hidden><input type="checkbox" data-field="sendStyleOriginal" data-lock checked>同时发送画风原图（推荐；关闭后只用文字画风）</label>
         <details class="studio-card" data-field="naiStyleOptions" hidden>
@@ -286,16 +290,17 @@ export function workshopPanel(samplers) {
           <label>图片适配方式<select data-field="naiStyleFit" data-lock><option value="contain">完整保留图片（默认）</option><option value="cover">填满画布，允许裁切边缘</option><option value="balanced">兼顾填满与保留画面</option></select></label>
           <label data-field="naiStyle5">V5 强度<input data-field="naiStyleStrength5" type="number" min="0.01" max="5" step="0.1" value="1.25" data-lock></label>
         </details>
+        ${referenceStyleTestMarkup()}
         <details class="studio-card" data-field="metadataCard" hidden>
-          <summary>图片内嵌提示词与画风片段</summary>
+          <summary>图片内嵌资料（默认仅查看）</summary>
           <p class="studio-note" data-field="metadataStatus" role="status"></p>
           <label>作者正面提示词<textarea data-field="metadataPositive" rows="3" readonly></textarea></label>
           <label>作者负面提示词<textarea data-field="metadataNegative" rows="2" readonly></textarea></label>
           <p class="studio-note">原图参数仅供查看，不自动更改当前生图配置。人物与穿搭仍按本轮正文、档案及用户要求绘制。</p>
           <pre class="studio-artist-fragment" data-field="metadataParams"></pre>
           <div class="studio-row studio-actions">
-            <button type="button" data-field="metadataAnalyze" data-lock>重新分析内嵌提示词</button>
-            <button type="button" data-field="metadataVisual" data-lock>另存为看图提取画风</button>
+            <button type="button" data-field="metadataAnalyze" data-lock>分析内嵌词方案（可选）</button>
+            <button type="button" data-field="metadataVisual" data-lock>从原图另存视觉画风</button>
           </div>
           <div class="studio-stack" data-field="metadataParts"></div>
         </details>
@@ -319,7 +324,6 @@ export function workshopPanel(samplers) {
             <button type="button" data-field="styleUpdate" data-lock>更新所选画风</button>
             <button type="button" data-field="styleNew" data-lock>另存为新画风</button>
             <button type="button" data-field="styleRemove" data-lock>删除所选画风</button>
-            <button type="button" data-field="styleReanalyze" data-lock>重新从原图提取</button>
           </div>
         </details>
       </div><div class="studio-group studio-stack studio-artist-controls" data-field="artistControls">

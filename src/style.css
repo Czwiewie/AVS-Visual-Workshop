@@ -825,3 +825,11 @@ dialog.avs-q-modal :is(.q-actions,.t-actions) {
 #avs-illustration-studio [data-field="comicLetters"] textarea {
     grid-column: 1 / -1;
 }
+
+/* Diagnostic results remain readable on narrow phone screens. */
+#avs-illustration-studio .studio-style-test-results {min-width:0; overflow-wrap:anywhere;}
+#avs-illustration-studio .studio-style-test-results figure {margin:8px 0; padding:10px; border:1px solid var(--avs-border,#b9d6e2); border-radius:12px; min-width:0;}
+#avs-illustration-studio .studio-style-test-results img {display:block; width:100%; max-height:65vh; object-fit:contain; margin:8px 0;}
+#avs-illustration-studio .studio-style-test-results p {white-space:pre-wrap; overflow-wrap:anywhere;}
+#avs-illustration-studio .studio-style-test-pair {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px;}
+@media (max-width:600px) {#avs-illustration-studio .studio-style-test-pair {grid-template-columns:minmax(0,1fr);}}

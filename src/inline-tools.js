@@ -95,7 +95,8 @@ export function createInlineTools({host,context,onSelect,onImageAction,onError=(
     function validate(saved) {
         const ctx=context(),message=ctx.chat?.[saved.index];
         if (archiveScope(ctx)!==saved.scope || message!==saved.message || message?.mes!==saved.raw ||
-            message?.extra?.display_text!==saved.display || (message?.swipe_id ?? 0)!==saved.swipe) {
+            message?.extra?.display_text!==saved.display || (message?.swipe_id ?? 0)!==saved.swipe ||
+            sourceAt(ctx,saved.index).readingPolicy!==saved.source.readingPolicy) {
             throw Error('聊天或回复版本已变化，请重新选择。');
         }
         return ctx;
