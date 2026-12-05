@@ -1,5 +1,5 @@
-import {STYLE_PROFILE_LIMIT,validateStyleProfileSnapshot,readStyleProfile,styleParameterKey,
-    assertStyleProfileAvailable,applyBoundStyleParameters} from './style-profiles.js';
+import {STYLE_PROFILE_LIMIT,validateStyleProfileSnapshot,readStyleProfile,styleParameterKey,styleParameterBindingKeys,
+    assertStyleProfileAvailable,applyBoundStyleParameters,boundStyleParameters} from './style-profiles.js';
 
 export function styleProfilesMarkup() {
     return `<details class="studio-card studio-stack" data-field="styleProfilesBox">
@@ -9,7 +9,7 @@ export function styleProfilesMarkup() {
       <div class="studio-row">
         <button type="button" data-field="styleProfileSave" data-lock>保存当前为新方案</button>
         <button type="button" data-field="styleProfileUpdate" data-lock>更新所选方案</button>
-        <button type="button" data-field="styleProfileApply" data-lock>应用方案</button>
+        <button type="button" data-field="styleProfileApply" data-lock>应用整套方案</button>
         <button type="button" data-field="styleProfileCopy" data-lock>复制所选方案</button>
         <button type="button" data-field="styleProfileDelete" data-lock>删除方案</button>
       </div>
@@ -18,7 +18,7 @@ export function styleProfilesMarkup() {
         <button type="button" data-field="styleBindParameters" data-lock>当前画风记住这些参数</button>
         <button type="button" data-field="styleUnbindParameters" data-lock>取消当前画风参数绑定</button>
       </div>
-      <p class="studio-note">切换已绑定画风时会带上模型和出图参数，保留本次张数与种子。原始画师串、权重和格式不改动。</p>
+      <p class="studio-note">切换画风只带上同线路、同型号保存的绘图参数，保留当前连接、工作流、张数与种子。点击“应用整套方案”或使用本卡绑定方案时才切换整套设置。原始画师串不改动。</p>
       <p class="studio-note" data-field="styleProfileStatus" role="status"></p>
     </details>`;
 }
@@ -43,7 +43,7 @@ export function createStyleProfilesView({host,field,settings,save,capture,onAppl
         const key=cardKey();
         field('styleProfileRemember').checked=!!key && !!choice && current().styleProfileByCard?.[key]===choice.id;
         field('styleProfileRemember').disabled=busy() || applying || !choice || !key;
-        try {field('styleUnbindParameters').disabled=busy() || applying || !current().styleBindings?.[styleParameterKey(take())];}
+        try {field('styleUnbindParameters').disabled=busy() || applying || !boundStyleParameters(take(),current().styleBindings);}
         catch {field('styleUnbindParameters').disabled=true;}
     }
     async function perform(action) {
@@ -109,11 +109,11 @@ export function createStyleProfilesView({host,field,settings,save,capture,onAppl
     }
     async function selectionChanged() {
         if (disposed || busy() || applying) return;
-        const snapshot=take(),bound=current().styleBindings?.[styleParameterKey(snapshot)];
+        const snapshot=take(),bound=boundStyleParameters(snapshot,current().styleBindings);
         if (!bound) {refresh();return;}
         await perform(async()=>{
             await apply(applyBoundStyleParameters(snapshot,bound),'bound');
-            report('已带上此画风保存的模型和参数。');
+            report('已带上此画风在当前型号保存的绘图参数，当前连接保持不变。');
         });
     }
     function bind() {
@@ -147,11 +147,17 @@ export function createStyleProfilesView({host,field,settings,save,capture,onAppl
         });
         field('styleBindParameters').onclick=()=>perform(()=>{
             const snapshot=take(),key=styleParameterKey(snapshot),map=current().styleBindings ??= {};
-            if (!Object.hasOwn(map,key) && Object.keys(map).length>=STYLE_PROFILE_LIMIT) throw Error('画风参数绑定数量已满。');
-            map[key]=snapshot;commit();report('当前画风已记住模型和出图参数。');
+            const oldKeys=styleParameterBindingKeys(snapshot).slice(1).filter(oldKey=>
+                Object.hasOwn(map,oldKey) && boundStyleParameters(snapshot,{[oldKey]:map[oldKey]}));
+            if (!Object.hasOwn(map,key) && Object.keys(map).length-oldKeys.length>=STYLE_PROFILE_LIMIT) throw Error('画风参数绑定数量已满。');
+            for(const oldKey of oldKeys)delete map[oldKey];
+            map[key]=snapshot;commit();report('当前画风已记住此线路、此型号的绘图参数。');
         });
         field('styleUnbindParameters').onclick=()=>perform(()=>{
-            if(current().styleBindings)delete current().styleBindings[styleParameterKey(take())];
+            const snapshot=take(),map=current().styleBindings;
+            if(map)for(const key of styleParameterBindingKeys(snapshot)) {
+                if (Object.hasOwn(map,key) && boundStyleParameters(snapshot,{[key]:map[key]})) delete map[key];
+            }
             commit();report('已取消当前画风参数绑定。');
         });
         refresh();

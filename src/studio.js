@@ -1,3 +1,5 @@
+import {generationCategory,assertGenerationCategory,createGenerationCategories,captureGenerationCategory,selectGenerationCategory} from './generation-categories.js';
+import {createCategoryKeyStore} from './category-keys.js';
 import {naiConnectionProtocol,resolveNaiConnection,assertNaiRelayConnection,imageConnectionBindingKey} from './nai-relay.js';
 import {analyzeReferenceUpload,referenceMetadataArchive,referenceVisualStatus} from './reference-upload.js';
 import {createReferenceStyleTestView} from './reference-style-test-view.js';
@@ -23,6 +25,8 @@ import {DRAW_BRIEF_FIELDS, readDrawBrief} from './planning.js';
 import {DEFAULT_ART_LABEL, readArtistString, REFERENCE_TECHNIQUE_FIELDS} from './anime-art.js';
 import {REFERENCE_SIGNATURE_FIELDS} from './style-analysis.js';
 import {artistSourceFor, decodeArtistFile} from './artist-sources.js';
+import {artistEditorEntry,artistEditorAdaptive} from './artist-editor-state.js';
+import {assertNaiArtist,isNaiArtistRequired} from './nai-artist-policy.js';
 import {artistTemplateInput, artistTemplateStatus, setArtistTemplatePart} from './artist-template.js';
 import {readImageMetadata} from './image-metadata.js';
 import {createEmbeddedStyleView} from './embedded-style-view.js';
@@ -52,7 +56,7 @@ import {styleImagePreference,wantsStyleImage} from './request-style-trace.js';
 
 export function installStudio(host, owner, kind, css) {
     const {document, Option, MutationObserver, Image, URL} = host;
-    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.4.13';
+    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.4.15';
     const existing = host[slot];
     if (existing) {
         const order = version.localeCompare(existing.version ?? '', 'en', {numeric:true});
@@ -123,6 +127,7 @@ export function installStudio(host, owner, kind, css) {
     let fandomFormCard,styleProfiles,workQueue,queueView,automatic,storageView,comfyProfiles,vibeStore,vibeView,imageEditor,inlineTools;
     let applyingProfile=false;
     let referenceStyleTests;
+    let generationCategories=null, genericKeyOwner='other';
     const field = key => dialog.querySelector('[data-field="' + key + '"]');
     const text = key => field(key).value.trim();
     const checked = key => field(key).checked;
@@ -208,14 +213,98 @@ export function installStudio(host, owner, kind, css) {
     }
     const sessionKeys = keyStorage('sessionStorage'), rememberedKeys = keyStorage('localStorage');
     const keyId = (kind, url) => id + '|' + kind + '|' + url.trim();
-    function readKey(kind, url) {
-        const name = keyId(kind, url);
-        return sessionKeys.get(name) || rememberedKeys.get(name) || '';
+    const categoryKeys=createCategoryKeyStore({id,session:sessionKeys,remembered:rememberedKeys});
+    function readKey(kind,url,category=genericKeyOwner) {
+        return categoryKeys.read(kind,url,kind==='other'?category:undefined);
     }
-    function writeKey(kind, url, key) {
-        const name = keyId(kind, url);
-        sessionKeys.set(name,key);
-        rememberedKeys.set(name,checked('remember') ? key : '');
+    function writeKey(kind,url,key,category=genericKeyOwner) {
+        categoryKeys.write(kind,url,key,{remember:checked('remember'),category:kind==='other'?category:undefined});
+    }
+    function genericOwner(values) {
+        return generationCategory({...values,imageProvider:'other',imageProtocol:values.otherProtocol==='nai'?'nai':'openai'});
+    }
+    function categoryValues() {
+        return {...Object.fromEntries(Object.keys(defaults).map(key=>[key,text(key)])),
+            otherReferenceBinding:settings().otherReferenceBinding,
+            naiReferenceRelayBase:settings().naiReferenceRelayBase,
+            selectedStyle:settings().selectedStyle || '',applyStyle:checked('applyStyle'),draw:readDraw()};
+    }
+    function captureCurrentCategory() {
+        if(!generationCategories)return;
+        generationCategories=captureGenerationCategory(generationCategories,generationCategories.active,categoryValues());
+        settings().generationCategories=generationCategories;
+    }
+    function syncGenerationCategoryUI() {
+        if(!generationCategories)return;
+        const active=generationCategories.active,nai=active==='nai',comfy=active==='comfy';
+        for(const button of dialog.querySelectorAll('[data-generation-category]'))button.setAttribute('aria-pressed',String(button.dataset.generationCategory===active));
+        for(const pane of dialog.querySelectorAll('[data-generation-pane]'))pane.hidden=pane.dataset.generationPane!==active;
+        const move=(name,target)=>{const node=field(name),parent=field(target);if(node && parent && node.parentElement!==parent)parent.append(node);};
+        move('otherConnection',nai?'naiRelayHost':'otherModelsHost');
+        field('naiRelayHost').hidden=!nai || text('imageProvider')!=='other';
+        field('naiService').value=text('imageProvider')==='other' && nai?'relay':generationCategories.categories.nai.service;
+        const host=nai?'naiStyleHost':comfy?'comfyStyleHost':'otherStyleHost';
+        move('artistControls',host);move('referenceStyleControls',host);move('applyStyleGroup',host);
+        // NovelAI text generation uses the selected string; legacy reference pictures remain saved.
+        field('referenceStyleControls').hidden=nai;
+        for(const name of ['naiCanvasControls','naiReferencePanel','naiPresetControls','naiSamplingControls'])move(name,'naiParametersHost');
+        move('seedRow',nai?'naiParametersHost':comfy?'comfyStyleHost':'generationStyleStaging');
+        move('expertRecipeBox',host);
+        field('expertRecipeBox').hidden=comfy;
+        const workflow=settings().comfyWorkflow;
+        field('comfyCategorySummary').textContent=workflow?`${workflow.name || '当前工作流'} · ${text('comfyPromptMode')==='prose'?'自然语言':'标签'}提示词`:'尚未导入工作流，请前往设置。';
+        // One protocol control is moved with its connection, never duplicated.
+        for(const option of field('otherProtocol').options) {
+            option.hidden=nai?!['nai','openai'].includes(option.value):option.value==='nai';
+            option.disabled=option.hidden;
+        }
+        for(const option of field('otherReferenceMode').options) {
+            const naimode=option.value.startsWith('nai-');
+            option.hidden=option.value!=='auto' && (nai?!naimode:naimode);
+            option.disabled=option.hidden;
+        }
+        const title=field('artistControls').querySelector('h4');
+        if(title)title.textContent=nai?'画师串配置':comfy?'工作流提示词模板（可选）':'文字画风要求（可选）';
+        const caption=field('artistControls').querySelector('.studio-artist-heading .studio-note');
+        if(caption)caption.textContent=nai?'选择已保存的画师串，或粘贴新串后保存并使用。':comfy?'按工作流所用模型填写标签或自然语言；不会转换为 NovelAI 权重。':'可填写自然语言画风描述；画师标签是否有效取决于当前模型，不会套用 NovelAI 权重。';
+        field('artistBrowse').hidden=!nai;
+    }
+    function initializeGenerationCategories() {
+        const saved=settings();
+        genericKeyOwner=genericOwner(saved);
+        categoryKeys.migrateOther(saved.otherBase || '',genericKeyOwner);
+        generationCategories=createGenerationCategories(saved,defaults);
+        // Apply only after the old form has been populated. Native fields/workflows remain independent.
+        restoreGenerationCategory(selectGenerationCategory(generationCategories,generationCategories.active,defaults));
+    }
+    function restoreGenerationCategory(selection) {
+        const saved=settings();generationCategories=selection.state;
+        for(const [name,value] of Object.entries(selection.fields)) {
+            if(Object.hasOwn(defaults,name))field(name).value=value;
+            else if(['otherReferenceBinding','naiReferenceRelayBase'].includes(name))saved[name]=value;
+        }
+        genericKeyOwner=generationCategories.active==='nai' && text('imageProvider')==='other'?'nai':
+            generationCategories.active==='other'?'other':genericKeyOwner;
+        field('otherKey').value=readKey('other',text('otherBase'));
+        saved.selectedStyle=selection.selectedStyle;
+        field('applyStyle').checked=selection.applyStyle;
+        draftStyle=undefined;draftReference=undefined;
+        setDraw(selection.draw);
+        for(const name of Object.keys(defaults))saved[name]=text(name);
+        saved.draw=readDraw();saved.generationCategories=generationCategories;
+        syncGenerationCategoryUI();
+    }
+    function switchGenerationCategory(target,options={}) {
+        if(job)return;
+        if(generationCategories.active===target && (!options.naiService || options.naiService===generationCategories.categories.nai.service))return;
+        const saved=settings();
+        for(const kind of keyKinds)writeKey(kind,text(kind+'Base'),text(kind+'Key'));
+        // Save edits without invoking generation validation or a network probe.
+        for(const name of Object.keys(defaults))saved[name]=text(name);
+        captureCurrentCategory();
+        restoreGenerationCategory(selectGenerationCategory(generationCategories,target,defaults,options));
+        save();syncImageFields();populateStyles();showArtistEditor(currentArtist()?.id);
+        setStatus('已切换本轮生图类目：'+({nai:'NovelAI',comfy:'ComfyUI',other:'其它模型'})[target]+'。');
     }
     function migrateImageConnection(stored) {
         if (stored.imageProvider || !stored.naiBase) return;
@@ -238,7 +327,13 @@ export function installStudio(host, owner, kind, css) {
     function currentProtocol() {
         const provider=text('imageProvider');
         const protocol=provider==='other'?text('otherProtocol') || 'openai':provider==='comfy'?'comfy':'nai';
-        return provider==='other'?naiConnectionProtocol({imageProtocol:protocol,imageModel:text('otherModel'),openaiReferenceMode:readOpenAIReferenceMode()}):protocol;
+        const resolved=provider==='other'?naiConnectionProtocol({imageProtocol:protocol,imageModel:text('otherModel'),openaiReferenceMode:readOpenAIReferenceMode()}):protocol;
+        // Pending aliases stay in the chosen editor. readConnections resolves the actual wire protocol separately.
+        if(typeof generationCategories!=='undefined' && generationCategories && provider==='other') {
+            if(generationCategories.active==='nai' && resolved==='openai')return 'nai';
+            if(generationCategories.active==='other' && resolved==='nai')return 'openai';
+        }
+        return resolved;
     }
     function thirdPartyNaiModel() {
         if (text('imageProvider') === 'other' && !nativeProtocols.includes(currentProtocol())) return knownNaiModel(text('otherModel'));
@@ -298,7 +393,7 @@ export function installStudio(host, owner, kind, css) {
         if(other && nai) {
             const route=resolveNaiConnection({imageProtocol:text('otherProtocol'),imageModel:text('otherModel'),imageBase:text('otherBase'),
                 imageProvider:'other',openaiReferenceMode:readOpenAIReferenceMode()});
-            field('naiRelayStatus').textContent='当前使用你的中转地址和密钥 · '+
+            field('naiRelayStatus').textContent=route.imageProtocol!=='nai'?'当前别名尚未确认 NovelAI 包装，请按服务商说明选择 NovelAI 参数接口或下方中转 JSON。确认前不会提交生图。':'当前使用你的中转地址和密钥 · '+
                 (route.naiRelayTransport==='generations'?'images/generations · '+(route.naiRelayPayload==='nai-extension'?'nai 扩展 JSON':'NovelAI 参数 JSON'):
                     route.naiRelayTransport==='stream'?'NovelAI 流式转发':'NovelAI 原生参数转发')+'。原图参考需要下方确认服务商支持。';
         }
@@ -332,6 +427,7 @@ export function installStudio(host, owner, kind, css) {
         syncRecipes();
         syncArtistChoice();
         vibeView?.describe();
+        if(typeof syncGenerationCategoryUI==='function')syncGenerationCategoryUI();
     }
     function readConnections({vision = false, image = false, persist = false, task} = {}) {
         const stored = settings();
@@ -363,6 +459,8 @@ export function installStudio(host, owner, kind, css) {
         const sourceImageBase=connection.imageBase;
         connection.openaiReferenceMode=readOpenAIReferenceMode(sourceImageBase,connection.imageModel);
         Object.assign(connection,resolveNaiConnection(connection));
+        if(typeof generationCategories!=='undefined' && generationCategories)connection.generationCategory=generationCategories.active;
+        if((image || vision && task!=='style') && connection.generationCategory)assertGenerationCategory(connection,connection.generationCategory);
         if(image || persist)assertNaiRelayConnection(connection);
         if (vision || (persist && connection.visionBase)) endpoint(connection.visionBase,'/chat/completions');
         const imageValidationBase=connection.imageProtocol==='minimax'?connection.imageBase?.replace(/\/(?:image_generation|images\/(?:generations|edits))\/*$/,''):connection.imageBase;
@@ -376,7 +474,7 @@ export function installStudio(host, owner, kind, css) {
             for (const kind of keyKinds) {
                 const base = kind + 'Base';
                 const oldKey = keyId(kind, stored[base] || defaults[base]);
-                if (oldKey !== keyId(kind,connection[base])) {
+                if (kind!=='other' && oldKey !== keyId(kind,connection[base])) {
                     sessionKeys.set(oldKey,''); rememberedKeys.set(oldKey,'');
                 }
                 writeKey(kind,connection[base],connection[kind + 'Key']);
@@ -385,6 +483,7 @@ export function installStudio(host, owner, kind, css) {
             stored.preferences = {contextCount:Number(text('contextCount')), useArchive:checked('useArchive'), toasts:checked('toasts')};
             stored.useVisionPreset = checked('useVisionPreset');
             stored.visionPresetName = text('visionPresetName');
+            if(typeof captureCurrentCategory==='function')captureCurrentCategory();
             save();
         }
         connection.naiModel = selectedNaiModel();
@@ -463,22 +562,24 @@ export function installStudio(host, owner, kind, css) {
     }
     function syncArtistChoice() {
         const select = field('artistChoice'), effective = chosenArtStyle(), artist = effective?.artist, protocol = currentProtocol();
-        select.replaceChildren(new Option('关闭 · 使用当前画风',''),...savedArtists().map(row=>new Option(row.name,row.id)),
+        select.replaceChildren(new Option(protocol==='nai'?'请选择画师串（NovelAI 必选）':'关闭 · 使用当前画风',''),...savedArtists().map(row=>new Option(row.name,row.id)),
             ...(artist && !findArtist(artist.id) ? [new Option('历史画师串 · '+artist.name,artist.id)] : []));
         select.value = artist?.id ?? '';
         const source = artistSourceFor(protocol,selectedNaiModel()), browse = field('artistBrowse');
         browse.href = source.href;
         browse.title = '在新标签页打开' + source.name;
-        browse.setAttribute('aria-label','选择画师串，在新标签页打开'+source.name);
-        const baseLabel = effective?.artist ? '画师串「'+effective.artist.name+'」' :
+        browse.setAttribute('aria-label','寻找画师串，在新标签页打开'+source.name);
+        const baseLabel = effective?.artist ? '画师串「'+effective.artist.name+'」' : protocol==='nai'?'NovelAI · 请先选择画师串':
             effective?.reference ? '参考画风「'+effective.name+'」' :
             DEFAULT_ART_LABEL+(effective?.name ? ' · 配方光色「'+effective.name+'」' : '');
-        const extra=protocol==='nai' && selectedNaiModel()===MODELS[0] && !artist?vibeView?.summary?.():null;
-        const label=extra?baseLabel+(vibeView.describe()===false?'；氛围参考组合不可用：':' ＋氛围参考（混合）：')+
-            extra.names.slice(0,2).join('、')+(extra.count>2?' 等 '+extra.count+' 条':''):baseLabel;
+        const label=baseLabel;
         field('defaultArtNote').hidden = false;
         field('defaultArtNote').textContent = label;
         field('styleStatus').textContent = '当前生效 · '+label;
+        const requirement=field('naiArtistRequirement');
+        requirement.hidden=protocol!=='nai';
+        requirement.textContent=artist?'NovelAI 已使用「'+artist.name+'」。':'NovelAI 生图需要画师串。选择已有条目，或粘贴新串后保存并使用。';
+        field('styleDefault').hidden=protocol==='nai';
         field('sendNaiStyleRow').hidden = !!artist || protocol!=='nai' || !effective?.imageId;
         field('sendStyleOriginalRow').hidden=!!artist || protocol==='nai' || protocol==='comfy' || !effective?.imageId;
         field('naiStyleOptions').hidden = !!artist || protocol!=='nai' || !effective?.imageId;
@@ -509,14 +610,14 @@ export function installStudio(host, owner, kind, css) {
             field(name).value = (draft ?? artist)?.[key] ?? '';
         }
         const value=draft ?? artist;
-        field('artistAdaptive').checked = value?.mode!=='raw';
+        field('artistAdaptive').checked = artistEditorAdaptive(artist,draft);
         artistDraftTemplate=value?.template;
         showArtistTemplate(value);
         syncArtistEditorButtons();
     }
     function artistEditorValue() {
-        return {...readArtistString({name:text('artistName'),positive:field('artistPositive').value,negative:field('artistNegative').value}),
-            mode:checked('artistAdaptive')?'adaptive':'raw',...(artistDraftTemplate ? {template:artistDraftTemplate}: {})};
+        return artistEditorEntry({name:text('artistName'),positive:field('artistPositive').value,negative:field('artistNegative').value,
+            adaptive:checked('artistAdaptive'),template:artistDraftTemplate},editedArtist()?.name || '我的画师串 '+(savedArtists().length+1));
     }
     function sameArtistText(a,b) {
         return !!a && !!b && a.positive===b.positive && (a.negative || '')===(b.negative || '') &&
@@ -578,8 +679,25 @@ export function installStudio(host, owner, kind, css) {
         }
         syncArtistChoice();
     }
+    function requireCreationArtist(connection,style) {
+        try {
+            if(connection.generationCategory)assertGenerationCategory(connection,connection.generationCategory);
+            return assertNaiArtist(connection,style?.artist,{allowPending:true});
+        }
+        catch(error) {
+            if (isNaiArtistRequired(connection)) {
+                go('styles');
+                if(!field('artistPositive').value.trim())showArtistEditor(style?.artist?.id || currentArtist()?.id);
+                const editor=dialog.querySelector('[data-panel="artist-editor"]');
+                if(editor)editor.open=true;
+                field('artistPositive').focus();
+            }
+            throw error;
+        }
+    }
     async function prepareArtist(connection,signal,reference=chosenArtStyle()) {
         const artist=reference?.artist,existing=connection.artistString;
+        requireCreationArtist(connection,reference);
         connection.referenceStyle=!!reference?.reference && !artist;
         if (!artist) { delete connection.artistString;await prepareEmbeddedReference(reference,connection,signal);return; }
         let prepared={...artist,mode:artist.mode==='raw'?'raw':'adaptive'};
@@ -596,6 +714,8 @@ export function installStudio(host, owner, kind, css) {
         if (artistTemplateStatus(prepared)==='review') {
             showArtistEditor(artist.id);
             go('styles');
+            dialog.querySelector('[data-panel="artist-editor"]').open=true;
+            dialog.querySelector('[data-panel="artist-advanced"]').open=true;
             field('artistTemplateDetails').open=true;
             throw Error('画师串有混合或不确定的片段。请在「查看保留与替换的片段」中检查后再出图。');
         }
@@ -618,6 +738,9 @@ export function installStudio(host, owner, kind, css) {
     }
     function syncArtistEditorButtons() {
         for (const key of ['artistUpdate','artistDelete']) field(key).disabled = !!job || !editedArtist();
+        const selected=editedArtist();
+        field('artistSave').textContent=selected?'更新并使用':'保存并使用';
+        field('artistEditingNote').textContent=selected?'正在编辑「'+selected.name+'」。想保存另一条串，请点「粘贴新串」。':'正在新建画师串，保存后立即使用。';
     }
     function saveArtist(replace) {
         const data = artistEditorValue();
@@ -658,7 +781,7 @@ export function installStudio(host, owner, kind, css) {
         if (saved.recipeAccents) delete saved.recipeAccents[activeRecipeRoute()];
     }
     function selectStyle(id = '') {
-        if(settings().artistByProtocol)delete settings().artistByProtocol[currentProtocol()];
+        if(currentProtocol()!=='nai' && settings().artistByProtocol)delete settings().artistByProtocol[currentProtocol()];
         draftStyle = undefined;
         draftReference = undefined;
         clearRecipeStyle();
@@ -724,8 +847,8 @@ export function installStudio(host, owner, kind, css) {
     function openAIReferenceBindingKey(base=text('otherBase'),model=text('otherModel')) {
         return imageConnectionBindingKey(base,model);
     }
-    function readOpenAIReferenceMode(base=text('otherBase'),model=text('otherModel')) {
-        const binding=settings().otherReferenceBinding,key=openAIReferenceBindingKey(base,model);
+    function readOpenAIReferenceMode(base=text('otherBase'),model=text('otherModel'),binding=settings().otherReferenceBinding) {
+        const key=openAIReferenceBindingKey(base,model);
         return key && binding?.key===key && ['edits','qwen-json','grok-json','seedream-json','minimax-json','nai-json','nai-envelope','nai-native','nai-stream'].includes(binding.mode)?binding.mode:'auto';
     }
     function syncOtherReferenceMode() {
@@ -850,7 +973,7 @@ export function installStudio(host, owner, kind, css) {
         const previous = replace ? activeStyle() : null;
         const effective=chosenArtStyle();
         const preserveSource=replace && (draftReference?.history || !effective?.reference || effective.id!==previous?.id);
-        if(!replace && saved.artistByProtocol)delete saved.artistByProtocol[currentProtocol()];
+        if(!replace && currentProtocol()!=='nai' && saved.artistByProtocol)delete saved.artistByProtocol[currentProtocol()];
         const row = {...previous,...style, id:previous?.id || uniqueId()};
         const index = list.indexOf(previous);
         if (index >= 0) list[index] = row;
@@ -907,6 +1030,7 @@ export function installStudio(host, owner, kind, css) {
     function saveDraw() {
         settings().draw = readDraw();
         settings().naiModel = text('naiModel');
+        if(typeof captureCurrentCategory==='function')captureCurrentCategory();
         save();
     }
     const expertRecipes = () => settings().expertRecipes ?? [];
@@ -1324,6 +1448,7 @@ export function installStudio(host, owner, kind, css) {
         if (!valid()) throw Error('请先打开此图片所属的原聊天。');
         revisions.open({plan,manual,kind:row.poster?'poster':'illustration',label:row.title || pictureSourceLabel(row),valid,
             useOriginalStyle:true,artistString:row.requestStyle?.artist,imageProtocol:row.imageProtocol,
+            imageModel:row.model,naiModel:row.naiFormat ?? row.naiModel,openaiReferenceMode:row.openaiCompatibilityMode,
             begin:()=>field('imageLibrary').close(),
             submit:async (revised,signal)=>{
                 if (!valid()) throw Error('原聊天已切换，请重新选择。');
@@ -1457,6 +1582,7 @@ export function installStudio(host, owner, kind, css) {
         field('creationContext').hidden=!['draw','comic','poster','prompts'].includes(page);
         field('artistManage').hidden=false;
         field('taskSourceKind').value=lastCreationKind;syncTaskSource();
+        if(typeof syncGenerationCategoryUI==='function')syncGenerationCategoryUI();
         if (page !== 'draw') closePassagePicker();
         field('make').hidden=page!=='draw';
         syncRecovery();
@@ -1680,7 +1806,7 @@ export function installStudio(host, owner, kind, css) {
     }
     const chosenArtStyle = () => draftReference?.history ? (checked('applyStyle') ? draftStyle ?? null : null) : activeArtistStyle() ??
         (checked('applyStyle') ? (draftStyle?.artist ? drawingStyle() : draftStyle ?? drawingStyle()) : null);
-    const selectedDrawingStyle = () => activeArtistStyle() ?? (checked('applyStyle') ? drawingStyle() : null);
+    const selectedDrawingStyle = () => activeArtistStyle() ?? (currentProtocol()==='nai'?null:checked('applyStyle') ? drawingStyle() : null);
     async function copyPrompt(signal) {
         const connection=applyDraftReference(readConnections(),chosenArtStyle());
         const scope=archiveScope(context());
@@ -1872,6 +1998,10 @@ export function installStudio(host, owner, kind, css) {
         if (target.useOriginalStyle) {
             connection.artistString=target.artistString;
             connection.imageProtocol=target.imageProtocol || connection.imageProtocol;
+            connection.imageModel=target.imageModel;
+            connection.naiModel=target.naiModel;
+            connection.openaiReferenceMode=target.openaiReferenceMode;
+            requireCreationArtist(connection,{artist:target.artistString});
         } else await prepareArtist(connection,signal);
         const valid=target.valid ?? (()=>true);
         stage('重写所选画面细节');
@@ -2026,6 +2156,7 @@ export function installStudio(host, owner, kind, css) {
         setStatus('已使用模型：' + model);
     }
     async function compile(source, connection, signal, brief, style=selectedDrawingStyle(),planningDraw=readDraw()) {
+        requireCreationArtist(connection,style);
         if (source.index === null) throw Error('请选择 AI 回复作为画面来源。');
         if (!connection.visionModel || !connection.visionKey) throw Error('请在「设置」中填写视觉模型与密钥。');
         await prepareArtist(connection,signal,style);
@@ -2149,26 +2280,32 @@ export function installStudio(host, owner, kind, css) {
         const imageProvider = record.imageProvider || 'official';
         if (imageProtocol==='comfy') {
             endpoint(connection.comfyBase,IMAGE_PATHS.comfy);
-            return {...connection,imageProtocol,imageProvider,imageKey:connection.comfyKey,imageBase:connection.comfyBase,
+            return {...connection,imageProtocol,imageProvider,generationCategory:'comfy',imageKey:connection.comfyKey,imageBase:connection.comfyBase,
                 imageModel:record.model,comfyWorkflow:record.comfyWorkflow,comfyPromptMode:record.comfyPromptMode};
         }
         const kind = nativeProtocols.includes(imageProtocol) ? imageProtocol : imageProvider === 'other' ? 'other' : 'nai';
-        const sourceImageBase = connection[kind + 'Base'];
+        const historyCategory=generationCategory({imageProtocol,imageProvider,imageModel:record.model});
+        const useCurrentGeneric=typeof generationCategories!=='undefined' && generationCategories &&
+            (historyCategory==='other' && generationCategories.active==='other' || historyCategory==='nai' && generationCategories.active==='nai' && connection.imageProvider==='other');
+        const bank=typeof generationCategories!=='undefined' && generationCategories && kind==='other' && !useCurrentGeneric?
+            historyCategory==='nai'?generationCategories.categories.nai.relay:generationCategories.categories.other.generic:null;
+        const sourceImageBase = bank?.otherBase ?? connection[kind + 'Base'];
+        const historyKey=bank?readKey('other',sourceImageBase,historyCategory):connection[kind+'Key'];
         const restoredNai=resolveNaiConnection({imageProtocol,imageProvider,imageBase:sourceImageBase,imageModel:record.model,
             naiRelayTransport:record.naiRelayTransport,naiRelayPayload:record.naiRelayPayload});
         const imageBase=restoredNai.imageBase;
         endpoint(imageProtocol==='minimax'?imageBase?.replace(/\/(?:image_generation|images\/(?:generations|edits))\/*$/,''):imageBase,
             imageProtocol==='minimax' && ['image-01','image-01-live'].includes(record.model)?'/image_generation':IMAGE_PATHS[imageProtocol]);
-        const openaiReferenceMode=readOpenAIReferenceMode(imageBase,record.model);
+        const openaiReferenceMode=bank?readOpenAIReferenceMode(sourceImageBase,record.model,bank.otherReferenceBinding):readOpenAIReferenceMode(sourceImageBase,record.model);
         const usage=record.referenceUsage;
         const savedReferenceMode=record.openaiCompatibilityMode || ({'openai-multipart':'edits','qwen-compatible-json':'qwen-json','grok-compatible-json':'grok-json','seedream-compatible-json':'seedream-json','minimax-compatible-json':'minimax-json'})[usage?.method];
         if(imageProtocol==='openai' && savedReferenceMode && savedReferenceMode!=='auto' && (record.openaiCompatibilityMode || usage?.style===true || Number(usage?.characters)>0)) {
             const effectiveMode=openaiReferenceMode==='auto' && isGptImageModel(record.model)?'edits':openaiReferenceMode;
             if(effectiveMode!==savedReferenceMode) throw Error('历史附图传输方式已改变，或当前地址尚未确认该方式。请在连接中重新选择原来的参考图传输方式，或载入提示词后按当前设置开始新任务；本次未提交。');
         }
-        return {...connection,imageProtocol,imageProvider,imageBase,imageKey:connection[kind + 'Key'],imageModel:record.model,
-            naiModel:record.naiModel || knownNaiModel(record.model) || connection.naiModel,
-            naiReferenceRelay:imageProtocol==='nai' && imageProvider==='other' && naiRelayApproved(sourceImageBase,restoredNai),otherSize:record.otherSize,
+        return {...connection,imageProtocol,imageProvider,generationCategory:historyCategory,imageBase,imageKey:historyKey,[kind+'Base']:sourceImageBase,[kind+'Key']:historyKey,imageModel:record.model,
+            naiModel:record.naiModel || knownNaiModel(record.model) || bank?.naiModel || connection.naiModel,
+            naiReferenceRelay:imageProtocol==='nai' && imageProvider==='other' && (bank?bank.naiReferenceRelayBase===endpoint(restoredNai.imageBase,IMAGE_PATHS.nai).replace(/-stream$/,''):naiRelayApproved(sourceImageBase,restoredNai)),otherSize:record.otherSize,
             naiRelayTransport:restoredNai.naiRelayTransport,naiRelayPayload:restoredNai.naiRelayPayload,naiRelayConflict:undefined,
             openaiReferenceMode,
             ...(imageProtocol==='gemini'?{geminiTransport:record.nativeOptions?.transport ?? 'interactions'}:{}),
@@ -2205,6 +2342,7 @@ export function installStudio(host, owner, kind, css) {
         const connection = original ? redrawConnection(original) : readConnections({image:true});
         validateImageConnection(connection);
         const selectedStyle=original ? original.requestStyle : selectedDrawingStyle();
+        requireCreationArtist(connection,selectedStyle);
         const reference=await styleImage(selectedStyle,connection,signal);
         if (!original) await prepareArtist(connection,signal,selectedStyle);
         signal.throwIfAborted();
@@ -2316,6 +2454,7 @@ export function installStudio(host, owner, kind, css) {
             posterOptions(readConnections({vision:true,image:true}),readDraw());
         const {connection,draw} = options;
         validateImageConnection(connection);
+        requireCreationArtist(connection,selectedStyle);
         const reference = await styleImage(selectedStyle,connection,signal);
         if (!previous) await prepareArtist(connection,signal,selectedStyle);
         const style = previous ? previous.requestStyle : connection.artistString ?
@@ -2401,6 +2540,7 @@ export function installStudio(host, owner, kind, css) {
         let draw = previous && !recipeComparison ? {...previous.draw,seed:null,count:1} : readDraw();
         if (recipeComparison) draw = {...draw,seed:previous.seed ?? null,count:1};
         validateImageConnection(connection);
+        requireCreationArtist(connection,selectedStyle);
         const reference = await styleImage(selectedStyle,connection,signal);
         if (!previous || recipeComparison) await prepareArtist(connection,signal,selectedStyle);
         if (edited && draftAnchor && !isSelected(draftAnchor)) {
@@ -2467,6 +2607,7 @@ export function installStudio(host, owner, kind, css) {
     }
 
     async function prepareImageRequest(connection,plan,style,draw,references,reference,signal) {
+        requireCreationArtist(connection,style);
         let request=makeImageRequest(connection,plan,style,draw,references,reference);
         if (style?.artist) return request;
         connection.naiPreciseReferenceActive=!!(request.body?.parameters?.director_reference_images?.length || request.body?.parameters?.director_reference_images_cached?.length);
@@ -2494,7 +2635,7 @@ export function installStudio(host, owner, kind, css) {
     }
     function jobConnection(snapshot) {
         const connection=structuredClone(snapshot.connection), p=connection.imageProtocol;
-        for (const kind of keyKinds) if (!connection[kind+'Key']) connection[kind+'Key']=readKey(kind,connection[kind+'Base'] || '');
+        for (const kind of keyKinds) if (!connection[kind+'Key']) connection[kind+'Key']=readKey(kind,connection[kind+'Base'] || '',generationCategory(connection)==='nai'?'nai':'other');
         const keyKind=p==='comfy'||nativeProtocols.includes(p)?p:connection.imageProvider==='other'?'other':'nai';
         connection.imageKey=connection.imageKey || connection[keyKind+'Key'];
         return connection;
@@ -2508,6 +2649,7 @@ export function installStudio(host, owner, kind, css) {
         const source=sourceOverride ?? (kind==='poster'?{index:null,text:'',key:'poster',visualText:''}:comicInfo?comicInfo.source:sceneSelection());
         if (kind!=='poster' && source.index===null) throw Error('请先选择一条 AI 回复，手写草稿可直接从提示词页出图。');
         const connection=readConnections({vision:checked('useVisionPreset')}), style=selectedDrawingStyle(), raw={...connection};delete raw.onRequest;
+        requireCreationArtist(connection,style);
         raw.referenceSettings=referenceSnapshot(style,connection);
         const snapshot={kind,scope,card,source:structuredClone(source),connection:structuredClone(raw),style:structuredClone(style),draw:readDraw(),
             brief:briefRetry && sameFloor(source,briefRetry.source)?structuredClone(briefRetry.values):readDrawBrief(settings().workBrief),
@@ -2531,6 +2673,7 @@ export function installStudio(host, owner, kind, css) {
                 snapshot.draw={...baseline.draw,count:1,seed:null};
             }
         }
+        requireCreationArtist(snapshot.connection,snapshot.style);
         if (!sameJobSource(snapshot)) throw Error('来源已变更，请重新加入待画清单。');
         return {snapshot,label};
     }
@@ -2693,6 +2836,7 @@ export function installStudio(host, owner, kind, css) {
     }
     function captureStyleProfile() {
         const connection=readConnections(), style=selectedDrawingStyle();
+        if(connection.generationCategory)assertGenerationCategory(connection,connection.generationCategory);
         if (connection.imageProtocol==='comfy') connection.comfyProfileId=settings().activeComfyProfile;
             const keys=['imageProtocol','imageProvider','imageModel','naiModel','comfyPromptMode','otherSize','otherReply',
             ...nativeProtocols.flatMap(protocol=>[protocol+'Aspect',protocol+'Resolution',protocol+'Quality',protocol+'Watermark']),
@@ -2702,10 +2846,20 @@ export function installStudio(host, owner, kind, css) {
             connection:structuredClone(Object.fromEntries(keys.filter(key=>connection[key]!==undefined).map(key=>[key,connection[key]]))),draw:readDraw(),
             ...(style && !style.artist && !style.reference ? {accent:{name:style.name,color:style.color,light:style.light}} : {})};
     }
-    function applyStyleProfile(snapshot) {
+    function applyStyleProfile(snapshot,meta={}) {
+        if(meta.reason==='bound') {
+            if(snapshot.accent)(settings().recipeAccents ??= {})[activeRecipeRoute()]=structuredClone(snapshot.accent);
+            setDraw(snapshot.draw);saveDraw();syncImageFields();populateStyles();return;
+        }
         applyingProfile=true;
         try {
             const {connection,style,draw}=snapshot, p=connection.imageProtocol, saved=settings();
+            if(generationCategories) {
+                captureCurrentCategory();
+                const target=generationCategory(connection);
+                restoreGenerationCategory(selectGenerationCategory(generationCategories,target,defaults,
+                    target==='nai'?{naiService:connection.imageProvider==='official'?'official':'relay'}:{}));
+            }
             field('imageProvider').value=p==='comfy'?'comfy':p==='nai' && connection.imageProvider==='official'?'official':'other';
             if (p!=='comfy') field('otherProtocol').value=p;
             if (p==='nai') {
@@ -2762,6 +2916,8 @@ export function installStudio(host, owner, kind, css) {
     }
     function restoreWorkbenchSettings() {
         const stored=settings();
+        generationCategories=null;
+        genericKeyOwner=genericOwner(stored);categoryKeys.migrateOther(stored.otherBase || '',genericKeyOwner);
         const dependent=new Set(nativeProtocols.flatMap(protocol=>[protocol+'Aspect',protocol+'Resolution']));
         for (const [key,value] of Object.entries(defaults)) if (!dependent.has(key)) field(key).value=stored[key] ?? value;
         for (const protocol of nativeProtocols) {
@@ -2775,7 +2931,7 @@ export function installStudio(host, owner, kind, css) {
         for (const kind of keyKinds) field(kind+'Key').value=readKey(kind,text(kind+'Base'));
         field('applyStyle').checked=true;draftStyle=undefined;draftReference=undefined;
         setNaiStyleOptions(stored.naiStyleReference,stored.sendNaiStyle===true);
-        setDraw(stored.draw);syncImageFields();populateStyles();showArtistEditor(currentArtist()?.id);
+        setDraw(stored.draw);initializeGenerationCategories();syncImageFields();populateStyles();showArtistEditor(currentArtist()?.id);
         for (const key of Object.keys(DRAW_BRIEF_FIELDS)) field('queueBrief-'+key).value=stored.workBrief?.[key] ?? '';
         showTaskPreset();showComfyWorkflow(stored.comfyWorkflow);comfyProfiles?.refresh();styleProfiles?.refresh();queueView?.refresh();
         automatic?.settingsChanged();void vibeView?.refresh();comicView.invalidate();void refresh(true);
@@ -2902,6 +3058,7 @@ export function installStudio(host, owner, kind, css) {
         }
         syncFandom();
         migrateImageConnection(stored);
+        genericKeyOwner=genericOwner(stored);categoryKeys.migrateOther(stored.otherBase || '',genericKeyOwner);
         for (const [key,value] of Object.entries(defaults)) field(key).value = stored[key] ?? value;
         field('naiModel').value = knownNaiModel(text('naiModel')) ?? MODELS[0];
         field('naiBase').value = OFFICIAL_NAI;
@@ -2915,7 +3072,7 @@ export function installStudio(host, owner, kind, css) {
             };
             if (kind==='comfy') key.oninput=()=>{field('comfyCheckStatus').textContent='认证已变化，请重新检查连接与工作流。';};
         }
-        field('remember').checked = keyKinds.some(kind => rememberedKeys.get(keyId(kind,field(kind+'Base').value)));
+        field('remember').checked = keyKinds.some(kind => rememberedKeys.get(kind==='other'?id+'|other@'+genericKeyOwner+'|'+text('otherBase'):keyId(kind,field(kind+'Base').value)));
         field('contextCount').value = stored.preferences?.contextCount ?? 0;
         field('useArchive').checked = stored.preferences?.useArchive ?? true;
         field('toasts').checked = stored.preferences?.toasts ?? true;
@@ -2930,6 +3087,7 @@ export function installStudio(host, owner, kind, css) {
             settings().naiReference = readNaiReference();
             save();
         };
+        initializeGenerationCategories();
         syncImageFields();
         showComfyWorkflow(stored.comfyWorkflow);
         showArtistEditor(currentArtist()?.id);
@@ -2945,6 +3103,8 @@ export function installStudio(host, owner, kind, css) {
                 }
             };
         }
+        for(const button of dialog.querySelectorAll('[data-generation-category]'))button.onclick=()=>switchGenerationCategory(button.dataset.generationCategory);
+        field('naiService').onchange=()=>switchGenerationCategory('nai',{naiService:text('naiService')});
         for (const button of dialog.querySelectorAll('[data-nai-model]')) {
             button.onclick = () => {
                 selectNaiModel(button.dataset.naiModel);
@@ -3035,7 +3195,17 @@ export function installStudio(host, owner, kind, css) {
         for (const position of ['Left','Right']) field('compare' + position).onchange = () => renderComparison(position);
         field('styles').onchange = () => selectStyle(text('styles'));
         field('applyStyle').onchange = syncArtistChoice;
-        field('artistChoice').onchange = () => setArtistChoice(text('artistChoice'));
+        field('artistChoice').onchange = () => {setArtistChoice(text('artistChoice'));showArtistEditor(currentArtist()?.id);};
+        action('artistManage',()=>{
+            go('styles');showArtistEditor(currentArtist()?.id);
+            dialog.querySelector('[data-panel="artist-editor"]').open=true;
+            field('artistPositive').focus();
+        });
+        action('artistNew',()=>{
+            go('styles');showArtistEditor();
+            dialog.querySelector('[data-panel="artist-editor"]').open=true;
+            field('artistPositive').focus();
+        });
         field('artistEdit').onchange = () => showArtistEditor(text('artistEdit'));
         for (const name of ['artistPositive','artistNegative','artistAdaptive']) field(name).oninput=()=>{
             try {showArtistTemplate(artistEditorValue());} catch {showArtistTemplate();}
@@ -3051,9 +3221,13 @@ export function installStudio(host, owner, kind, css) {
                 setStatus('已读入新串。查看后点「保存新串并启用」。');
             } catch (error) { notify(error.message,'error'); }
         };
-        action('artistSave', () => saveArtist(false));
+        action('artistSave', () => {saveArtist(!!editedArtist());setArtistChoice(text('artistEdit'));});
         action('artistUpdate', () => saveArtist(true));
         action('artistDelete', deleteArtist);
+        action('artistExport',()=>{
+            const artist=artistEditorValue();
+            downloadBlob(new Blob([JSON.stringify(readArtistString(artist),null,2)],{type:'application/json'}),artist.name+'.json');
+        });
         action('artistAnalyze',()=>run(analyzeArtistEditor));
         action('metadataAnalyze',()=>run(reanalyzeEmbeddedReference));
         action('metadataVisual',()=>run(visualStyleFromSaved));
@@ -3200,6 +3374,7 @@ export function installStudio(host, owner, kind, css) {
         action('styleNew', () => saveStyle(false));
         action('styleReanalyze',()=>run(visualStyleFromSaved));
         action('styleDefault', () => {
+            if(currentProtocol()==='nai') {go('styles');field('artistChoice').focus();return;}
             const selectedArtists = settings().artistByProtocol;
             if (selectedArtists) delete selectedArtists[currentProtocol()];
             selectStyle();

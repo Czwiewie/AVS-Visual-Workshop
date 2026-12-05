@@ -1,5 +1,5 @@
 import {referenceStyleTestMarkup} from './reference-style-test-view.js';
-import {connectionPanel} from './connection-panel.js';
+import {connectionPanel,generationCategoryNavigation} from './connection-panel.js';
 import {COMIC_LAYOUTS} from './comics.js';
 import {MODEL_NAMES} from './api.js';
 import {DRAW_BRIEF_FIELDS} from './planning.js';
@@ -29,6 +29,64 @@ export function studioPageGroup(page) {
 
 export const CANVASES = {'832x1216':'竖幅', '1216x832':'横幅', '1024x1024':'方形',
     '768x1344':'高竖幅', '1344x768':'宽横幅', '896x1152':'短竖幅', '1152x896':'短横幅'};
+
+function artistPanelMarkup() {
+    return `<section class="studio-group studio-stack studio-artist-controls" data-field="artistControls" aria-labelledby="avs-artist-config-title">
+        <div class="studio-stack studio-artist-heading">
+          <h4 class="studio-group-heading" id="avs-artist-config-title">画师串配置</h4>
+          <p class="studio-note">选择已保存的画师串，或粘贴新串后保存并使用。</p>
+        </div>
+        <p class="studio-note studio-artist-requirement" data-field="naiArtistRequirement" role="status" aria-live="polite" hidden></p>
+        <label>选择已保存的画师串<select data-field="artistChoice" data-lock></select></label>
+        <div class="studio-grid studio-artist-entry-actions">
+          <a class="studio-artist-source" data-field="artistBrowse" href="${ARTIST_SOURCES.gallery.href}" target="_blank" rel="noopener noreferrer">寻找画师串</a>
+          <button type="button" data-field="artistNew" data-lock>粘贴新串</button>
+          <button type="button" data-field="artistManage" data-jump="styles" data-reveal="artist-editor" data-lock>编辑当前串</button>
+        </div>
+        <p class="studio-note" data-field="artistModeNote" hidden></p>
+        <details class="studio-card studio-stack studio-artist-editor" data-panel="artist-editor" open>
+          <summary>粘贴并保存画师串</summary>
+          <p class="studio-note" data-field="artistEditingNote" role="status"></p>
+          <label>正面画师串<textarea data-field="artistPositive" rows="4" maxlength="${ARTIST_PROMPT_LIMIT}" aria-describedby="avs-artist-direct-note" data-lock placeholder="粘贴画师标签、权重或画风描述"></textarea></label>
+          <p class="studio-note" id="avs-artist-direct-note">纯画师串可直接按原文使用，保留标签、权重与顺序，无需分析。</p>
+          <div class="studio-artist-save-row">
+            <label>名称（可选）<input data-field="artistName" maxlength="${ARTIST_NAME_LIMIT}" data-lock placeholder="留空自动命名，方便以后选择"></label>
+            <button type="button" class="studio-primary" data-field="artistSave" data-lock>保存并使用</button>
+          </div>
+          <details class="studio-card studio-stack studio-artist-advanced" data-panel="artist-advanced">
+            <summary>高级设置：负面词、导入导出与旧场景处理</summary>
+            <label>负面词（可选）<textarea data-field="artistNegative" rows="2" maxlength="${ARTIST_PROMPT_LIMIT}" data-lock placeholder="需要额外排除的画面或画法"></textarea></label>
+            <div class="studio-row studio-actions">
+              <label class="studio-file">导入 TXT / JSON<input data-field="artistImport" type="file" accept=".txt,.json,text/plain,application/json" data-lock></label>
+              <button type="button" data-field="artistExport" data-lock>导出当前画师串</button>
+            </div>
+            <label class="studio-check"><input type="checkbox" data-field="artistAdaptive" data-lock>自动分离原串中的旧人物和场景（可选）</label>
+            <p class="studio-note">仅在原串混入旧人物、服装或场景时使用。开启后可分析并检查片段，保留画风内容，让旧画面随本轮创作替换；原文始终保留。</p>
+            <button type="button" data-field="artistAnalyze" data-lock>分析并查看片段</button>
+            <p class="studio-note" data-field="artistTemplateStatus" role="status"></p>
+            <details class="studio-card" data-field="artistTemplateDetails" hidden>
+              <summary>查看保留与替换的片段</summary>
+              <p class="studio-note">检查混合了画风与旧画面的片段，可指定保留或随剧情替换。保留片段的文字、顺序与权重保持原样。</p>
+              <div class="studio-stack" data-field="artistTemplateParts"></div>
+            </details>
+            <p class="studio-note">需要指定插入位置时，可在正面用 <code>{{scene}}</code> 放置本轮画面，在负面用 <code>{{negative}}</code> 放置本轮排除项。</p>
+            <div class="studio-stack studio-artist-management">
+              <label>选择要更新或删除的画师串<select data-field="artistEdit" data-lock></select></label>
+              <div class="studio-row studio-actions">
+                <button type="button" data-field="artistUpdate" data-lock>更新所选</button>
+                <button type="button" data-field="artistDelete" data-lock>删除所选</button>
+              </div>
+            </div>
+          </details>
+        </details>
+        <details class="studio-card studio-artist-sources">
+          <summary>更多画师串来源</summary>
+          <p class="studio-note">打开来源挑选并复制画师串，再回到上方粘贴。不同来源的适用版本和说明见各条目。</p>
+          <div class="studio-artist-source-grid">${Object.values(ARTIST_SOURCES).map(({name,href,note})=>
+            `<div class="studio-stack studio-artist-source-item"><a class="studio-artist-source" href="${href}" target="_blank" rel="noopener noreferrer">${name}</a><p class="studio-note">${note}</p></div>`).join('')}</div>
+        </details>
+      </section>`;
+}
 
 export function workshopPanel(samplers) {
     const tabButtons = Object.entries(STUDIO_GROUPS).map(([key,{label,entry}]) =>
@@ -96,15 +154,18 @@ export function workshopPanel(samplers) {
             <button type="button" data-field="newerPreview">下一版</button>
           </div>
         </figure><details class="studio-group studio-stack">
-          <summary>画布与张数</summary>
-          <div class="studio-grid studio-grid-compact">
+          <summary>张数与快捷参数</summary>
+          <div class="studio-grid studio-grid-compact" data-field="naiCanvasControls">
             <label data-field="canvasRow">画幅<select data-field="canvas" data-lock>${sizes}<option value="custom">自定义</option></select></label>
             <label data-field="widthGroup">宽度<input type="number" data-field="width" step="64" min="64" max="2048" data-lock></label>
             <label data-field="heightGroup">高度<input type="number" data-field="height" step="64" min="64" max="2048" data-lock></label>
+          </div>
+          <div class="studio-grid studio-grid-compact">
             <label>每次张数<select data-field="count" data-lock><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
             <label data-field="seedRow">种子<input type="number" data-field="seed" min="0" max="4294967295" placeholder="留空为随机" data-lock></label>
           </div>
           <p class="studio-note" data-field="otherDraw" hidden></p>
+          <button type="button" data-jump="styles">本轮画风与出图参数</button>
         </details></section>
 
       <dialog class="studio-library-window studio-brief-window" data-field="drawBrief" aria-labelledby="avs-brief-title">
@@ -210,7 +271,7 @@ export function workshopPanel(samplers) {
         <div class="studio-row studio-actions"><h3>独立人物提示词</h3><button type="button" data-field="addRole" data-lock>添加人物</button></div>
         <div class="studio-stack" data-field="roles"></div>
         <button class="studio-secondary" type="button" data-field="drawDraft" data-lock>按这份提示词生成</button>
-      </div><div class="studio-group studio-stack"><h4 class="studio-group-heading">出图参数与配方</h4><p class="studio-note">仅显示当前线路可用的选项。ComfyUI 参数在工作流中设置。</p><details class="studio-card studio-stack" data-field="expertRecipeBox">
+      </div><div class="studio-group studio-stack"><h4 class="studio-group-heading">本线路配方与参数入口</h4><p class="studio-note">画师串、参考画风与路线参数在「画风」对应类目中调整；ComfyUI 参数由工作流管理。</p><button type="button" data-jump="styles">前往本轮画风与参数</button><details class="studio-card studio-stack" data-field="expertRecipeBox">
           <summary>专家配方</summary>
           <p class="studio-note" data-field="recipeRoute"></p>
           <label>本线路配方<select data-field="recipeList" data-lock></select></label>
@@ -226,7 +287,7 @@ export function workshopPanel(samplers) {
             <button type="button" data-field="recipeSave" data-lock>将当前参数另存为配方</button>
             <label class="studio-file">导入配方<input type="file" accept=".json,application/json" data-field="recipeImport" data-lock></label>
           </div>
-        </details><details class="studio-card studio-stack" data-field="naiReferencePanel" hidden>
+        </details><details class="studio-card studio-stack" data-field="naiReferencePanel" data-generation-control="nai" hidden>
           <summary>重画旧图 · NovelAI 人物参考</summary>
           <label class="studio-check"><input type="checkbox" data-field="naiReferenceEnabled" data-lock>重画时使用原图已保存的人物参考图</label>
           <p class="studio-note">每张使用精确参考的插画额外消耗 Anlas。设定一次后可继续一键出图。</p>
@@ -235,7 +296,7 @@ export function workshopPanel(samplers) {
             <label>4.5 保真度<input type="number" min="0" max="1" step="0.05" data-field="naiFidelity45" data-lock></label>
           </div>
           <label data-field="naiReference5">5 Full 强度<input type="number" min="0.05" max="5" step="0.05" data-field="naiStrength5" data-lock></label>
-        </details><details class="studio-card studio-stack" data-nai-only>
+        </details><details class="studio-card studio-stack" data-field="naiPresetControls" data-generation-control="nai" data-nai-only>
           <summary>绘图预设</summary>
           <div class="studio-row studio-actions">
             <label class="studio-grow">选择预设<select data-field="drawPreset" data-lock></select></label>
@@ -246,7 +307,7 @@ export function workshopPanel(samplers) {
             <button type="button" data-field="presetSave" data-lock>保存当前参数</button>
             <button type="button" data-field="presetDelete" data-lock>删除自定义预设</button>
           </div>
-        </details><details class="studio-card studio-stack" data-nai-only>
+        </details><details class="studio-card studio-stack" data-field="naiSamplingControls" data-generation-control="nai" data-nai-only>
           <summary>采样与出图偏好</summary>
           <div class="studio-grid">
             <label>采样器<select data-field="sampler" data-lock>${samplerOptions}</select></label>
@@ -264,7 +325,32 @@ export function workshopPanel(samplers) {
         ${Object.entries(DRAW_BRIEF_FIELDS).map(([key,{label,max,hint}])=>
             `<label>${label}<textarea rows="2" data-field="queueBrief-${key}" maxlength="${max}" placeholder="${hint}"></textarea></label>`).join('')}
       </details>${workQueueMarkup()}</section>
-      <section data-page="styles" hidden><div class="studio-page-head"><h3>画风与方案</h3><p class="studio-note">默认、参考图、画师串三种方式选其一。当前生效来源会显示在下方。</p></div><div class="studio-group studio-stack"><h4 class="studio-group-heading">当前画风</h4><p class="studio-note" data-field="styleStatus" role="status"></p><button type="button" data-field="styleDefault" data-lock>恢复默认画风</button><p class="studio-note" data-field="referenceTransport" role="status" hidden></p></div><div class="studio-group studio-stack"><h4 class="studio-group-heading">参考图片</h4>
+      <section data-page="styles" hidden><div class="studio-page-head"><h3>画风与方案</h3><p class="studio-note">按本轮生图类目配置：NovelAI 使用画师串与绘图参数，ComfyUI 使用工作流，其它模型可选择参考画风。</p></div>
+        ${generationCategoryNavigation('画风')}
+        <div class="studio-group studio-stack"><h4 class="studio-group-heading">当前画风</h4><p class="studio-note" data-field="styleStatus" role="status"></p><button type="button" data-field="styleDefault" data-lock>恢复默认画风</button><p class="studio-note" data-field="referenceTransport" role="status" hidden></p></div>
+        <div class="studio-stack studio-generation-pane" data-generation-pane="nai">
+          <h4 class="studio-group-heading">NovelAI · 画师串与出图参数</h4>
+          <div class="studio-stack studio-generation-host" data-field="naiStyleHost"></div>
+          <div class="studio-group studio-stack" data-field="naiParametersHost"><h4 class="studio-group-heading">影响出图的参数</h4><p class="studio-note">画幅、采样与人物参考按所选 NovelAI 型号生效。</p></div>
+          <details class="studio-card studio-stack" data-field="naiLegacyControls">
+            <summary>兼容旧配置 · NAI 氛围参考</summary>
+            <p class="studio-note">用于查看和管理已有氛围参考配置。使用画师串时不叠加这组参考。</p>
+            ${vibeMarkup()}
+          </details>
+        </div>
+        <div class="studio-stack studio-generation-pane" data-generation-pane="comfy" hidden>
+          <div class="studio-group studio-stack"><h4 class="studio-group-heading">ComfyUI · 当前工作流</h4>
+            <p class="studio-note" data-field="comfyCategorySummary" role="status">请在设置中选择连接与工作流。</p>
+            <button type="button" data-field="comfyCategoryManage" data-jump="settings">管理连接与工作流</button>
+          </div>
+          <div class="studio-stack studio-generation-host" data-field="comfyStyleHost"></div>
+        </div>
+        <div class="studio-stack studio-generation-pane" data-generation-pane="other" hidden>
+          <h4 class="studio-group-heading">其它模型 · 画风与参考</h4>
+          <p class="studio-note">支持 GPT、Gemini、Grok、Qwen、Seedream 与 MiniMax；可用选项随当前模型显示。</p>
+          <div class="studio-stack studio-generation-host" data-field="otherStyleHost"></div>
+        </div>
+        <div class="studio-stack" data-field="generationStyleStaging" hidden>${artistPanelMarkup()}<div class="studio-group studio-stack" data-field="referenceStyleControls"><h4 class="studio-group-heading">参考图片</h4>
         
         
         
@@ -326,41 +412,7 @@ export function workshopPanel(samplers) {
             <button type="button" data-field="styleRemove" data-lock>删除所选画风</button>
           </div>
         </details>
-      </div><div class="studio-group studio-stack studio-artist-controls" data-field="artistControls">
-        <h4 class="studio-group-heading">画师串</h4><label>当前画师串<select data-field="artistChoice" data-lock></select></label>
-        <div class="studio-grid">
-          <a class="studio-artist-source" data-field="artistBrowse" href="${ARTIST_SOURCES.gallery.href}" target="_blank" rel="noopener noreferrer">选择画师串</a>
-          <button type="button" data-field="artistManage" data-jump="styles" data-reveal="artist-editor" data-lock>编辑与导入</button>
-        </div>
-        <p class="studio-note" data-field="artistModeNote" hidden></p>
-        
-      </div><details class="studio-card studio-stack" data-panel="artist-editor"><summary>编辑、导入与保存画师串</summary>
-
-          <label>选择要编辑的画师串<select data-field="artistEdit" data-lock></select></label>
-          <label>名称<input data-field="artistName" maxlength="${ARTIST_NAME_LIMIT}" data-lock></label>
-          <label>正面画师串<textarea data-field="artistPositive" rows="4" maxlength="${ARTIST_PROMPT_LIMIT}" data-lock placeholder="粘贴画师标签、权重或画风描述"></textarea></label>
-          <label>负面词（可选）<textarea data-field="artistNegative" rows="2" maxlength="${ARTIST_PROMPT_LIMIT}" data-lock></textarea></label>
-          <label class="studio-check"><input type="checkbox" data-field="artistAdaptive" checked data-lock>自动替换原串中的旧人物和场景</label>
-          <p class="studio-note">原文始终保留。首次使用时由视觉提示词 API 分析正面和负面片段，固定画风与权重按原文锁定，之后复用。关闭自动替换会按原串直接使用。</p>
-          <button type="button" data-field="artistAnalyze" data-lock>分析并查看保留内容</button>
-          <p class="studio-note" data-field="artistTemplateStatus" role="status"></p>
-          <details class="studio-card" data-field="artistTemplateDetails" hidden>
-            <summary>查看保留与替换的片段</summary>
-            <p class="studio-note">含画师与旧画面的混合加权组需要检查。可拆开上方原文再分析，也可自行指定保留或替换。固定片段的文字、顺序和权重保持原样。</p>
-            <div class="studio-stack" data-field="artistTemplateParts"></div>
-          </details>
-          <p class="studio-note">直接使用原串时，可在正面用 <code>{{scene}}</code> 指定场景位置，负面用 <code>{{negative}}</code> 指定排除词位置。</p>
-          <div class="studio-row studio-actions">
-            <label class="studio-file">导入 TXT / JSON<input data-field="artistImport" type="file" accept=".txt,.json,text/plain,application/json" data-lock></label>
-            <button type="button" class="studio-primary" data-field="artistSave" data-lock>保存新串并启用</button>
-            <button type="button" data-field="artistUpdate" data-lock>更新所选</button>
-            <button type="button" data-field="artistDelete" data-lock>删除所选</button>
-          </div>
-        </details><details class="studio-card">
-          <summary>更多画师串来源</summary>
-          <div class="studio-stack">${Object.values(ARTIST_SOURCES).map(({name,href,note})=>
-            `<a class="studio-artist-source" href="${href}" target="_blank" rel="noopener noreferrer">${name}</a><p class="studio-note">${note}</p>`).join('')}</div>
-        </details>${styleProfilesMarkup()}${vibeMarkup()}</section>
+      </div></div>${styleProfilesMarkup()}</section>
 
       <section data-page="gallery" hidden><div class="studio-page-head"><h3>作品库</h3><p class="studio-note">漫画与插图分开管理。可查看参数、重画、下载，并自行选择插入正文的位置。</p></div>
         <div class="studio-grid studio-grid-compact studio-actions">

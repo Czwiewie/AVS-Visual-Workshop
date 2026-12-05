@@ -142,6 +142,31 @@
     min-width: 0;
 }
 #avs-illustration-studio section[data-page] { gap: var(--studio-space-4); }
+#avs-illustration-studio .studio-generation-nav {
+    display: grid;
+    grid-template-columns: repeat(3,minmax(0,1fr));
+    gap: var(--studio-space-2);
+    min-width: 0;
+    padding: var(--studio-space-2);
+    border: 1px solid var(--academy-edge);
+    border-radius: 12px;
+    background: var(--academy-wash);
+}
+#avs-illustration-studio .studio-generation-nav button {
+    min-width: 0;
+    padding-inline: var(--studio-space-2);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    color: var(--academy-blue);
+}
+#avs-illustration-studio .studio-generation-nav button[aria-pressed=true] {
+    border-color: #156094;
+    background: var(--academy-action);
+    color: #fff;
+    font-weight: 740;
+}
+#avs-illustration-studio .studio-generation-pane { min-width: 0; }
+#avs-illustration-studio .studio-generation-host:empty { display: none; }
 #avs-illustration-studio .studio-page-head { gap: var(--studio-space-1); padding: 0 var(--studio-space-1); }
 #avs-illustration-studio .studio-page-head h3 { color: var(--academy-ink); font-size: 1.12rem; }
 #avs-illustration-studio .studio-page-head p { color: var(--academy-muted); font-size: .88rem; }
@@ -267,7 +292,43 @@
 #avs-illustration-studio .studio-artist-source { color: var(--academy-blue); text-decoration: none; }
 #avs-illustration-studio label.studio-file { position: relative; background: var(--academy-wash); overflow: hidden; }
 #avs-illustration-studio .studio-file input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-#avs-illustration-studio .studio-artist-controls { margin: 0; }
+#avs-illustration-studio .studio-artist-controls {
+    margin: 0;
+    border-color: var(--academy-highlight);
+    border-inline-start-width: 4px;
+    background: var(--academy-wash);
+}
+#avs-illustration-studio .studio-artist-heading { gap: var(--studio-space-1); }
+#avs-illustration-studio .studio-artist-requirement {
+    padding: var(--studio-space-2) var(--studio-space-3);
+    border: 1px solid var(--academy-edge);
+    border-radius: 8px;
+    background: var(--academy-raised);
+}
+#avs-illustration-studio .studio-artist-save-row {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: end;
+    gap: var(--studio-space-3);
+    min-width: 0;
+}
+#avs-illustration-studio .studio-artist-editor [data-field="artistPositive"] {
+    min-height: 132px;
+    font-family: ui-monospace,SFMono-Regular,Consolas,monospace;
+    line-height: 1.6;
+}
+#avs-illustration-studio .studio-artist-management {
+    padding-top: var(--studio-space-3);
+    border-top: 1px solid var(--academy-edge);
+}
+#avs-illustration-studio .studio-artist-source-grid {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: var(--studio-space-3);
+    min-width: 0;
+}
+#avs-illustration-studio .studio-artist-source-item { align-content: start; }
+#avs-illustration-studio .studio-artist-source-item .studio-artist-source { text-align: start; place-items: start; }
 #avs-illustration-studio .studio-models { min-width: 0; padding: var(--studio-space-3); border: 1px solid var(--academy-edge); border-radius: 10px; background: var(--academy-wash); }
 #avs-illustration-studio .studio-models legend { padding-inline: var(--studio-space-2); color: var(--academy-blue); font-size: .9rem; font-weight: 700; }
 #avs-illustration-studio .studio-model-buttons { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--studio-space-3); }
@@ -329,11 +390,13 @@
 @media (max-width: 560px) {
     #avs-illustration-studio { --studio-page-padding: 12px; --studio-card-padding: 12px; width: calc(var(--avs-visible-width,100vw) - 16px); border-radius: 16px; }
     #avs-illustration-studio .studio-grid { grid-template-columns: minmax(0,1fr); }
+    #avs-illustration-studio :is(.studio-artist-save-row,.studio-artist-source-grid) { grid-template-columns: minmax(0,1fr); }
     #avs-illustration-studio :is(.studio-grid-compact,.studio-compare),
     #avs-illustration-studio .studio-grid:has(> [data-field="openComicLibrary"]) { grid-template-columns: repeat(2,minmax(0,1fr)); }
     #avs-illustration-studio .studio-nav { gap: var(--studio-space-1); }
     #avs-illustration-studio .studio-nav button { font-size: .9rem; }
     #avs-illustration-studio .studio-subnav button { font-size: .82rem; }
+    #avs-illustration-studio .studio-generation-nav button { font-size: .88rem; }
     #avs-illustration-studio :is(input,select,textarea) { font-size: 16px !important; }
 }
 @media (max-width: 350px) {

@@ -35,17 +35,29 @@ function nativeImageConnection(protocol) {
     </div>`;
 }
 
+export function generationCategoryNavigation(location) {
+    return `<nav class="studio-generation-nav" aria-label="本轮生图类目 · ${location}">
+        <button type="button" data-generation-category="nai" aria-pressed="true" data-lock>NovelAI</button>
+        <button type="button" data-generation-category="comfy" aria-pressed="false" data-lock>ComfyUI</button>
+        <button type="button" data-generation-category="other" aria-pressed="false" data-lock>其它模型</button>
+      </nav>`;
+}
+
 /** Connection settings are grouped by the user's task; all controller fields stay stable. */
 export function connectionPanel(modelButtons) {
     return `
       <div class="studio-group studio-stack">
         <h3 class="studio-group-heading">生图连接</h3>
-        <p class="studio-note">负责生成图片。先选择使用的服务，再填写它的地址、模型和密钥。</p>
-          <label>使用的接口<select data-field="imageProvider" data-lock>
+        <p class="studio-note">选择本轮生图类目，配置对应的连接。NovelAI 官方与中转在同一类目中管理。</p>
+        ${generationCategoryNavigation('设置')}
+          <label hidden>使用的接口<select data-field="imageProvider" data-lock hidden>
             <option value="official">NovelAI 官方生图 API</option>
             <option value="other">其它生图 API</option>
             <option value="comfy">ComfyUI 工作流</option>
           </select></label>
+        <div class="studio-stack studio-generation-pane" data-generation-pane="nai">
+          <h4 class="studio-group-heading">NovelAI 连接</h4>
+          <label>服务来源<select data-field="naiService" data-lock><option value="official">NovelAI 官方</option><option value="relay">NovelAI 中转</option></select></label>
         <fieldset class="studio-models" data-field="naiModelRow">
           <legend data-field="naiModelLabel">生图模型</legend>
           <div class="studio-model-buttons">${modelButtons}</div>
@@ -55,6 +67,14 @@ export function connectionPanel(modelButtons) {
             <label>API 地址<input data-field="naiBase" type="url" readonly></label>
             <label>NovelAI Token<input data-field="naiKey" type="password" autocomplete="off" data-lock></label>
           </div>
+          <div class="studio-stack studio-generation-host" data-field="naiRelayHost" hidden></div>
+          <p class="studio-note">画师串、画幅与采样参数在「画风 → NovelAI」中设置。</p>
+          <button type="button" data-jump="styles">调整画师串与出图参数</button>
+        </div>
+        <div class="studio-stack studio-generation-pane" data-generation-pane="other" hidden>
+          <h4 class="studio-group-heading">其它模型连接</h4>
+          <p class="studio-note">GPT、Gemini、Grok、Qwen、Seedream 与 MiniMax 在这里选择。NovelAI 中转请使用 NovelAI 类目。</p>
+          <div class="studio-stack studio-generation-host" data-field="otherModelsHost">
           <div class="studio-stack" data-field="otherConnection" hidden>
             <div data-field="naiRelayReferenceRow" hidden><label class="studio-check"><input type="checkbox" data-field="naiRelayReference" data-lock>此 NAI 中转明确支持原图精确参考</label><p class="studio-note">按接口说明开启，仅记住当前端点。未确认时不发送精确参考；本轮明确要求原图时会停止提示，不会悄悄改成文字出图。</p></div>
             <label>兼容协议<select data-field="otherProtocol" data-lock>
@@ -92,6 +112,10 @@ export function connectionPanel(modelButtons) {
             ${nativeImageConnection('qwen')}
             ${nativeImageConnection('minimax')}
           </div>
+          </div>
+        </div>
+        <div class="studio-stack studio-generation-pane" data-generation-pane="comfy" hidden>
+          <h4 class="studio-group-heading">ComfyUI 连接与工作流</h4>
           <div class="studio-stack" data-field="comfyConnection" hidden>
             <label>ComfyUI 地址<input data-field="comfyBase" type="url" placeholder="http://192.168.1.20:8188" data-lock></label>
             <p class="studio-note">连接已经运行的自部署 ComfyUI。手机访问电脑时填电脑的局域网地址，127.0.0.1 指当前浏览器所在设备。服务需允许局域网访问及酒馆网页跨域读取。</p>
@@ -119,6 +143,7 @@ export function connectionPanel(modelButtons) {
               <p class="studio-note">复杂工作流可指定一个种子入口，未指定时保留各节点原值。用 {{positive}} / %prompt%、{{negative}} / %negative_prompt% 和 {{seed}} / %seed% 可指定替换位置；工作流里的尺寸与其它参数保持原样。</p>
             </details>
           </div>
+        </div>
       </div>
 
       <div class="studio-group studio-stack">

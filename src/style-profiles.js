@@ -131,9 +131,39 @@ export function readStyleProfile(raw) {
     return {id,name,snapshot:validateStyleProfileSnapshot(raw.snapshot)};
 }
 
+function parameterKey({style,connection}) {
+    const p=connection.imageProtocol;
+    return JSON.stringify(['v2',p,connection.imageProvider,connection.imageModel ?? '',
+        p==='nai' ? connection.naiModel : '',
+        p==='nai' ? connection.naiRelayTransport ?? '' : '',
+        p==='nai' ? connection.naiRelayPayload ?? '' : '',
+        p==='gemini' ? connection.geminiTransport : '',
+        p==='comfy' ? connection.comfyProfileId ?? '' : '',
+        p==='comfy' ? connection.comfyPromptMode : '',style.kind,style.id ?? '']);
+}
+
 export function styleParameterKey(snapshot) {
-    const {style,connection}=validateStyleProfileSnapshot(snapshot);
-    return JSON.stringify([connection.imageProtocol,style.kind,style.id ?? '']);
+    return parameterKey(validateStyleProfileSnapshot(snapshot));
+}
+
+const legacyStyleParameterKey=snapshot=>JSON.stringify([snapshot.connection.imageProtocol,snapshot.style.kind,snapshot.style.id ?? '']);
+const parameterBindingKeys=value=>[parameterKey(value),legacyStyleParameterKey(value)];
+
+/** Older bindings remain readable, but never borrow their model or route. */
+export function styleParameterBindingKeys(snapshot) {
+    return parameterBindingKeys(validateStyleProfileSnapshot(snapshot));
+}
+
+export function boundStyleParameters(current,bindings={}) {
+    const value=validateStyleProfileSnapshot(current),key=parameterKey(value);
+    bindings ??= {};
+    for (const bindingKey of parameterBindingKeys(value)) {
+        if (!Object.hasOwn(bindings,bindingKey)) continue;
+        const saved=validateStyleProfileSnapshot(bindings[bindingKey]);
+        if (!parameterBindingKeys(saved).includes(bindingKey)) throw Error('画风参数绑定编号无效。');
+        if (parameterKey(saved)===key) return saved;
+    }
+    return undefined;
 }
 
 export function assertStyleProfileAvailable(snapshot,settings) {
@@ -145,13 +175,13 @@ export function assertStyleProfileAvailable(snapshot,settings) {
     return value;
 }
 
-// Automatic parameter bindings preserve the current quantity and seed; only an
-// explicit manual profile application may replace all saved drawing settings.
+// Automatic bindings carry drawing choices only. Full route/model/workflow and
+// reference settings stay with the current connection; full profiles are explicit.
 export function applyBoundStyleParameters(current,bound) {
     const base=validateStyleProfileSnapshot(current),saved=validateStyleProfileSnapshot(bound);
-    if (styleParameterKey(base)!==styleParameterKey(saved)) throw Error('绑定参数不属于当前画风或生图线路。');
+    if (parameterKey(base)!==parameterKey(saved)) throw Error('绑定参数不属于当前画风或生图线路。');
     const accent=saved.accent ?? base.accent;
-    return {...saved,style:base.style,draw:{...saved.draw,seed:base.draw.seed,count:base.draw.count},...(accent?{accent}:{})};
+    return {...base,draw:{...saved.draw,seed:base.draw.seed,count:base.draw.count},...(accent?{accent}:{})};
 }
 
 export function serializeStyleProfiles(settings) {
@@ -160,7 +190,7 @@ export function serializeStyleProfiles(settings) {
     const bindings={};
     for (const [key,value] of Object.entries(settings.styleBindings ?? {})) {
         const snapshot=validateStyleProfileSnapshot(value);
-        if (key!==styleParameterKey(snapshot)) throw Error('画风参数绑定编号无效。');
+        if (!parameterBindingKeys(snapshot).includes(key)) throw Error('画风参数绑定编号无效。');
         bindings[key]=snapshot;
     }
     if (Object.keys(bindings).length>STYLE_PROFILE_LIMIT) throw Error('画风参数绑定超过上限。');

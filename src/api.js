@@ -1,4 +1,5 @@
 import {resolveNaiConnection,assertNaiRelayConnection,naiRelayWireBody} from './nai-relay.js';
+import {registerNaiArtistRequest,assertNaiArtistRequest} from './nai-artist-policy.js';
 import {normalizeComicPlan,comicPanelOptions} from './comics.js';
 import {readComicAreas} from './comic-lettering.js';
 import {prepareIdentityRoles} from './identity.js';
@@ -496,7 +497,8 @@ export function makeImageRequest(connection, plan, style, options, references = 
     if (wantsStyleImage(connection,style) && !styleReference) throw Error('本轮明确要求画风原图，但请求中没有原图数据，已停止提交。');
     const prepared=buildImageRequest(connection,plan,style,options,references,styleReference);
     if(connection.imageProtocol==='openai' && connection.openaiReferenceMode==='minimax-json')validateOpenAIImageBody(prepared.body,'minimax-json',{final:true,references:!!prepared.styleImage || prepared.referenceUsage?.characters>0});
-    return {...prepared,styleTrace:requestStyleTrace(connection,style,prepared)};
+    return registerNaiArtistRequest(connection,
+        {...prepared,styleTrace:requestStyleTrace(connection,style,prepared)},style?.artist);
 }
 
 function buildImageRequest(connection, plan, style, options, references = [], styleReference) {
@@ -629,6 +631,7 @@ async function imageResponseBytes(response, limit, signal, interrupted, stream) 
 export function generate(config, key, requestData, signal, onReceiving, taskId) {
     config=resolveNaiConnection(config);
     assertNaiRelayConnection(config);
+    assertNaiArtistRequest(config,requestData);
     const protocol = config.imageProtocol || 'nai';
     const miniJSON=protocol==='openai' && config.openaiReferenceMode==='minimax-json';
     if (protocol==='comfy') {
@@ -646,6 +649,7 @@ export function generate(config, key, requestData, signal, onReceiving, taskId) 
         protocol==='nai' ? base.trim().replace(/\/(?:ai\/generate-image(?:-stream)?|images\/generations)\/*$/,'') :
         protocol==='gemini' ? base.trim().replace(/\/(?:interactions|models\/[^/]+:generateContent)\/*$/,'') : base;
     config.onRequest?.('image',path,body,requestData?.styleTrace);
+    assertNaiArtistRequest(config,requestData,body);
     return request(endpoint(address,path), key, body, signal, async (r, requestSignal) => {
         onReceiving();
         const contentType = r.headers.get('content-type') || '';

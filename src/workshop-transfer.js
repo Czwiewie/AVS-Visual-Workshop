@@ -1,6 +1,7 @@
 import {validateComfyProfileList} from './comfy-profiles.js';
 import {serializeStyleProfiles} from './style-profiles.js';
 import {DRAW_BRIEF_FIELDS,readDrawBrief} from './planning.js';
+import {createGenerationCategories,GENERATION_CATEGORIES} from './generation-categories.js';
 
 const MAX_BYTES=128*1024*1024;
 const MAX_IMAGE_BYTES=16*1024*1024;
@@ -16,8 +17,44 @@ const settingsKeys=new Set([
     'styles','selectedStyle','style','styleName','artistStrings','artistByProtocol','drawingPresets','expertRecipes','recipeAccents','draw','preferences',
     'taskPresets','useVisionPreset','visionPresetName','naiReference','sendNaiStyle','naiStyleReference','comicAutoScan','identityBindings','fandomByCard',
     'comfyWorkflow','comfyProfiles','activeComfyProfile','comfyWorkflows','selectedComfyWorkflow','styleProfiles','activeStyleProfile','styleBindings','styleProfileByCard',
-    'storagePreferences','galleryFilter','automaticDrawing','queuePreferences','queue','connectionProfiles','workBrief'
+    'storagePreferences','galleryFilter','automaticDrawing','queuePreferences','queue','connectionProfiles','workBrief','generationCategories'
 ]);
+const GENERATION_PERMISSION_NOTICE='已保留三类生图连接、画风与参数；密钥不随备份迁移。导入后请重新确认兼容接口包装与参考图传输方式，NAI 中转原图许可也需重新确认。';
+const record=value=>!!value && typeof value==='object' && !Array.isArray(value);
+
+function portableGenerationCategories(value) {
+    const fail=()=>{throw Error('生图分类配置格式或版本无效。');};
+    if(!record(value) || value.version!==1 || !GENERATION_CATEGORIES.includes(value.active) || !record(value.categories) ||
+        GENERATION_CATEGORIES.some(name=>!record(value.categories[name])))fail();
+    const {nai,other}=value.categories;
+    if(!['official','relay'].includes(nai.service) || !record(nai.official) || !record(nai.relay) ||
+        !['openai','grok','gemini','seedream','qwen','minimax'].includes(other.protocol) || !record(other.generic))fail();
+    for(const entry of Object.values(value.categories).filter(record)) {
+        if(entry.selectedStyle!==undefined && typeof entry.selectedStyle!=='string' ||
+            entry.applyStyle!==undefined && typeof entry.applyStyle!=='boolean' ||
+            entry.draw!==undefined && (!record(entry.draw) || Object.values(entry.draw).some(item=>
+                item!==null && !['number','string','boolean'].includes(typeof item))))fail();
+    }
+    if(nai.official.naiModel!==undefined && typeof nai.official.naiModel!=='string')fail();
+    for(const [entry,protocols]of [[nai.relay,['nai','openai']],[other.generic,['openai']]]) {
+        if(entry.otherProtocol!==undefined && !protocols.includes(entry.otherProtocol))fail();
+        for(const key of ['otherBase','otherModel','otherSize','otherReply','naiModel'])if(entry[key]!==undefined && typeof entry[key]!=='string')fail();
+    }
+    const normalized=createGenerationCategories({generationCategories:value});
+    // cloneSafe deliberately strips the nested binding's `key`, just as it does
+    // real credentials. Do not reconstruct an incomplete permission or move a
+    // device's endpoint approvals: both banks require explicit confirmation.
+    normalized.categories.nai.relay.otherReferenceBinding=null;
+    normalized.categories.nai.relay.naiReferenceRelayBase='';
+    normalized.categories.other.generic.otherReferenceBinding=null;
+    return normalized;
+}
+
+function archiveWarnings(raw,settings) {
+    const warnings=Array.isArray(raw)?raw.filter(item=>typeof item==='string').slice(0,50):[];
+    if(settings.generationCategories && !warnings.includes(GENERATION_PERMISSION_NOTICE))warnings.unshift(GENERATION_PERMISSION_NOTICE);
+    return warnings.slice(0,50);
+}
 function cloneSafe(value,depth=0,budget={nodes:0}) {
     if(++budget.nodes>100000 || depth>32)throw Error('配置层级或条目过多。');
     if(value===null || typeof value==='boolean')return value;
@@ -66,6 +103,7 @@ function validateSettings(input){
         if(!brief||typeof brief!=='object'||Array.isArray(brief)||Object.entries(brief).some(([key,value])=>!Object.hasOwn(DRAW_BRIEF_FIELDS,key)||typeof value!=='string'))throw Error('批次画面要求格式无效。');
         settings.workBrief=readDrawBrief(brief);
     }
+    if(Object.hasOwn(settings,'generationCategories'))settings.generationCategories=portableGenerationCategories(settings.generationCategories);
     if(settings.comfyProfiles)validateComfyProfileList(settings.comfyProfiles);
     const styleFields=['styleProfiles','styleBindings','styleProfileByCard','activeStyleProfile'];
     if(styleFields.some(key=>Object.hasOwn(settings,key))){
@@ -105,7 +143,7 @@ function decodeImage(raw){
 }
 
 export async function exportWorkshopArchive(settings,library){
-    const clean=validateSettings(settings),images=[],warnings=[];
+    const clean=validateSettings(settings),images=[],warnings=archiveWarnings([],clean);
     for(const id of imageIds(clean)){
         const blob=await library.getStyleImage(id);
         if(!blob){warnings.push('未找到参考原图：'+id);continue;}
@@ -126,7 +164,7 @@ export function parseWorkshopArchive(text){
     const settings=validateSettings(raw.settings),images=raw.images.map(decodeImage);
     if(settings.storagePreferences)settings.storagePreferences={...settings.storagePreferences,retentionDays:0};
     if(new Set(images.map(image=>image.id)).size!==images.length)throw Error('参考原图编号重复。');
-    return {format:raw.format,version:1,settings,images,warnings:Array.isArray(raw.warnings)?raw.warnings.filter(x=>typeof x==='string').slice(0,50):[],
+    return {format:raw.format,version:1,settings,images,warnings:archiveWarnings(raw.warnings,settings),
         summary:{styles:settings.styles?.length??0,artists:settings.artistStrings?.length??0,recipes:settings.expertRecipes?.length??0,
             workflows:settings.comfyProfiles?.length??settings.comfyWorkflows?.length??(settings.comfyWorkflow?1:0),images:images.length}};
 }
