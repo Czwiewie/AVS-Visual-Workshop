@@ -18,7 +18,7 @@ export function styleProfilesMarkup() {
         <button type="button" data-field="styleBindParameters" data-lock>当前画风记住这些参数</button>
         <button type="button" data-field="styleUnbindParameters" data-lock>取消当前画风参数绑定</button>
       </div>
-      <p class="studio-note">切换画风只带上同线路、同型号保存的绘图参数，保留当前连接、工作流、张数与种子。点击“应用整套方案”或使用本卡绑定方案时才切换整套设置。原始画师串不改动。</p>
+      <p class="studio-note">NovelAI 自动模式在出图时使用同线路、同型号绑定参数；手动模式保留填写值。其它类目按各自绑定恢复绘图参数，保留当前连接、工作流、张数与种子。点击“应用整套方案”或使用本卡绑定方案时才切换整套设置。原始画师串不改动。</p>
       <p class="studio-note" data-field="styleProfileStatus" role="status"></p>
     </details>`;
 }
@@ -58,7 +58,7 @@ export function createStyleProfilesView({host,field,settings,save,capture,onAppl
     }
     async function apply(snapshot,reason) {
         const value=assertStyleProfileAvailable(snapshot,current());
-        await onApply(value,{reason});
+        return await onApply(value,{reason});
     }
     function saveProfile(replace) {
         const existing=replace?selected():null;
@@ -112,8 +112,9 @@ export function createStyleProfilesView({host,field,settings,save,capture,onAppl
         const snapshot=take(),bound=boundStyleParameters(snapshot,current().styleBindings);
         if (!bound) {refresh();return;}
         await perform(async()=>{
-            await apply(applyBoundStyleParameters(snapshot,bound),'bound');
-            report('已带上此画风在当前型号保存的绘图参数，当前连接保持不变。');
+            const result=await apply(applyBoundStyleParameters(snapshot,bound),'bound');
+            report(result?.deferred?(result.mode==='auto'?'本画风绑定参数将在自动出图时使用，手动填写值保留。':'当前为手动模式，已保留填写值；切到自动模式后可使用本画风绑定参数。'):
+                '已带上此画风在当前型号保存的绘图参数，当前连接保持不变。');
         });
     }
     function bind() {

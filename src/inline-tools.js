@@ -200,7 +200,9 @@ export function createInlineTools({host,context,onSelect,onImageAction,onError=(
         });
     }
     function decorate(doc) {
-        for (const image of doc.querySelectorAll?.('img.avs-chat-inline-art[data-avs-art-id]') ?? []) {
+        // ST's message sanitizer prefixes CSS classes with "custom-". The
+        // saved image ID survives; imageMenu still verifies chat, ID and path.
+        for (const image of doc.querySelectorAll?.('img[data-avs-art-id]') ?? []) {
             const known=decorations.get(image);
             if(known?.frame===image.parentNode)continue;
             if(known){known.more.onclick=null;known.frame.remove();decorations.delete(image);}
@@ -239,7 +241,7 @@ export function createInlineTools({host,context,onSelect,onImageAction,onError=(
     function bind() {
         if(bound||disposed)return;bound=true;
         style=document.createElement('style');style.textContent=`
-.avs-inline-image-tools{display:inline-block;position:relative;max-width:100%;vertical-align:middle}.avs-inline-image-tools>.avs-chat-inline-art{display:block;max-width:100%}.avs-inline-menu-button{position:absolute;top:8px;right:8px;min-width:44px;min-height:44px;border:1px solid #b9deee;border-radius:14px;background:#f5fcffed;color:#194b69;font-size:24px;cursor:pointer}.avs-inline-popup{position:fixed;z-index:2147483645;max-width:min(300px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;border:1px solid #b8dce9;border-radius:16px;background:#f5fcff;color:#153e58;box-shadow:0 8px 36px #153f553d;padding:8px;font:15px/1.4 sans-serif}.avs-inline-popup p{margin:6px 8px 8px;font-size:13px;white-space:normal}.avs-inline-popup button{display:block;width:100%;min-height:44px;text-align:left;border:0;border-radius:10px;background:transparent;color:inherit;padding:8px 12px;font:inherit;cursor:pointer}.avs-inline-popup button:hover,.avs-inline-popup button:focus-visible{background:#d9f0fc;outline:2px solid #70c3e5}`;
+.avs-inline-image-tools{display:inline-block;position:relative;max-width:100%;vertical-align:middle}.avs-inline-image-tools>img[data-avs-art-id]{display:block;max-width:100%;height:auto}.avs-inline-menu-button{position:absolute;top:8px;right:8px;min-width:44px;min-height:44px;border:1px solid #b9deee;border-radius:14px;background:#f5fcffed;color:#194b69;font-size:24px;cursor:pointer}.avs-inline-popup{position:fixed;z-index:2147483645;max-width:min(300px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;border:1px solid #b8dce9;border-radius:16px;background:#f5fcff;color:#153e58;box-shadow:0 8px 36px #153f553d;padding:8px;font:15px/1.4 sans-serif}.avs-inline-popup p{margin:6px 8px 8px;font-size:13px;white-space:normal}.avs-inline-popup button{display:block;width:100%;min-height:44px;text-align:left;border:0;border-radius:10px;background:transparent;color:inherit;padding:8px 12px;font:inherit;cursor:pointer}.avs-inline-popup button:hover,.avs-inline-popup button:focus-visible{background:#d9f0fc;outline:2px solid #70c3e5}`;
         document.head.append(style);attachDocument(document);scan();
         if(host.MutationObserver){observer=new host.MutationObserver(schedule);observer.observe(document.querySelector('#chat')??document.body,{childList:true,subtree:true});}
     }

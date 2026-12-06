@@ -46,14 +46,14 @@ export function pictureLibrary(host, name) {
     let database;
     function openDatabase() {
         database ??= new Promise((resolve, reject) => {
-            const request = host.indexedDB.open(name, 5);
+            const request = host.indexedDB.open(name, 6);
             request.onupgradeneeded = () => {
                 const db = request.result;
                 if (!db.objectStoreNames.contains('images')) db.createObjectStore('images');
                 if (!db.objectStoreNames.contains('gallery')) {
                     db.createObjectStore('gallery', {keyPath:'id'}).createIndex('bySource', ['source', 'date', 'id']);
                 }
-                for (const name of ['identityImages','comics','comicArt']) {
+                for (const name of ['identityImages','comics','comicArt','posterProjects']) {
                     if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
                 }
                 const tx = request.transaction;
@@ -231,6 +231,19 @@ export function pictureLibrary(host, name) {
         });
     }
     return {
+        getPosterProject:key=>getRecord('posterProjects',key),
+        async commitPosterProject(key,record,revision=0) {
+            const db=await openDatabase();return new Promise((resolve,reject)=>{
+                const tx=db.transaction('posterProjects','readwrite'),store=tx.objectStore('posterProjects');let next,conflict;
+                tx.oncomplete=()=>resolve(next);tx.onabort=()=>reject(conflict??tx.error??Error('本机写真草稿保存失败。'));
+                const read=store.get(key);read.onsuccess=()=>{
+                  try {
+                    if((read.result?.storageRevision??0)!==revision){conflict=Object.assign(Error('另一窗口已修改这份写真草稿，请重新打开核对；当前未保存内容仍在窗口中。'),{posterConflict:true});tx.abort();return;}
+                    next={...record,storageRevision:revision+1};store.put(next,key);
+                  }catch(error){conflict=error;tx.abort();}
+                };
+            });
+        },
         getComic: key => getRecord('comics',key),
         getComicArt: id => getRecord('comicArt',id),
         commitComic,
@@ -286,10 +299,11 @@ export function pictureLibrary(host, name) {
         markInserted(kind,id,inserted=true){return kind==='comic'?editComicHistory(id,record=>({...record,inserted:!!inserted})):updateGallery(id,{inserted:!!inserted});},
         cleanupHistory,
         async storageSummary(){
-            const [gallery,comics,art,references]=await Promise.all(['gallery','comicHistory','comicArt','identityImages'].map(scanStore));
+            const [gallery,comics,art,references,posters]=await Promise.all(['gallery','comicHistory','comicArt','identityImages','posterProjects'].map(scanStore));
             const bytes=rows=>rows.reduce((n,row)=>n+(row.value.blob?.size ?? row.value.size ?? 0),0);
-            return {images:gallery.length,comics:comics.length,imageBytes:bytes(gallery),comicBytes:bytes(art),referenceBytes:bytes(references),
-                bytes:bytes(gallery)+bytes(art)+bytes(references),favorites:gallery.filter(row=>historyMetadata(row.value).favorite).length+
+            const posterBytes=posters.reduce((n,row)=>n+(row.value.assets??[]).reduce((s,asset)=>s+(asset.blob?.size??0),0),0);
+            return {images:gallery.length,comics:comics.length,posterProjects:posters.length,posterBytes,imageBytes:bytes(gallery),comicBytes:bytes(art),referenceBytes:bytes(references)+posterBytes,
+                bytes:bytes(gallery)+bytes(art)+bytes(references)+posterBytes,favorites:gallery.filter(row=>historyMetadata(row.value).favorite).length+
                     comics.filter(row=>historyMetadata(row.value,'comic').favorite).length};
         },
         async listMetadata(kind='image'){return (await scanStore(kind==='comic'?'comicHistory':'gallery')).map(row=>historyMetadata(row.value,kind));},

@@ -12,6 +12,18 @@ export function readComicAreas(raw) {
         if (!valid) return null;
         areas[name] = raw[name];
     }
+    const validPoint=p=>Array.isArray(p)&&p.length===2&&p.every(n=>Number.isFinite(n)&&n>=0&&n<=1000);
+    const validBox=b=>Array.isArray(b)&&b.length===4&&b.every(n=>Number.isFinite(n)&&n>=0&&n<=1000)&&b[2]>b[0]&&b[3]>b[1];
+    if(raw.subjects!==undefined){
+        if(!Array.isArray(raw.subjects)||raw.subjects.length>24)return null;
+        areas.subjects=raw.subjects.filter(s=>typeof s?.id==='string'&&s.id.length<=120&&(!s.mouth||validPoint(s.mouth))&&(!s.face||validBox(s.face)))
+            .map(s=>({id:s.id,...(typeof s.name==='string'?{name:s.name.slice(0,120)}:{}),...(s.mouth?{mouth:s.mouth}:{}),...(s.face?{face:s.face}:{})}));
+    }
+    if(raw.effects!==undefined){
+        if(!Array.isArray(raw.effects)||raw.effects.length>12)return null;
+        areas.effects=raw.effects.filter(e=>typeof e?.id==='string'&&e.id.length<=120&&validPoint(e.point))
+            .map(e=>({id:e.id,point:e.point,...(Number.isFinite(e.rotation)&&Math.abs(e.rotation)<=75?{rotation:e.rotation}:{})}));
+    }
     return areas;
 }
 

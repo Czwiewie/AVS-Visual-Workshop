@@ -157,14 +157,17 @@ export function scopeFandom(plan, works = []) {
         const titles = [role.identity?.work,role.identity?.workLabel,role.drawIdentity?.work].map(titleKey);
         const type = role.identity?.workType;
         if (works.some(work=>(!type || work.type===type) && titles.includes(titleKey(work.title)))) return role;
-        if (role.label && !role.drawIdentity && !role.identityBase) {
+        // Manga v2 assigns a local cast ID and a readable speaker name. That
+        // label is not the legacy, already-merged fandom prompt marker.
+        const comicName=typeof role.comicCastId==='string'&&!!role.comicCastId&&typeof role.label==='string'&&!!role.label;
+        if (role.label && !role.drawIdentity && !role.identityBase && !comicName) {
             throw Error('旧草稿含已合并的原作提示词。请从原文重新提取画面。');
         }
         const {drawIdentity,identity,imageToken,useReferenceImage,appearanceChanged,identityBase,fandomSource,label,...rest} = role;
         const prefix = identityBase?.prefixed && identityBase.original ?
             identityBase.prefixed.slice(0,identityBase.prefixed.length-identityBase.original.length) : '';
         const positive = prefix && rest.positive.startsWith(prefix) ? rest.positive.slice(prefix.length) : rest.positive;
-        return {...rest,positive};
+        return {...rest,positive,...(comicName?{label:role.label}:{})};
     });
     return {...plan,characters:roles};
 }

@@ -167,6 +167,38 @@
 }
 #avs-illustration-studio .studio-generation-pane { min-width: 0; }
 #avs-illustration-studio .studio-generation-host:empty { display: none; }
+#avs-illustration-studio .studio-nai-adjustment {
+    min-width: 0;
+    padding: var(--studio-space-3);
+    border: 1px solid var(--academy-edge);
+    border-radius: 10px;
+    background: var(--academy-wash);
+}
+#avs-illustration-studio .studio-nai-adjust-buttons {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: var(--studio-space-2);
+}
+#avs-illustration-studio .studio-nai-adjust-buttons button { min-width: 0; white-space: normal; }
+#avs-illustration-studio .studio-nai-adjust-buttons button[aria-pressed=true] {
+    border-color: #156094;
+    background: var(--academy-action);
+    color: #fff;
+    font-weight: 700;
+}
+#avs-illustration-studio .studio-nai-adjust-preview {
+    display: block;
+    min-width: 0;
+    padding: var(--studio-space-2) var(--studio-space-3);
+    border: 1px solid var(--academy-edge);
+    border-radius: 8px;
+    background: var(--academy-raised);
+    color: var(--academy-ink);
+    font-size: .86rem;
+    line-height: 1.6;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
 #avs-illustration-studio .studio-page-head { gap: var(--studio-space-1); padding: 0 var(--studio-space-1); }
 #avs-illustration-studio .studio-page-head h3 { color: var(--academy-ink); font-size: 1.12rem; }
 #avs-illustration-studio .studio-page-head p { color: var(--academy-muted); font-size: .88rem; }
@@ -385,7 +417,7 @@
 #avs-illustration-studio .studio-compare img { height: clamp(92px,28dvh,260px); max-height: none; background: var(--academy-wash); border-radius: 8px; }
 #avs-illustration-studio header h2::before { content: ""; flex: 0 0 4px; align-self: stretch; border-radius: 3px; background: #31a2df; }
 #avs-illustration-studio header h2 { display: flex; align-items: center; gap: var(--studio-space-2); }
-#chat .mes_text img.avs-chat-inline-art { display: block; max-width: 100%; width: auto; height: auto; margin: .8rem auto; border-radius: 6px; }
+#chat .mes_text img[data-avs-art-id] { display: block; max-width: 100%; width: auto; height: auto; margin: .8rem auto; border-radius: 6px; }
 
 @media (max-width: 560px) {
     #avs-illustration-studio { --studio-page-padding: 12px; --studio-card-padding: 12px; width: calc(var(--avs-visible-width,100vw) - 16px); border-radius: 16px; }
@@ -896,3 +928,78 @@ dialog.avs-q-modal :is(.q-actions,.t-actions) {
 #avs-illustration-studio .studio-style-test-results p {white-space:pre-wrap; overflow-wrap:anywhere;}
 #avs-illustration-studio .studio-style-test-pair {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px;}
 @media (max-width:600px) {#avs-illustration-studio .studio-style-test-pair {grid-template-columns:minmax(0,1fr);}}
+
+/* Advanced controls stay inside the selected phone-size category. */
+#avs-illustration-studio [data-field="comfyParameterRows"] pre {
+    min-width: 0; max-width: 100%; max-height: 12rem; overflow: auto;
+    white-space: pre-wrap; overflow-wrap: anywhere; margin: 0;
+}
+#avs-illustration-studio :is([data-field="comfyParameterJSON"],[data-field="naiExtraJson"]) {
+    min-width: 0; max-width: 100%; font-family: ui-monospace,monospace;
+}
+#avs-illustration-studio [data-field="artistCompatibility"] {color:var(--academy-blue);overflow-wrap:anywhere;}
+
+/* Keep custom Comfy input data inside the mobile parameter panel. */
+#avs-illustration-studio [data-field="comfyParameterRows"] { min-width: 0; }
+#avs-illustration-studio [data-field="comfyParameterRows"] pre {
+    max-width: 100%; max-height: 16rem; margin: 0; overflow: auto;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+}
+/* Portrait direction and host-rendered manga lettering, R1.5.0. */
+.studio-reference-entries {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.studio-reference-entry {display:flex;flex-direction:column;gap:7px;padding:10px;border:1px solid #bedbe8;border-radius:12px;min-width:0;overflow-wrap:anywhere}
+.studio-reference-entry input {width:100%;min-width:0;max-width:100%;font-size:13px}
+.studio-reference-thumb {max-width:100%;width:180px;max-height:190px;object-fit:contain;align-self:start;border-radius:10px}
+#avs-illustration-studio .studio-reference-selector {width:min(760px,calc(var(--avs-visible-width,100vw) - 16px));max-height:var(--avs-dialog-room);padding:0;overflow:hidden}
+#avs-illustration-studio .studio-reference-selector>.studio-reference-body{min-height:0;flex:1 1 auto;overflow:auto;overscroll-behavior:contain;}
+#avs-illustration-studio .studio-reference-selector>footer button{width:100%;}
+.studio-reference-body {padding:12px;min-width:0}
+.studio-reference-viewport {max-height:52vh;max-height:52dvh;overflow:auto;border:1px solid #bdd8e4;background:#dce8ee;touch-action:pan-x pan-y}
+.studio-reference-viewport [data-stage] {position:relative;max-width:none}
+.studio-reference-viewport canvas {display:block;width:100%;height:auto;max-width:none}
+.studio-reference-viewport [data-overlay] {position:absolute;inset:0;height:100%;touch-action:none}
+.studio-reference-selector textarea,.studio-reference-selector select {width:100%;max-width:100%;box-sizing:border-box}
+.studio-storyboard {display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;max-height:340px;overflow:auto}
+.studio-storyboard button {white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;height:auto;min-height:70px}
+#avs-illustration-studio .studio-comic-reader {width:calc(var(--avs-visible-width,100vw) - 12px);height:calc(var(--avs-visible-height,100dvh) - 12px);max-width:none;padding:8px;overflow:hidden}
+.studio-reader-scroll {height:calc(100% - 105px);overflow:auto;touch-action:pan-x pan-y}
+.studio-reader-scroll img {display:block;max-width:none;height:auto;margin:0 auto}
+@media(max-width:520px){.studio-storyboard{grid-template-columns:1fr}.studio-reference-selector header{flex-wrap:wrap}.studio-reference-body .studio-row{flex-wrap:wrap}}
+
+/* The first-use route follows connection, style, content and explicit generation. */
+#avs-illustration-studio .studio-preparation {gap:8px;margin-bottom:16px;padding:12px;border:1px solid var(--academy-edge);border-radius:14px;background:#fff;}
+#avs-illustration-studio .studio-preparation-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;}
+#avs-illustration-studio .studio-preparation-heading .studio-note {min-width:0;overflow-wrap:anywhere;color:var(--academy-ink);font-weight:650;font-size:12px;}
+#avs-illustration-studio .studio-preparation-heading button {flex:0 0 auto;min-height:36px;padding:5px 10px;font-size:12px;}
+#avs-illustration-studio .studio-preparation-steps {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;list-style:none;margin:0;padding:0;font-size:12px;color:var(--academy-muted);}
+#avs-illustration-studio .studio-preparation-steps li {display:flex;align-items:center;gap:6px;min-width:0;}
+#avs-illustration-studio .studio-preparation-steps li span {width:8px;height:8px;flex:0 0 auto;border:1px solid #8baec5;border-radius:50%;}
+#avs-illustration-studio .studio-preparation-steps li[data-ready=true] span {background:var(--academy-highlight);border-color:var(--academy-highlight);}
+#avs-illustration-studio .studio-preparation [data-field=creationReadiness] {font-size:12px;color:var(--academy-amber);}
+#avs-illustration-studio .studio-preparation .studio-contextbar {margin:0;padding:8px 0 0;border:0;border-top:1px solid #e1edf5;border-radius:0;background:transparent;gap:8px;grid-template-columns:minmax(0,1fr) auto;}
+#avs-illustration-studio .studio-preparation .studio-contextbar .studio-note {font-size:12px;line-height:1.5;}
+#avs-illustration-studio .studio-preparation .studio-contextbar button {width:auto;max-width:none;min-height:36px;padding:5px 10px;font-size:12px;}
+#avs-illustration-studio .studio-setup-actions {position:sticky;top:calc(0px - var(--studio-page-padding));z-index:2;display:grid;gap:8px;padding:12px 0;background:var(--academy-paper);border-bottom:1px solid var(--academy-edge);}
+#avs-illustration-studio .studio-setup-shortcuts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+#avs-illustration-studio .studio-setup-shortcuts button {min-height:36px;padding:5px;font-size:12px;background:#fff;}
+#avs-illustration-studio [data-field=imageConnectionSection],#avs-illustration-studio [data-field=visionConnectionSection] {scroll-margin-top:120px;}
+#avs-illustration-studio .studio-reference-entries {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+#avs-illustration-studio .studio-reference-entry {position:relative;display:flex;justify-content:center;gap:2px;min-height:64px;padding:10px;background:#fff;cursor:pointer;text-align:left;}
+#avs-illustration-studio .studio-reference-entry strong {font-size:13px;color:var(--academy-blue);font-weight:650;}
+#avs-illustration-studio .studio-reference-entry span {font-size:11px;color:var(--academy-muted);}
+#avs-illustration-studio .studio-reference-entry input {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;}
+#avs-illustration-studio .studio-reference-entry:focus-within {outline:2px solid var(--academy-highlight);outline-offset:2px;}
+#avs-illustration-studio .studio-reference-entry:has(input:disabled) {opacity:.6;cursor:default;}
+#avs-illustration-studio [data-field=portraitPreview] {scroll-margin-top:8px;}
+@media(max-width:350px){#avs-illustration-studio .studio-preparation-heading{align-items:flex-start;}#avs-illustration-studio .studio-preparation-heading button{max-width:100px;white-space:normal;}}
+@media(max-height:650px){
+    #avs-illustration-studio > header{padding:6px 12px;}
+    #avs-illustration-studio > header h2{font-size:16px;}
+    #avs-illustration-studio > header button{min-height:32px;padding:4px 10px;}
+    #avs-illustration-studio :is(.studio-nav,.studio-subnav){padding:4px 12px;gap:4px;}
+    #avs-illustration-studio :is(.studio-nav,.studio-subnav) button{min-height:34px;padding-block:4px;}
+    #avs-illustration-studio .studio-preparation{padding:8px;gap:6px;margin-bottom:10px;}
+    #avs-illustration-studio .studio-preparation :is(.studio-preparation-steps,.studio-contextbar){display:none;}
+    #avs-illustration-studio .studio-page-head>.studio-note{display:none;}
+    #avs-illustration-studio .studio-scroll{padding-block:10px;}
+}

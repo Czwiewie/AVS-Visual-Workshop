@@ -1,3 +1,4 @@
+import {resolveNaiParameters} from './nai-auto-parameters.js';
 // Frame metadata is planning context only. It never changes a user's request.
 const NATIVE_PROTOCOLS = new Set(['grok','gemini','seedream','qwen','minimax']);
 const LATENT_CANVASES = new Set(['EmptyLatentImage','EmptySD3LatentImage','EmptyFlux2LatentImage',
@@ -7,7 +8,7 @@ const record = value => value && typeof value==='object' && !Array.isArray(value
 
 export const FRAME_PLANNING_INSTRUCTION =
     'planningFrame describes the configured output canvas for this request, not the size of the room or the body. ' +
-    'Its selection is locked: compose for the supplied aspect or dimensions, and do not silently switch output size. ' +
+    'Unless planningFrame.locked is false, its selection is locked: compose for the supplied aspect or dimensions, and do not silently switch output size. If locked is false, automatic canvas selection is enabled: choose a coherent shot and state horizontal or vertical layout needs in shot.layout; the workshop will choose a bounded canvas for that shot. ' +
     'Select one coherent shot distance that contains the chosen action, its important contact points and the explicitly requested setting or objects. ' +
     'Choose camera distance, depth, placement and negative space to fit that canvas; do not choose portrait or landscape from the number of people alone. ' +
     'Do not combine conflicting close-up, upper-body, full-body and wide-shot directions. Distinguish intentional occlusion from out-of-frame cropping. ' +
@@ -78,6 +79,13 @@ export function planningFrame(config={},draw) {
         const height=dimension(own(options,'height') ? options.height : 1216);
         const valid=width>=64 && width<=2048 && height>=64 && height<=2048 &&
             width%64===0 && height%64===0 && width*height<=3145728;
+        if(valid && config.naiAdjustment?.mode==='auto' && !config.naiParameterDecision) {
+            const base={...options,width,height,steps:options.steps ?? 28,scale:options.scale ?? 5,rescale:options.rescale ?? 0,sampler:options.sampler ?? 'k_euler_ancestral',seed:options.seed ?? null,count:options.count ?? 1,quality:options.quality ?? false};
+            const resolved=resolveNaiParameters({connection:config,draw:base,plan:{base:'',characters:[]},adjustment:config.naiAdjustment,bound:config.naiParameterBinding});
+            const fixed=!!config.naiParameterBinding || ['comic','poster'].includes(config.naiParameterContext?.kind);
+            return {...dimensions('workshop-auto',resolved.draw.width,resolved.draw.height),locked:fixed,
+                notes:fixed?'Automatic parameters use the bound style or task canvas.':'Automatic canvas may adapt to the final shot within the existing pixel budget; describe layout needs clearly.'};
+        }
         return valid ? dimensions('configured',width,height) :
             unknown('configured','Configured dimensions are invalid; fix the canvas before submitting the image request.');
     }

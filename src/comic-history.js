@@ -12,7 +12,7 @@ export function createComicHistory({host,field,library,confirm,download,writeDet
         for (const url of covers.splice(0)) URL.revokeObjectURL(url);
     }
     function panelRange() {
-        const spec = comicSpec(current.record.layout,current.record.pages);
+        const spec = comicSpec(current.record.layout,current.record.pages,current.record);
         const start = page*spec.cells.length;
         return {spec,start,panels:current.record.panels.slice(start,start+spec.cells.length)};
     }
@@ -29,7 +29,7 @@ export function createComicHistory({host,field,library,confirm,download,writeDet
     }
     async function pageCanvas(saved,number) {
         const canvas = document.createElement('canvas');
-        const spec = comicSpec(saved.record.layout,saved.record.pages);
+        const spec = comicSpec(saved.record.layout,saved.record.pages,saved.record);
         await drawComicPage(host,canvas,spec,number,saved.record.panels,id=>library.getComicArt(id));
         return canvas;
     }
@@ -77,7 +77,7 @@ export function createComicHistory({host,field,library,confirm,download,writeDet
         field('comicFavorite').textContent=item?.record?.favorite?'取消收藏':'收藏';
         if (!item) return;
         const {record} = item;
-        const spec = comicSpec(record.layout,record.pages);
+        const spec = comicSpec(record.layout,record.pages,record);
         if (!keepPage) page = Math.floor(record.panels.findIndex(panel=>panel.imageId)/spec.cells.length);
         field('comicHistoryPage').replaceChildren(...Array.from({length:record.pages},(_,i)=>
             new Option('第 '+(i+1)+' 页',String(i))));
@@ -173,14 +173,14 @@ export function createComicHistory({host,field,library,confirm,download,writeDet
         field('comicHistoryBack').onclick = () => field('comicHistoryCards').scrollIntoView({block:'start'});
         field('comicHistoryDownload').onclick = () => manage(async saved=>{
             const number = page;
-            const spec=comicSpec(saved.record.layout,saved.record.pages);
+            const spec=comicSpec(saved.record.layout,saved.record.pages,saved.record);
             const blob=await comicPageBlob(host,spec,number,saved.record.panels,id=>library.getComicArt(id));
             const title = (saved.record.title || 'AVS-comic').replace(/[\\/:*?"<>|]/g,'_');
             download(blob,title+'-第'+(number+1)+'页.png');
         });
         field('comicHistoryInsert').onclick = () => manage(saved=>{
             const number=page, label=(saved.record.title || '漫画')+' · 第 '+(number+1)+' 页';
-            const spec=comicSpec(saved.record.layout,saved.record.pages);
+            const spec=comicSpec(saved.record.layout,saved.record.pages,saved.record);
             insert({label,asset:comicPageAsset(saved.record,number,saved.id),floor:originalFloor(saved),
                 load:()=>comicPageBlob(host,spec,number,saved.record.panels,id=>library.getComicArt(id))});
         });

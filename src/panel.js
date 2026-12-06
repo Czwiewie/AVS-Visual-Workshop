@@ -1,6 +1,9 @@
+import {comfyParametersMarkup} from './comfy-parameters-view.js';
 import {referenceStyleTestMarkup} from './reference-style-test-view.js';
 import {connectionPanel,generationCategoryNavigation} from './connection-panel.js';
 import {COMIC_LAYOUTS} from './comics.js';
+import {portraitWorkbenchMarkup} from './portrait-view.js';
+import {artReviewMarkup} from './art-review.js';
 import {MODEL_NAMES} from './api.js';
 import {DRAW_BRIEF_FIELDS} from './planning.js';
 import {ARTIST_NAME_LIMIT, ARTIST_PROMPT_LIMIT, DEFAULT_ART_LABEL} from './anime-art.js';
@@ -45,20 +48,34 @@ function artistPanelMarkup() {
         </div>
         <p class="studio-note" data-field="artistModeNote" hidden></p>
         <details class="studio-card studio-stack studio-artist-editor" data-panel="artist-editor" open>
-          <summary>粘贴并保存画师串</summary>
+          <summary>导入或粘贴画师串</summary>
+          <div class="studio-row studio-actions">
+            <label class="studio-file">导入画师串文件<input data-field="artistImport" type="file" accept=".txt,.json,text/plain,application/json" data-lock></label>
+            <label class="studio-file">从图片读取画师串与参数<input data-field="artistImageImport" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" data-lock></label>
+          </div>
+          <p class="studio-note">本地读取，不消耗 API。文件或原图需要实际包含生成信息；转存、截图可能已丢失。读出的原文可含旧人物与场景，需要时再使用下方分离功能。</p>
+          <section class="studio-card studio-stack" data-field="artistImportPanel" hidden>
+            <label data-field="artistImportChoiceRow" hidden>文件中的画师串<select data-field="artistImportChoice" data-lock></select></label>
+            <label class="studio-check"><input type="checkbox" data-field="artistImportUseParameters" checked data-lock>使用来源中可兼容的参数（推荐）</label>
+            <label class="studio-check" data-field="artistImportSeedRow" hidden><input type="checkbox" data-field="artistImportUseSeed" data-lock>同时使用来源种子（固定随机结果）</label>
+            <label class="studio-check" data-field="artistImportCountRow" hidden><input type="checkbox" data-field="artistImportUseCount" data-lock>同时使用来源张数（可能增加生图次数）</label>
+            <p class="studio-note" data-field="artistImportStatus" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
+            <button type="button" data-field="artistImportSaveAll" data-lock hidden>保存全部条目</button>
+          </section>
           <p class="studio-note" data-field="artistEditingNote" role="status"></p>
           <label>正面画师串<textarea data-field="artistPositive" rows="4" maxlength="${ARTIST_PROMPT_LIMIT}" aria-describedby="avs-artist-direct-note" data-lock placeholder="粘贴画师标签、权重或画风描述"></textarea></label>
-          <p class="studio-note" id="avs-artist-direct-note">纯画师串可直接按原文使用，保留标签、权重与顺序，无需分析。</p>
+          <p class="studio-note" id="avs-artist-direct-note">纯画师串可直接按原文使用，保留标签、权重与顺序，无需分析。若混入旧人物、衣服或场景，它们也会保留。</p>
+          <button type="button" data-field="artistAdaptScene" data-lock>自动分离旧画面（可选，保留原文）</button>
+          <p class="studio-note" data-field="artistCompatibility" role="status" hidden></p>
           <div class="studio-artist-save-row">
             <label>名称（可选）<input data-field="artistName" maxlength="${ARTIST_NAME_LIMIT}" data-lock placeholder="留空自动命名，方便以后选择"></label>
             <button type="button" class="studio-primary" data-field="artistSave" data-lock>保存并使用</button>
           </div>
           <details class="studio-card studio-stack studio-artist-advanced" data-panel="artist-advanced">
-            <summary>高级设置：负面词、导入导出与旧场景处理</summary>
+            <summary>高级设置：负面词、导出与旧场景处理</summary>
             <label>负面词（可选）<textarea data-field="artistNegative" rows="2" maxlength="${ARTIST_PROMPT_LIMIT}" data-lock placeholder="需要额外排除的画面或画法"></textarea></label>
             <div class="studio-row studio-actions">
-              <label class="studio-file">导入 TXT / JSON<input data-field="artistImport" type="file" accept=".txt,.json,text/plain,application/json" data-lock></label>
-              <button type="button" data-field="artistExport" data-lock>导出当前画师串</button>
+              <button type="button" data-field="artistExport" data-lock>导出画师串与参数</button>
             </div>
             <label class="studio-check"><input type="checkbox" data-field="artistAdaptive" data-lock>自动分离原串中的旧人物和场景（可选）</label>
             <p class="studio-note">仅在原串混入旧人物、服装或场景时使用。开启后可分析并检查片段，保留画风内容，让旧画面随本轮创作替换；原文始终保留。</p>
@@ -103,7 +120,12 @@ export function workshopPanel(samplers) {
     <nav class="studio-nav" aria-label="视觉工坊主分类">${tabButtons}</nav>
     <nav class="studio-subnav" data-field="creationNav" aria-label="创作类型">${creationButtons}</nav>
     <div class="studio-scroll" data-field="scroll">
-<div class="studio-contextbar" data-field="creationContext"><p class="studio-note" data-field="defaultArtNote">${DEFAULT_ART_LABEL}</p><button type="button" data-jump="styles" data-field="styleLink">画风</button></div>
+<div class="studio-preparation studio-stack" data-field="creationContext">
+  <div class="studio-preparation-heading"><p class="studio-note" data-field="creationRoute"></p><button type="button" data-field="creationSetup" data-lock>配置连接</button></div>
+  <ol class="studio-preparation-steps" aria-label="生图准备进度">${[['connection','连接'],['style','画风'],['content','内容']].map(([key,label])=>`<li data-preparation-step="${key}"><span aria-hidden="true"></span>${label}</li>`).join('')}</ol>
+  <p class="studio-note" data-field="creationReadiness" role="status" aria-live="polite"></p>
+  <div class="studio-contextbar"><p class="studio-note" data-field="defaultArtNote">${DEFAULT_ART_LABEL}</p><button type="button" data-jump="styles" data-field="styleLink">画风</button></div>
+</div>
       
       
       <p class="studio-note" data-field="archiveStatus" role="status" hidden></p>
@@ -114,10 +136,6 @@ export function workshopPanel(samplers) {
             <label data-field="floorGroup">目标楼层<select data-field="floor" data-lock></select></label>
           </div>
           <label data-field="focusGroup">画面重点（可选）<input data-field="focus" maxlength="400" placeholder="例如只画雨后从桥上离开的背影" data-lock></label>
-          <div class="studio-row studio-chips">
-            
-            <button type="button" data-jump="prompts">编辑提示词</button>
-          </div>
         <p class="studio-note" data-field="fandomStatus" role="status" hidden></p>
         <p class="studio-note" data-field="excerpt"></p>
         <div class="studio-row studio-actions" data-field="passageActions">
@@ -156,9 +174,9 @@ export function workshopPanel(samplers) {
         </figure><details class="studio-group studio-stack">
           <summary>张数与快捷参数</summary>
           <div class="studio-grid studio-grid-compact" data-field="naiCanvasControls">
-            <label data-field="canvasRow">画幅<select data-field="canvas" data-lock>${sizes}<option value="custom">自定义</option></select></label>
-            <label data-field="widthGroup">宽度<input type="number" data-field="width" step="64" min="64" max="2048" data-lock></label>
-            <label data-field="heightGroup">高度<input type="number" data-field="height" step="64" min="64" max="2048" data-lock></label>
+            <label data-field="canvasRow">画幅<select data-field="canvas" data-nai-manual data-lock>${sizes}<option value="custom">自定义</option></select></label>
+            <label data-field="widthGroup">宽度<input type="number" data-field="width" step="64" min="64" max="2048" data-nai-manual data-lock></label>
+            <label data-field="heightGroup">高度<input type="number" data-field="height" step="64" min="64" max="2048" data-nai-manual data-lock></label>
           </div>
           <div class="studio-grid studio-grid-compact">
             <label>每次张数<select data-field="count" data-lock><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
@@ -192,10 +210,18 @@ export function workshopPanel(samplers) {
               `<option value="${key}">${layout.name}</option>`).join('')}</select></label>
           <label>页数<select data-field="comicPages" data-lock><option>1</option><option>2</option><option>3</option></select></label>
         </div>
-        <button type="button" data-field="comicPlan" data-lock>生成分镜草稿</button>
+        <details class="studio-card studio-stack"><summary>阅读与排字偏好 · 默认日式</summary><div class="studio-grid">
+          <label>阅读方向<select data-field="comicReading" data-lock><option value="rtl">日式 · 右到左</option><option value="ltr">左到右</option></select></label>
+          <label>文字方向<select data-field="comicFlow" data-lock><option value="vertical">日式竖排</option><option value="horizontal">横排</option></select></label>
+          <label>文字表现<select data-field="comicLetterStyle" data-lock><option value="manga">漫画气泡与拟声</option><option value="subtitle">白字黑描边字幕</option></select></label>
+          <button type="button" data-field="comicApplyLetterStyle" data-lock hidden>应用读序与文字样式 · 不生图</button>
+        </div></details>
+        <button type="button" class="studio-primary" data-field="comicPlan" data-lock>生成分镜草稿</button>
         <div class="studio-stack" data-field="comicEditor" hidden>
           <h3 data-field="comicTitle"></h3>
           <p class="studio-note" data-field="comicWorkStatus" role="status"></p>
+          <p class="studio-note" data-field="comicAdaptation"></p>
+          <div class="studio-storyboard" data-field="comicStoryboard" aria-label="分镜节奏与顺序"></div>
           <button type="button" class="studio-primary" data-field="comicGenerate" data-lock>确认分镜并生成</button>
           <div class="studio-row studio-actions">
             <label class="studio-grow">预览页<select data-field="comicPage" data-lock></select></label>
@@ -203,7 +229,11 @@ export function workshopPanel(samplers) {
             <button type="button" data-field="comicInsert" data-lock>插入本页到正文</button>
           </div>
           <canvas class="studio-comic-canvas" data-field="comicCanvas" role="img" aria-label="当前漫画页预览"></canvas>
+          <div class="studio-row"><button type="button" data-field="comicRead">全屏阅读与放大</button><label class="studio-check"><input type="checkbox" data-field="comicLetterDrag">启用文字拖动（关闭后正常滚动）</label></div>
+          <p class="studio-note">可点选画格；气泡模式下可拖动文字，或在文字项目中点“点图定位”。先识别位置，再自动安排气泡、尾线和拟声。无法安全放入时保留格外文字。</p>
           <button type="button" data-field="comicScan" data-lock>识别本页落字区</button>
+          ${artReviewMarkup('comic')}
+          <details class="studio-group studio-stack" data-field="comicSingleControls"><summary>单格重画与专业编辑</summary>
           <label>当前画格<select data-field="comicPanel" data-lock></select></label>
           <p class="studio-note" data-field="comicQuote"></p>
           <div class="studio-row studio-actions">
@@ -218,32 +248,38 @@ export function workshopPanel(samplers) {
             <summary>编辑画面与文字</summary>
             <label>画面内容<textarea rows="3" maxlength="1200" data-field="comicScene" data-lock></textarea></label>
             <label>景别与取景<input maxlength="280" data-field="comicFraming" data-lock></label>
+            <label>这一格的叙事作用<input maxlength="600" data-field="comicBeat" data-lock></label>
+            <label>本格连续状态（衣装、道具归属、位置与变化）<textarea rows="3" maxlength="1600" data-field="comicContinuity" data-lock></textarea></label>
             <div class="studio-row studio-actions">
               <button type="button" data-field="comicEarlier" data-lock>移到前一格</button>
               <button type="button" data-field="comicLater" data-lock>移到后一格</button>
+              <button type="button" data-field="comicPreviousPage" data-lock>移至上一页同位置</button>
+              <button type="button" data-field="comicNextPage" data-lock>移至下一页同位置</button>
             </div>
             <label class="studio-check"><input type="checkbox" data-field="comicAutoScan" data-lock>出图后自动识别落字区</label>
             <p class="studio-note">按页将画格缩略图发送到「设置」中配置的视觉模型。白字黑描边优先排在画内留白，拥挤画格使用格外留白。</p>
             <div class="studio-stack" data-field="comicLetters"></div>
             <button type="button" data-field="comicAddLetter" data-lock>添加文字</button>
-          </details>
+          </details></details>
         </div>
       </div></section>
 
-      <section data-page="poster" hidden><div class="studio-page-head"><h3>角色海报</h3><p class="studio-note">选择已录入视觉档案的角色，按她的外貌与当前穿搭生成立绘。</p></div><div class="studio-group studio-stack"><h4 class="studio-group-heading">角色与要求</h4>
+      <section data-page="poster" hidden><div class="studio-page-head"><h3>角色海报</h3><p class="studio-note">选择已录入角色，多图提取、可选衣橱和分项设计，预览后生成写真。</p></div><div class="studio-group studio-stack"><h4 class="studio-group-heading">角色与要求</h4>
         <label>选择已录入的女角色<select data-field="posterPerson" data-lock>
           <option value="">请选择女性角色</option>
         </select></label>
         <p class="studio-note" data-field="posterStatus" role="status"></p>
         <label>海报要求（选填）<textarea rows="2" data-field="posterBrief" maxlength="${POSTER_BRIEF_LIMIT}"
           placeholder="例如站在浅青色背景前，微微侧身，光线柔和" data-lock></textarea></label>
-        <button type="button" class="studio-primary" data-field="posterMake" data-lock disabled>生成角色海报</button>
+        ${portraitWorkbenchMarkup()}
+        <button type="button" class="studio-primary" data-field="posterMake" data-lock disabled>确认提示词并生成海报</button>
         <figure data-field="posterResult" hidden>
           <img data-field="posterImage" alt="角色海报立绘">
           <figcaption data-field="posterCaption"></figcaption>
           <div class="studio-row studio-actions"><a data-field="posterDownload" download>下载原图</a>
             <button type="button" data-field="insertPosterArt" data-lock>插入正文</button></div>
           <button type="button" data-field="editPosterRegion" data-lock>涂选局部修图</button>
+          ${artReviewMarkup('poster')}
         </figure>
       </div></section>
 
@@ -299,23 +335,23 @@ export function workshopPanel(samplers) {
         </details><details class="studio-card studio-stack" data-field="naiPresetControls" data-generation-control="nai" data-nai-only>
           <summary>绘图预设</summary>
           <div class="studio-row studio-actions">
-            <label class="studio-grow">选择预设<select data-field="drawPreset" data-lock></select></label>
-            <button type="button" data-field="presetApply" data-lock>应用</button>
+            <label class="studio-grow">选择预设<select data-field="drawPreset" data-nai-manual data-lock></select></label>
+            <button type="button" data-field="presetApply" data-nai-manual data-lock>应用</button>
           </div>
-          <label>自定义预设名称<input data-field="presetName" maxlength="50" data-lock placeholder="例如 暖调竖幅"></label>
+          <label>自定义预设名称<input data-field="presetName" maxlength="50" data-nai-manual data-lock placeholder="例如 暖调竖幅"></label>
           <div class="studio-row studio-actions">
-            <button type="button" data-field="presetSave" data-lock>保存当前参数</button>
-            <button type="button" data-field="presetDelete" data-lock>删除自定义预设</button>
+            <button type="button" data-field="presetSave" data-nai-manual data-lock>保存当前参数</button>
+            <button type="button" data-field="presetDelete" data-nai-manual data-lock>删除自定义预设</button>
           </div>
         </details><details class="studio-card studio-stack" data-field="naiSamplingControls" data-generation-control="nai" data-nai-only>
           <summary>采样与出图偏好</summary>
           <div class="studio-grid">
-            <label>采样器<select data-field="sampler" data-lock>${samplerOptions}</select></label>
-            <label>步数 <output data-field="stepsOut"></output><input type="range" data-field="steps" min="1" max="50" data-lock></label>
-            <label>引导强度 <output data-field="scaleOut"></output><input type="range" data-field="scale" min="1" max="10" step="0.1" data-lock></label>
-            <label>CFG Rescale <output data-field="rescaleOut"></output><input type="range" data-field="rescale" min="0" max="1" step="0.05" data-lock></label>
-            <label class="studio-check"><input type="checkbox" data-field="quality" data-lock>NovelAI 自动质量标签</label>
-            <button type="button" data-field="resetDraw" data-lock>恢复绘图默认值</button>
+            <label>采样器<select data-field="sampler" data-nai-manual data-lock>${samplerOptions}</select></label>
+            <label>步数 <output data-field="stepsOut"></output><input type="range" data-field="steps" min="1" max="50" data-nai-manual data-lock></label>
+            <label>引导强度 <output data-field="scaleOut"></output><input type="number" data-field="scale" min="0" max="100" step="0.1" data-nai-manual data-lock></label>
+            <label>CFG Rescale <output data-field="rescaleOut"></output><input type="range" data-field="rescale" min="0" max="1" step="0.05" data-nai-manual data-lock></label>
+            <label class="studio-check"><input type="checkbox" data-field="quality" data-nai-manual data-lock>NovelAI 自动质量标签（使用画师串时暂停）</label>
+            <button type="button" data-field="resetDraw" data-nai-manual data-lock>恢复绘图默认值</button>
           </div>
         </details></div></section>
 
@@ -325,13 +361,37 @@ export function workshopPanel(samplers) {
         ${Object.entries(DRAW_BRIEF_FIELDS).map(([key,{label,max,hint}])=>
             `<label>${label}<textarea rows="2" data-field="queueBrief-${key}" maxlength="${max}" placeholder="${hint}"></textarea></label>`).join('')}
       </details>${workQueueMarkup()}</section>
-      <section data-page="styles" hidden><div class="studio-page-head"><h3>画风与方案</h3><p class="studio-note">按本轮生图类目配置：NovelAI 使用画师串与绘图参数，ComfyUI 使用工作流，其它模型可选择参考画风。</p></div>
+      <section data-page="styles" hidden><div class="studio-page-head"><h3>画风与方案</h3><p class="studio-note">按本轮生图类目配置：NovelAI 使用画师串与绘图参数，ComfyUI 使用工作流，其它模型可选择参考画风。</p><button type="button" data-field="styleBack" data-lock>使用当前画风，返回创作</button></div>
         ${generationCategoryNavigation('画风')}
         <div class="studio-group studio-stack"><h4 class="studio-group-heading">当前画风</h4><p class="studio-note" data-field="styleStatus" role="status"></p><button type="button" data-field="styleDefault" data-lock>恢复默认画风</button><p class="studio-note" data-field="referenceTransport" role="status" hidden></p></div>
         <div class="studio-stack studio-generation-pane" data-generation-pane="nai">
           <h4 class="studio-group-heading">NovelAI · 画师串与出图参数</h4>
           <div class="studio-stack studio-generation-host" data-field="naiStyleHost"></div>
-          <div class="studio-group studio-stack" data-field="naiParametersHost"><h4 class="studio-group-heading">影响出图的参数</h4><p class="studio-note">画幅、采样与人物参考按所选 NovelAI 型号生效。</p></div>
+          <div class="studio-group studio-stack" data-field="naiParametersHost">
+            <h4 class="studio-group-heading">影响出图的参数</h4>
+            <div class="studio-nai-adjustment studio-stack" role="group" aria-label="NovelAI 参数调整方式">
+              <div class="studio-nai-adjust-buttons">
+                <button type="button" data-field="naiAdjustAuto" aria-pressed="false" data-lock>自动调整参数</button>
+                <button type="button" data-field="naiAdjustManual" aria-pressed="true" data-lock>手动调整参数</button>
+              </div>
+              <p class="studio-note" data-field="naiAdjustStatus">当前使用手动参数。自动调整会为本轮选择参数，手动设置会保留；切换方式不会开始生图。</p>
+              <output class="studio-nai-adjust-preview" data-field="naiAdjustPreview" role="status" aria-live="polite">本轮有效参数将在生成前显示。</output>
+            </div>
+            <p class="studio-note">画幅、采样与人物参考按所选 NovelAI 型号生效。自动调整时可查看结果；切回手动后继续编辑自己的设置。</p>
+          </div><details class="studio-card studio-stack" data-field="naiAdvancedControls" data-generation-control="nai" data-nai-only>
+            <summary>高级采样参数（可选）</summary>
+            <p class="studio-note">不展开即可一键生图。修改后点“应用高级参数”；按 NAI 4.5／5 分别记住，画师串原文不改写。不同中转支持范围以服务商说明为准。</p>
+            <label>噪声调度<select data-field="naiNoiseSchedule" data-nai-manual data-lock><option value="karras">Karras</option><option value="exponential">Exponential</option><option value="polyexponential">Polyexponential</option></select></label>
+            <p class="studio-note" data-field="naiScheduleNote"></p>
+            <label class="studio-check"><input type="checkbox" data-field="naiDecrisper" data-nai-manual data-lock>Decrisper（抑制高引导强度伪影）</label>
+            <label class="studio-check"><input type="checkbox" data-field="naiBrownian" data-nai-manual data-lock>偏好 Brownian 噪声</label>
+            <label class="studio-check"><input type="checkbox" data-field="naiEulerBug" data-nai-manual data-lock>兼容旧版 Euler Ancestral 末步行为</label>
+            <label class="studio-check"><input type="checkbox" data-field="naiUseOrder" data-nai-manual data-lock>按人物分栏顺序引导布局</label>
+            <label>Variety Boost sigma 阈值（可留空）<input type="number" data-field="naiSkipCfgSigma" min="0" step="any" data-nai-manual data-lock placeholder="留空沿用标准行为"></label>
+            <details class="studio-stack"><summary>服务商额外采样参数 JSON</summary><p class="studio-note">仅供明确知道接口参数的用户使用，只接受平面的标量字段。不允许覆盖画师串、人物分栏、参考图片、模型或传输协议；不支持的参数会由接口报错，不会自动换协议重发。</p><textarea data-field="naiExtraJson" rows="5" spellcheck="false" data-nai-manual data-lock placeholder="{}"></textarea></details>
+            <div class="studio-row"><button type="button" data-field="naiAdvancedApply" data-nai-manual data-lock>应用高级参数</button><button type="button" data-field="naiAdvancedReset" data-nai-manual data-lock>恢复高级参数默认值</button></div>
+            <p class="studio-note" data-field="naiAdvancedStatus" role="status"></p>
+          </details>
           <details class="studio-card studio-stack" data-field="naiLegacyControls">
             <summary>兼容旧配置 · NAI 氛围参考</summary>
             <p class="studio-note">用于查看和管理已有氛围参考配置。使用画师串时不叠加这组参考。</p>
@@ -343,12 +403,12 @@ export function workshopPanel(samplers) {
             <p class="studio-note" data-field="comfyCategorySummary" role="status">请在设置中选择连接与工作流。</p>
             <button type="button" data-field="comfyCategoryManage" data-jump="settings">管理连接与工作流</button>
           </div>
-          <div class="studio-stack studio-generation-host" data-field="comfyStyleHost"></div>
+          <div class="studio-stack studio-generation-host" data-field="comfyStyleHost">${comfyParametersMarkup()}<details class="studio-card studio-stack"><summary>工作流提示词模板（可选）</summary><div class="studio-stack" data-field="comfyArtistHost"></div></details></div>
         </div>
         <div class="studio-stack studio-generation-pane" data-generation-pane="other" hidden>
           <h4 class="studio-group-heading">其它模型 · 画风与参考</h4>
           <p class="studio-note">支持 GPT、Gemini、Grok、Qwen、Seedream 与 MiniMax；可用选项随当前模型显示。</p>
-          <div class="studio-stack studio-generation-host" data-field="otherStyleHost"></div>
+          <div class="studio-stack studio-generation-host" data-field="otherStyleHost"><details class="studio-card studio-stack"><summary>文字画风模板（可选）</summary><div class="studio-stack" data-field="otherArtistHost"></div></details></div>
         </div>
         <div class="studio-stack" data-field="generationStyleStaging" hidden>${artistPanelMarkup()}<div class="studio-group studio-stack" data-field="referenceStyleControls"><h4 class="studio-group-heading">参考图片</h4>
         

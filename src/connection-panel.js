@@ -46,7 +46,11 @@ export function generationCategoryNavigation(location) {
 /** Connection settings are grouped by the user's task; all controller fields stay stable. */
 export function connectionPanel(modelButtons) {
     return `
-      <div class="studio-group studio-stack">
+      <div class="studio-setup-actions">
+        <div class="studio-actions"><button type="button" class="studio-primary" data-field="save" data-lock>保存连接与偏好</button><button type="button" data-field="setupBack" data-lock>返回创作</button></div>
+        <nav class="studio-setup-shortcuts" aria-label="连接设置顺序"><button type="button" data-connection-jump="imageConnectionSection">1 生图连接</button><button type="button" data-connection-jump="visionConnectionSection">2 提示词 API</button></nav>
+      </div>
+      <div class="studio-group studio-stack" data-field="imageConnectionSection">
         <h3 class="studio-group-heading">生图连接</h3>
         <p class="studio-note">选择本轮生图类目，配置对应的连接。NovelAI 官方与中转在同一类目中管理。</p>
         ${generationCategoryNavigation('设置')}
@@ -92,7 +96,7 @@ export function connectionPanel(modelButtons) {
               <label>API 密钥<input data-field="otherKey" type="password" autocomplete="off" data-lock></label>
               <div class="studio-row studio-actions"><label class="studio-grow">生图模型名<input data-field="otherModel" autocomplete="off" data-lock></label>
                 <button type="button" data-field="otherModels" data-lock>获取模型</button></div>
-              <div data-field="otherReferenceModeRow"><label>图片参数与参考图方式<select data-field="otherReferenceMode" data-lock><option value="auto">自动识别已知 GPT／NAI 图片模型</option><option value="nai-json">NovelAI 中转参数 JSON（images/generations）</option><option value="nai-envelope">NovelAI nai 扩展 JSON（images/generations，按服务商说明）</option><option value="nai-native">NovelAI 原生 JSON 转发（ai/generate-image）</option><option value="nai-stream">NovelAI 流式转发（ai/generate-image-stream）</option><option value="edits">服务商确认支持 GPT 格式图片文件上传（images/edits）</option><option value="qwen-json">服务商确认支持 Qwen 图片 JSON（images/generations）</option><option value="grok-json">服务商确认支持 Grok 图片 JSON（images/edits）</option><option value="seedream-json">服务商确认支持 Seedream JSON（images/generations）</option><option value="minimax-json">服务商确认支持 MiniMax H3 JSON（images/edits）</option></select></label><p class="studio-note">NAI 4.5／5 在自动识别下使用 NovelAI 中转参数 JSON，继续用当前地址与密钥；自定义别名可显式选择 NovelAI 中转 JSON，再用上方按钮选择4.5或5参数格式。nai 扩展包装请按服务商说明选择。兼容聊天、文生图和参考图是三项不同能力。同名 images/edits 也可能要求不同格式，请按服务商说明选择。仅记住当前地址与模型，换地址或模型后不继承；未确认的参考方式会停止，不会去掉原图或自动换协议重发。</p><p class="studio-note">Gemini 兼容文生图可继续使用本协议；参考图需服务商明确支持，Google 官方地址请使用 Gemini 原生图片接口。Grok、Qwen 的原生 JSON 与 GPT 图片文件格式不同；Seedream、MiniMax 中转可选择上方各自的 JSON 方式，完整参数也可使用对应原生协议。MiniMax H3 带图会强制扩写，不能锁定画师串；纯文字会关闭扩写。</p></div>
+              <details class="studio-card studio-stack" data-field="otherReferenceModeRow"><summary>参考图与中转参数（可选）</summary><label>图片参数与参考图方式<select data-field="otherReferenceMode" data-lock><option value="auto">自动识别已知 GPT／NAI 图片模型</option><option value="nai-json">NovelAI 中转参数 JSON（images/generations）</option><option value="nai-envelope">NovelAI nai 扩展 JSON（images/generations，按服务商说明）</option><option value="nai-native">NovelAI 原生 JSON 转发（ai/generate-image）</option><option value="nai-stream">NovelAI 流式转发（ai/generate-image-stream）</option><option value="edits">服务商确认支持 GPT 格式图片文件上传（images/edits）</option><option value="qwen-json">服务商确认支持 Qwen 图片 JSON（images/generations）</option><option value="grok-json">服务商确认支持 Grok 图片 JSON（images/edits）</option><option value="seedream-json">服务商确认支持 Seedream JSON（images/generations）</option><option value="minimax-json">服务商确认支持 MiniMax H3 JSON（images/edits）</option></select></label><p class="studio-note">NAI 4.5／5 在自动识别下使用 NovelAI 中转参数 JSON，继续用当前地址与密钥；自定义别名可显式选择 NovelAI 中转 JSON，再用上方按钮选择4.5或5参数格式。nai 扩展包装请按服务商说明选择。兼容聊天、文生图和参考图是三项不同能力。同名 images/edits 也可能要求不同格式，请按服务商说明选择。仅记住当前地址与模型，换地址或模型后不继承；未确认的参考方式会停止，不会去掉原图或自动换协议重发。</p><p class="studio-note">Gemini 兼容文生图可继续使用本协议；参考图需服务商明确支持，Google 官方地址请使用 Gemini 原生图片接口。Grok、Qwen 的原生 JSON 与 GPT 图片文件格式不同；Seedream、MiniMax 中转可选择上方各自的 JSON 方式，完整参数也可使用对应原生协议。MiniMax H3 带图会强制扩写，不能锁定画师串；纯文字会关闭扩写。</p></details>
               <p class="studio-note" data-field="naiRelayStatus" role="status" hidden></p>
               <label data-field="otherSizeRow">画幅<select data-field="otherSize" data-lock>
                 <option value="auto">由服务商决定</option>
@@ -125,10 +129,11 @@ export function connectionPanel(modelButtons) {
               <label>服务访问令牌（Bearer）<input data-field="comfyKey" type="password" autocomplete="off" data-lock></label>
               <p class="studio-note">用于你的服务入口认证。官方 Comfy 云账户及付费 API 节点需要另外的接入方式，不是此处的令牌。</p>
             </details>
-            <label class="studio-file">导入 API 格式工作流<input data-field="comfyImport" type="file" accept=".json,application/json" data-lock></label>
+            <label class="studio-file">导入工作流 JSON（API／普通节点图）<input data-field="comfyImport" type="file" accept=".json,application/json" data-lock></label>
+            <p class="studio-note">API 格式 JSON 可离线导入。普通节点图会读取当前服务器节点说明，仅转换能够确认的控件与连线；自定义前端控件、虚拟节点或子图无法确认时，请在 ComfyUI 导出 API 格式。本操作只读取节点说明，不会提交出图。</p>
             <button type="button" data-field="comfyDelete" data-lock>删除已保存工作流</button>
             <p class="studio-note" data-field="comfyStatus"></p>
-            <p class="studio-note" data-field="comfyCheckStatus" role="status"></p>
+            <p class="studio-note" data-field="comfyCheckStatus" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
             ${comfyProfilesMarkup()}
             <label>提示词格式<select data-field="comfyPromptMode" data-lock>
               <option value="tags">标签（适合 SDXL 等）</option>
@@ -146,13 +151,14 @@ export function connectionPanel(modelButtons) {
         </div>
       </div>
 
-      <div class="studio-group studio-stack">
+      <div class="studio-group studio-stack" data-field="visionConnectionSection">
         <h3 class="studio-group-heading">提示词 API</h3>
         <p class="studio-note">把剧情、角色档案和本轮要求整理成画面提示词。手写提示词出图时可以不配置。</p>
           <label>API 地址<input data-field="visionBase" type="url" data-lock></label>
-          <div class="studio-row studio-actions"><label class="studio-grow">视觉模型名<input data-field="visionModel" autocomplete="off" data-lock></label>
+          <div class="studio-row studio-actions"><label class="studio-grow">提示词模型名<input data-field="visionModel" autocomplete="off" data-lock></label>
             <button type="button" data-field="models" data-lock>获取模型</button></div>
-          <label>视觉 API 密钥<input data-field="visionKey" type="password" autocomplete="off" data-lock></label>
+          <label>提示词 API 密钥<input data-field="visionKey" type="password" autocomplete="off" data-lock></label>
+          <p class="studio-note">上传参考图片时，这个模型还需支持看图。</p>
           <label class="studio-check"><input data-field="useVisionPreset" type="checkbox" data-lock>正文创作使用对话补全预设</label>
           <p class="studio-note">画风提取使用独立的看图分析规则，沿用上方支持看图的连接，不带入正文创作预设。</p>
           <div class="studio-row studio-actions" data-field="visionPresetRow" hidden>
@@ -161,8 +167,8 @@ export function connectionPanel(modelButtons) {
           </div>
       </div>
 
-      <div class="studio-group studio-stack">
-        <h3 class="studio-group-heading">同人和角色资料</h3>
+      <details class="studio-group studio-stack">
+        <summary class="studio-group-heading">同人和角色资料（可选）</summary>
         <p class="studio-note">决定绘图时读取哪些人物资料。角色卡和世界书中的当前设定优先。</p>
           <label class="studio-check"><input type="checkbox" data-field="fandomEnabled" data-lock>同人作品人物联网搜索</label>
           <div class="studio-stack" data-field="fandomWorks" hidden>
@@ -178,7 +184,7 @@ export function connectionPanel(modelButtons) {
           </div>
           <label>读取多少前文<select data-field="contextCount" aria-label="前文范围" data-lock><option value="0">只读取目标楼层</option><option value="2">附带前两条 AI 回复作背景</option></select></label>
           <label class="studio-check"><input type="checkbox" data-field="useArchive" data-lock>有资料时参考 AVS 角色档案</label>
-      </div>
+      </details>
 
       <details class="studio-group studio-stack">
         <summary class="studio-group-heading">高级：任务要求与请求记录</summary>
@@ -212,9 +218,6 @@ export function connectionPanel(modelButtons) {
         <h3 class="studio-group-heading">通知与密钥</h3>
         <label class="studio-check"><input data-field="remember" type="checkbox" data-lock>在此浏览器记住密钥</label>
         <label class="studio-check"><input type="checkbox" data-field="toasts" data-lock>完成或失败时发送酒馆通知</label>
-        <div class="studio-actions">
-          <button type="button" class="studio-primary" data-field="save" data-lock>保存连接与偏好</button>
-        </div>
       </div>
       ${storageMarkup().replace('class="studio-card studio-stack"','class="studio-group studio-stack"')}`;
 }

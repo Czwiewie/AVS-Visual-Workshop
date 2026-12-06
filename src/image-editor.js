@@ -29,7 +29,7 @@ export function createImageEditor({host,field,busy=()=>false,run,connection,gene
     const controls=['editImageBack','editImageTool','editImageBrush','editImageStrength','editImageClear','editImageInstruction','editImageMake'];
     function lock(value) {for(const name of controls)field(name).disabled=value;field('editImageMask').style.pointerEvents=value?'none':'';field('editImageCancel').hidden=!value;}
     function close() {if(operating)return;current=undefined;pointer=last=undefined;++version;modal().close();}
-    async function open(row) {
+    async function open(row,initial={}) {
         if(operating||busy())throw Error('请先等待当前操作结束。');
         const config=connection(row),support=inpaintSupport(config);if(!support.supported)throw Error(support.reason);
         originalEditPrompt(row);
@@ -44,7 +44,9 @@ export function createImageEditor({host,field,busy=()=>false,run,connection,gene
             for(const name of ['editImageOriginal','editImageMask']){const canvas=field(name);canvas.width=width;canvas.height=height;}
             const original=field('editImageOriginal').getContext('2d');if(!original)throw Error('无法创建修图画布。');original.drawImage(image,0,0);
             current={row,connection:config,width,height,token};pointer=last=undefined;
-            field('editImageInstruction').value='';field('editImageTool').value='draw';field('editImageStrength').value='0.6';
+            field('editImageInstruction').value=initial.instruction??'';field('editImageTool').value='draw';field('editImageStrength').value='0.6';
+            const selection=field('editImageMask').getContext('2d');selection.clearRect(0,0,width,height);
+            if(initial.region){const [l,t,r,b]=initial.region;selection.fillStyle='rgba(255,55,75,0.5)';selection.fillRect(l/1000*width,t/1000*height,(r-l)/1000*width,(b-t)/1000*height);}
             field('editImageLabel').textContent=(row.title || row.poster?.name || '所选图片')+' · '+width+'×'+height+' · '+support.model;
             message('涂选后，原图与遮罩会一起交给编辑接口。');lock(false);
             if(!modal().open)modal().showModal();

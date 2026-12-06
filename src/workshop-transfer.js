@@ -2,13 +2,16 @@ import {validateComfyProfileList} from './comfy-profiles.js';
 import {serializeStyleProfiles} from './style-profiles.js';
 import {DRAW_BRIEF_FIELDS,readDrawBrief} from './planning.js';
 import {createGenerationCategories,GENERATION_CATEGORIES} from './generation-categories.js';
+import {normalizeNaiAdvanced,NAI_ADVANCED_SAMPLERS} from './nai-advanced.js';
+import {normalizeNaiAdjustment} from './nai-auto-parameters.js';
+import {normalizeImportedQuality,normalizeImportedQualityText,normalizeImportedRecipe} from './artist-import-state.js';
 
 const MAX_BYTES=128*1024*1024;
 const MAX_IMAGE_BYTES=16*1024*1024;
 const forbidden=new Set(['__proto__','prototype','constructor']);
-const secret=/^(?:(?:api|nai|vision|other|comfy|grok|gemini|seedream|qwen|minimax)[_-]?key|(?:access|refresh)[_-]?token|.*(?:password|authorization|secret|credential)s?|key|token)$/i;
+const secret=/^(?:(?:api|nai|vision|image|other|comfy|grok|gemini|seedream|qwen|minimax)[_-]?key|(?:access|refresh)[_-]?token|.*(?:password|authorization|secret|credential)s?|key|token)$/i;
 const arrays=new Set(['styles','artistStrings','drawingPresets','expertRecipes','comfyProfiles','comfyWorkflows','styleProfiles','connectionProfiles']);
-const maps=new Set(['artistByProtocol','styleBindings','styleProfileByCard','identityBindings','fandomByCard','recipeAccents','taskPresets']);
+const maps=new Set(['artistByProtocol','styleBindings','styleProfileByCard','identityBindings','fandomByCard','recipeAccents','taskPresets','naiAdvancedByModel']);
 const settingsKeys=new Set([
     'visionBase','visionModel','naiBase','naiModel','comfyBase','comfyPromptMode','imageProvider','otherProtocol','otherBase','otherModel','otherSize','otherReply',
     'geminiTransport','grokBase','grokModel','grokAspect','grokResolution','grokQuality','geminiBase','geminiModel','geminiAspect','geminiResolution',
@@ -17,10 +20,22 @@ const settingsKeys=new Set([
     'styles','selectedStyle','style','styleName','artistStrings','artistByProtocol','drawingPresets','expertRecipes','recipeAccents','draw','preferences',
     'taskPresets','useVisionPreset','visionPresetName','naiReference','sendNaiStyle','naiStyleReference','comicAutoScan','identityBindings','fandomByCard',
     'comfyWorkflow','comfyProfiles','activeComfyProfile','comfyWorkflows','selectedComfyWorkflow','styleProfiles','activeStyleProfile','styleBindings','styleProfileByCard',
-    'storagePreferences','galleryFilter','automaticDrawing','queuePreferences','queue','connectionProfiles','workBrief','generationCategories'
+    'storagePreferences','galleryFilter','automaticDrawing','queuePreferences','queue','connectionProfiles','workBrief','generationCategories',
+    'naiAdvanced','naiAdvancedByModel','naiAdjustment','naiImportedQuality','naiImportedQualityText'
 ]);
 const GENERATION_PERMISSION_NOTICE='已保留三类生图连接、画风与参数；密钥不随备份迁移。导入后请重新确认兼容接口包装与参考图传输方式，NAI 中转原图许可也需重新确认。';
 const record=value=>!!value && typeof value==='object' && !Array.isArray(value);
+const advancedModel=(...models)=>models.find(model=>typeof model==='string' && Object.hasOwn(NAI_ADVANCED_SAMPLERS,model));
+
+function portableNaiAdvancedMap(value) {
+    if(!record(value))throw Error('NAI 分型号高级参数须为对象。');
+    const result={};
+    for(const [model,options]of Object.entries(value)) {
+        if(!Object.hasOwn(NAI_ADVANCED_SAMPLERS,model))throw Error('NAI 高级参数包含不支持的型号。');
+        result[model]=normalizeNaiAdvanced(options,model);
+    }
+    return result;
+}
 
 function portableGenerationCategories(value) {
     const fail=()=>{throw Error('生图分类配置格式或版本无效。');};
@@ -88,9 +103,10 @@ function validateSettings(input){
                 if(key==='styles' && item.sendOriginal!==undefined && typeof item.sendOriginal!=='boolean')throw Error('参考画风原图开关须为布尔值。');
                 if(key==='styles'&&(!item.id||!item.name))throw Error('参考画风须有编号与名称。');
                 if(key==='artistStrings'&&(typeof item.positive!=='string'||!item.positive.trim()||!item.name))throw Error('画师串缺少名称或正面词。');
+                if(key==='artistStrings'&&item.importedRecipe!==undefined)item.importedRecipe=normalizeImportedRecipe(item.importedRecipe);
             }
         }
-        if(/(?:Base|Model)$/.test(key)&&typeof value!=='string')throw Error('连接字段格式无效。');
+        if(key!=='naiAdvancedByModel'&&/(?:Base|Model)$/.test(key)&&typeof value!=='string')throw Error('连接字段格式无效。');
         if(key==='geminiTransport'&&!['interactions','generateContent'].includes(value))throw Error('Gemini 图片接口设置无效。');
         if(key==='seedreamWatermark'&&!['default','on','off'].includes(value))throw Error('Seedream 水印设置格式无效。');
         if(key==='minimaxWatermark'&&!['default','on','off'].includes(value))throw Error('MiniMax 水印设置格式无效。');
@@ -104,6 +120,40 @@ function validateSettings(input){
         settings.workBrief=readDrawBrief(brief);
     }
     if(Object.hasOwn(settings,'generationCategories'))settings.generationCategories=portableGenerationCategories(settings.generationCategories);
+    // Keep the optional, model-specific banks separate from generic draw data.
+    // Old archives acquire no new defaults, and merging one model cannot erase
+    // the other model's explicitly saved settings.
+    if(Object.hasOwn(settings,'naiAdvanced'))settings.naiAdvanced=normalizeNaiAdvanced(settings.naiAdvanced,advancedModel(settings.naiModel));
+    if(Object.hasOwn(settings,'naiAdvancedByModel'))settings.naiAdvancedByModel=portableNaiAdvancedMap(settings.naiAdvancedByModel);
+    if(Object.hasOwn(settings,'naiAdjustment'))settings.naiAdjustment=normalizeNaiAdjustment(settings.naiAdjustment);
+    if(Object.hasOwn(settings,'naiImportedQuality'))settings.naiImportedQuality=normalizeImportedQuality(settings.naiImportedQuality);
+    if(Object.hasOwn(settings,'naiImportedQualityText'))settings.naiImportedQualityText=normalizeImportedQualityText(settings.naiImportedQualityText);
+    for(const recipe of settings.expertRecipes ?? [])for(const key of ['naiImportedQuality','naiImportedQualityText'])if(recipe.config?.[key]!==undefined) {
+        if(!recipe.route?.startsWith('nai-'))throw Error('配方的 NAI 来源质量参数缺少有效线路。');
+        recipe.config[key]=key==='naiImportedQuality'?normalizeImportedQuality(recipe.config[key]):normalizeImportedQualityText(recipe.config[key]);
+    }
+    for(const profile of settings.connectionProfiles ?? [])for(const key of ['naiImportedQuality','naiImportedQualityText'])if(profile.connection?.[key]!==undefined) {
+        if(profile.connection.imageProtocol!=='nai')throw Error('连接方案的 NAI 来源质量参数缺少有效线路。');
+        profile.connection[key]=key==='naiImportedQuality'?normalizeImportedQuality(profile.connection[key]):normalizeImportedQualityText(profile.connection[key]);
+    }
+    for(const recipe of settings.expertRecipes ?? [])if(recipe.config?.naiAdvanced!==undefined) {
+        const model=advancedModel(recipe.model,recipe.config.format);
+        if(!recipe.route?.startsWith('nai-') || !model)throw Error('配方的 NAI 高级参数缺少有效型号或线路。');
+        recipe.config.naiAdvanced=normalizeNaiAdvanced(recipe.config.naiAdvanced,model);
+    }
+    for(const profile of settings.connectionProfiles ?? [])if(profile.connection?.naiAdvanced!==undefined) {
+        const connection=profile.connection,model=advancedModel(connection.imageModel,connection.naiModel);
+        if(connection.imageProtocol!=='nai' || !model)throw Error('连接方案的 NAI 高级参数缺少有效型号或线路。');
+        connection.naiAdvanced=normalizeNaiAdvanced(connection.naiAdvanced,model);
+    }
+    for(const recipe of settings.expertRecipes ?? [])if(recipe.config?.naiAdjustment!==undefined) {
+        if(!recipe.route?.startsWith('nai-'))throw Error('配方的 NAI 自动调参设置缺少有效线路。');
+        recipe.config.naiAdjustment=normalizeNaiAdjustment(recipe.config.naiAdjustment);
+    }
+    for(const profile of settings.connectionProfiles ?? [])if(profile.connection?.naiAdjustment!==undefined) {
+        if(profile.connection.imageProtocol!=='nai')throw Error('连接方案的 NAI 自动调参设置缺少有效线路。');
+        profile.connection.naiAdjustment=normalizeNaiAdjustment(profile.connection.naiAdjustment);
+    }
     if(settings.comfyProfiles)validateComfyProfileList(settings.comfyProfiles);
     const styleFields=['styleProfiles','styleBindings','styleProfileByCard','activeStyleProfile'];
     if(styleFields.some(key=>Object.hasOwn(settings,key))){
@@ -191,7 +241,7 @@ export async function importWorkshopArchive({archive,current,library,mode='merge
     // Two valid libraries can exceed their limits or conflict after merging.
     // Validate the complete result before writing even a single reference image.
     const validated=validateSettings(next);
-    for(const key of ['styleProfiles','styleBindings','styleProfileByCard','activeStyleProfile'])if(Object.hasOwn(validated,key))next[key]=validated[key];
+    for(const key of ['styleProfiles','styleBindings','styleProfileByCard','activeStyleProfile','naiAdvanced','naiAdvancedByModel','naiAdjustment','naiImportedQuality','naiImportedQualityText','artistStrings','expertRecipes','connectionProfiles'])if(Object.hasOwn(validated,key))next[key]=validated[key];
     const used=imageIds(next),entries=archive.images.filter(image=>used.has(mapping.get(image.id))).map(image=>[mapping.get(image.id),image.blob]);
     let written=false;
     try{

@@ -1,3 +1,5 @@
+import {decodeComfyWorkflow} from './comfy-workflow-import.js';
+import {comfyConnectionInfo,inspectComfyWorkflowSchema,comfyHistoryState} from './comfy-connection.js';
 const COMFY_JSON_LIMIT = 2 * 1024 * 1024;
 const comfyRecord = value => value && typeof value==='object' && !Array.isArray(value);
 const comfyToken = {positive:['{{positive}}','%prompt%'],negative:['{{negative}}','%negative_prompt%']};
@@ -9,26 +11,18 @@ const hasComfyMarker = slot => Object.values(comfyToken).some(tokens=>hasToken(s
 
 function validateComfyPlaceholders(graph) {
     const allowed = new Set([...Object.values(comfyToken).flat(),...seedTokens]);
-    for (const {inputs} of Object.values(graph)) for (const value of Object.values(inputs)) {
-        if (typeof value!=='string') continue;
+    for (const {inputs} of Object.values(graph)) for (const [key,value] of Object.entries(inputs)) {
+        // Save nodes own filename formatting (e.g. %width%, %year%).
+        if (typeof value!=='string' || key==='filename_prefix') continue;
         const unsupported=[...value.matchAll(/%[a-z_][a-z\d_]*%/gi)].find(([token])=>!allowed.has(token));
         if (unsupported) throw Error('工作流包含未支持的占位符 '+unsupported[0]+'。请在 ComfyUI 中填入具体值后重新导出 API JSON。');
     }
 }
 
-function parseComfyWorkflow(raw) {
-    if (typeof raw!=='string' || raw.length>COMFY_JSON_LIMIT) throw Error('工作流 JSON 超过 2 MiB。');
-    let data;
-    try { data=JSON.parse(raw.replace(/^\uFEFF/,'')); } catch { throw Error('无法读取 ComfyUI 工作流 JSON。'); }
-    const graph = comfyRecord(data?.prompt) ? data.prompt : data;
-    if (!comfyRecord(graph) || Array.isArray(graph.nodes)) throw Error('请在 ComfyUI 导出 API 格式工作流。');
-    const nodes=Object.entries(graph);
-    if (!nodes.length || nodes.length>1000 || nodes.some(([id,node])=>
-        !/^[\w:.-]{1,100}$/.test(id) || !comfyRecord(node?.inputs) || typeof node.class_type!=='string')) {
-        throw Error('工作流缺少有效的 API 节点。');
-    }
-    validateComfyPlaceholders(graph);
-    return graph;
+function parseComfyWorkflow(raw,options) {
+    const result=decodeComfyWorkflow(raw,options);
+    validateComfyPlaceholders(result.graph);
+    return result;
 }
 
 function comfySlots(graph) {
@@ -77,8 +71,8 @@ function comfyLinkedSlots(graph,slots,keys,kind) {
     return {matches:[...new Set(matches)],hasRoots};
 }
 
-export function importComfyWorkflow(raw,name) {
-    const graph=parseComfyWorkflow(raw);
+export function importComfyWorkflow(raw,name='ComfyUI 工作流',options) {
+    const decoded=parseComfyWorkflow(raw,options),graph=decoded.graph;
     const slots=comfySlots(graph);
     const negative=comfyLinkedSlots(graph,slots,['negative','negative_prompt'],'negative');
     const positive=comfyLinkedSlots(graph,slots,['positive','positive_prompt','conditioning'],'positive');
@@ -94,7 +88,9 @@ export function importComfyWorkflow(raw,name) {
             positive.hasRoots ? [] : slots.filter(slot=>!negative.matches.includes(slot) && !namedSlot(slot.key,'negative'))),
         negative:get('negative',negative.matches),
         output:outputs.length===1 ? outputs[0] : ''};
-    return {...workflow,seed:comfySeedBinding(workflow)};
+    return {...workflow,seed:comfySeedBinding(workflow),
+        ...(decoded.source.converted?{importSource:decoded.source}:{}),
+        ...(decoded.warnings.length?{importWarnings:decoded.warnings}:{})};
 }
 
 const isComfySlotBound = (slot,binding,kind) => binding==='markers' ? hasToken(slot.value,comfyToken[kind]) :
@@ -189,13 +185,9 @@ export function buildComfyRequest(workflow,mode,prompt,draw={}) {
 }
 
 function comfyUrl(base,path,query) {
-    let url;
-    try { url=new URL(base.trim()); } catch { throw Error('请填写 ComfyUI 的 HTTP(S) 地址。'); }
-    if (!['http:','https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-        throw Error('ComfyUI 须使用有效的 HTTP(S) 地址。');
-    }
+    const url=new URL(comfyConnectionInfo(base).base);
     url.pathname=url.pathname.replace(/\/+$/,'').replace(/\/prompt$/,'')+path;
-    if (query) url.search=new URLSearchParams(query);
+    if(query)url.search=new URLSearchParams(query);
     return url;
 }
 
@@ -204,7 +196,8 @@ function comfyError(data,key) {
     const problem=node?.[1]?.errors?.[0];
     const detail=problem?.details || problem?.message || data?.error?.message || data?.message;
     const reason=typeof detail==='string' ? (key ? detail.replaceAll(key,'***') : detail).slice(0,260) : '';
-    return (node ? ' · 节点 #'+node[0] : '')+(reason ? ' · '+reason : '');
+    const output=(node ? ' · 节点 #'+node[0] : '')+(reason ? ' · '+reason : '');
+    return (key?output.replaceAll(key,'***'):output).replace(/Bearer\s+\S+/gi,'Bearer ***');
 }
 
 async function comfyFetch(base,path,key,signal,{body,query}={}) {
@@ -217,7 +210,7 @@ async function comfyFetch(base,path,key,signal,{body,query}={}) {
             credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store'
         });
     } catch (error) {
-        signal.throwIfAborted();
+        signal?.throwIfAborted();
         if (error instanceof TypeError) throw Error('浏览器无法访问 ComfyUI。请检查地址、HTTPS 与跨域设置。',{cause:error});
         throw error;
     }
@@ -264,53 +257,24 @@ export function testComfyConnection(base,key,signal) {
     return comfyConnectionProbe(base,key,signal,version=>version);
 }
 
-export function checkComfyWorkflow(base,key,workflow,signal) {
-    return comfyConnectionProbe(base,key,signal,async (version,combined)=>{
-        if (!comfyRecord(workflow?.graph) || !Object.keys(workflow.graph).length) throw Error('请先导入 ComfyUI API 格式工作流。');
-        const metadata=await comfyJson(await comfyFetch(base,'/object_info',key,combined),key);
-        if (!Object.values(metadata).some(info=>comfyRecord(info?.input))) {
-            throw Error('ComfyUI 未返回可用于检查工作流的节点信息。');
-        }
-        const issues=[], warnings=[], nodes=Object.entries(workflow.graph);
-        try { validateComfyWorkflow(workflow); }
-        catch (error) { issues.push({node:'',message:error.message}); }
+async function readComfyObjectInfo(base,key,signal) {
+    const metadata=await comfyJson(await comfyFetch(base,'/object_info',key,signal),key);
+    if(!Object.values(metadata).some(info=>comfyRecord(info?.input)))throw Error('ComfyUI 未返回可用于检查工作流的节点信息。');
+    return metadata;
+}
 
-        let hasOutput=false, allOutputFlagsKnown=true;
-        for (const [node,{class_type,inputs}] of nodes) {
-            const info=Object.hasOwn(metadata,class_type) ? metadata[class_type] : undefined;
-            if (!comfyRecord(info)) {
-                issues.push({node,message:'服务端缺少节点 '+class_type+'，或该节点未能载入。'});
-                allOutputFlagsKnown=false;
-                continue;
-            }
-            hasOutput ||= info.output_node===true;
-            allOutputFlagsKnown &&= typeof info.output_node==='boolean';
-            if (node===workflow.output && info.output_node===false && !info.has_intermediate_output) {
-                warnings.push('当前取图节点 #'+node+' 未声明为输出节点，请核对它是否会返回图片。');
-            }
-            if (!comfyRecord(info.input)) {
-                warnings.push('节点 #'+node+' 没有可用的输入说明。');
-                continue;
-            }
-            const {required={},optional={}}=info.input;
-            for (const [field,spec] of Object.entries({...optional,...required})) {
-                if (!Array.isArray(spec)) continue;
-                const [type,options]=spec;
-                if (typeof type==='string' && type.startsWith('COMFY_DYNAMIC')) continue;
-                if (!Object.hasOwn(inputs,field)) {
-                    if (required && Object.hasOwn(required,field)) issues.push({node,message:'缺少必填输入 '+field+'。'});
-                    continue;
-                }
-                const value=inputs[field];
-                const list=Array.isArray(type) ? type : type==='COMBO' && !options?.remote && !options?.multiselect ? options?.options : undefined;
-                if (typeof value==='string' && Array.isArray(list) && list.every(option=>typeof option==='string') && !list.includes(value)) {
-                    const displayValue=key ? value.replaceAll(key,'***') : value;
-                    issues.push({node,message:'输入 '+field+' 的值「'+displayValue.slice(0,100)+'」不在服务端下拉选项中。'});
-                }
-            }
-        }
-        if (allOutputFlagsKnown && !hasOutput) issues.push({node:'',message:'工作流没有服务端认可的输出节点。'});
-        return {version,nodeCount:nodes.length,issues,warnings};
+// Read-only session information. Never persist the server catalog or submit a prompt.
+export function inspectComfyServer(base,key,signal) {
+    return comfyConnectionProbe(base,key,signal,async(version,combined)=>({version,objectInfo:await readComfyObjectInfo(base,key,combined)}));
+}
+
+export function checkComfyWorkflow(base,key,workflow,signal) {
+    return comfyConnectionProbe(base,key,signal,async(version,combined)=>{
+        if(!comfyRecord(workflow?.graph) || !Object.keys(workflow.graph).length)throw Error('请先导入 ComfyUI 工作流。');
+        const objectInfo=await readComfyObjectInfo(base,key,combined);
+        const report=inspectComfyWorkflowSchema(objectInfo,workflow,{key});
+        try {validateComfyWorkflow(workflow);}catch(error){report.issues.unshift({node:'',message:error.message});}
+        return {version,...report,objectInfo};
     });
 }
 
@@ -360,6 +324,7 @@ export async function generateWithComfy(config,key,request,signal,readImage,onRe
             const result=Object.hasOwn(history,id) ? history[id] : undefined;
             if (result) {
                 const {status,outputs={}}=result;
+                const historyState=comfyHistoryState(result);
                 const messages=Array.isArray(status?.messages) ? status.messages : [];
                 if (status?.status_str==='interrupted' || messages.some(entry=>entry?.[0]==='execution_interrupted')) {
                     terminal = true;
@@ -375,14 +340,14 @@ export async function generateWithComfy(config,key,request,signal,readImage,onRe
                 const images=groups.flatMap(group=>Array.isArray(group?.images) ? group.images : []).filter(img=>
                     typeof img?.filename==='string' && ['output','temp'].includes(img.type));
                 const item=images.find(img=>img.type==='output') ?? images[0];
-                if (item) {
+                if (item && historyState.allowImages) {
                     onReceiving?.();
                     const query={filename:item.filename,subfolder:item.subfolder || '',type:item.type};
                     const downloaded=await getJobData('/view',query);
                     if (!downloaded.ok) throw Error('ComfyUI 图片下载响应 HTTP '+downloaded.status+'。');
                     return await readImage(downloaded,combined);
                 }
-                if (status?.completed || status?.status_str==='success') {
+                if (historyState.state==='success') {
                     terminal = true;
                     throw Error('ComfyUI 工作流完成但未返回图片，请核对输出节点。');
                 }

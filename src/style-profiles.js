@@ -1,5 +1,8 @@
-import {drawOptions, MODELS} from './api.js';
+import {drawOptions, MODELS, knownNaiModel} from './api.js';
 import {validateComfyWorkflow} from './comfyui.js';
+import {normalizeNaiAdvanced} from './nai-advanced.js';
+import {normalizeNaiAdjustment} from './nai-auto-parameters.js';
+import {normalizeImportedQuality,normalizeImportedQualityText} from './artist-import-state.js';
 
 export const STYLE_PROFILE_LIMIT=128;
 const protocols=new Set(['nai','openai','gemini','grok','comfy','seedream','qwen','minimax']);
@@ -88,6 +91,19 @@ export function validateStyleProfileSnapshot(raw) {
     if (c.imageProtocol==='nai' && (!MODELS.includes(c.naiModel) || c.imageProvider==='official' && !MODELS.includes(c.imageModel))) {
         throw Error('画风方案的 NovelAI 模型格式无效。');
     }
+    if (connection.imageProtocol==='nai' && c.naiAdvanced!==undefined) {
+        connection.naiAdvanced=normalizeNaiAdvanced(c.naiAdvanced,
+            knownNaiModel(connection.imageModel) ?? connection.naiModel);
+    }
+    if (connection.imageProtocol==='nai' && c.naiAdjustment!==undefined) {
+        connection.naiAdjustment=normalizeNaiAdjustment(c.naiAdjustment);
+    }
+    if (connection.imageProtocol==='nai' && c.naiImportedQuality!==undefined) {
+        connection.naiImportedQuality=normalizeImportedQuality(c.naiImportedQuality);
+    }
+    if (connection.imageProtocol==='nai' && c.naiImportedQualityText!==undefined) {
+        connection.naiImportedQualityText=normalizeImportedQualityText(c.naiImportedQualityText);
+    }
     if (c.imageProtocol==='comfy') {
         if (!object(c.comfyWorkflow)) throw Error('请先选择 ComfyUI 工作流，再保存画风方案。');
         const serialized=JSON.stringify(c.comfyWorkflow);
@@ -175,13 +191,18 @@ export function assertStyleProfileAvailable(snapshot,settings) {
     return value;
 }
 
-// Automatic bindings carry drawing choices only. Full route/model/workflow and
-// reference settings stay with the current connection; full profiles are explicit.
+// Automatic bindings carry drawing choices and explicit NAI source options only.
+// The user's auto/manual mode, route/model/workflow and references stay current;
+// a complete profile may restore its saved mode only through explicit application.
 export function applyBoundStyleParameters(current,bound) {
     const base=validateStyleProfileSnapshot(current),saved=validateStyleProfileSnapshot(bound);
     if (parameterKey(base)!==parameterKey(saved)) throw Error('绑定参数不属于当前画风或生图线路。');
+    const connection={...base.connection};
+    if(connection.imageProtocol==='nai')for(const key of ['naiAdvanced','naiImportedQuality','naiImportedQualityText']) {
+        if(saved.connection[key]!==undefined)connection[key]=saved.connection[key];
+    }
     const accent=saved.accent ?? base.accent;
-    return {...base,draw:{...saved.draw,seed:base.draw.seed,count:base.draw.count},...(accent?{accent}:{})};
+    return {...base,connection,draw:{...saved.draw,seed:base.draw.seed,count:base.draw.count},...(accent?{accent}:{})};
 }
 
 export function serializeStyleProfiles(settings) {

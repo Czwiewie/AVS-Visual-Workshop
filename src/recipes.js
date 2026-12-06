@@ -2,6 +2,9 @@ import {drawOptions, MODELS, knownNaiModel} from './api.js';
 import {nativeImageOptions, NATIVE_IMAGE_PROVIDERS} from './image-providers.js';
 import {NAI_REFERENCE_DEFAULTS} from './nai-reference.js';
 import {validateReferenceSettings} from './style-profiles.js';
+import {normalizeNaiAdvanced} from './nai-advanced.js';
+import {normalizeNaiAdjustment} from './nai-auto-parameters.js';
+import {normalizeImportedQuality,normalizeImportedQualityText} from './artist-import-state.js';
 
 export const RECIPE_ROUTES = {'nai-official':'NovelAI 官方', 'nai-compatible':'NovelAI 兼容',
     openai:'OpenAI 兼容', gemini:'Gemini Nano Banana', grok:'Grok Imagine',seedream:'Seedream',qwen:'Qwen-Image',minimax:'MiniMax'};
@@ -35,6 +38,10 @@ export function readRecipe(raw) {
                 strength45:clampRecipeOption(precise.strength45,NAI_REFERENCE_DEFAULTS.strength45,1) || NAI_REFERENCE_DEFAULTS.strength45,
                 fidelity45:clampRecipeOption(precise.fidelity45,NAI_REFERENCE_DEFAULTS.fidelity45,1),
                 strength5:clampRecipeOption(precise.strength5,NAI_REFERENCE_DEFAULTS.strength5,5) || NAI_REFERENCE_DEFAULTS.strength5}};
+        if(value.naiAdvanced!==undefined)config.naiAdvanced=normalizeNaiAdvanced(value.naiAdvanced,format);
+        if(value.naiAdjustment!==undefined)config.naiAdjustment=normalizeNaiAdjustment(value.naiAdjustment);
+        if(value.naiImportedQuality!==undefined)config.naiImportedQuality=normalizeImportedQuality(value.naiImportedQuality);
+        if(value.naiImportedQualityText!==undefined)config.naiImportedQualityText=normalizeImportedQualityText(value.naiImportedQualityText);
 
         if(value.naiRelayTransport!==undefined) {
             if(!['native','stream','generations'].includes(value.naiRelayTransport))throw Error('配方的NAI中转端点类型无效。');
@@ -71,6 +78,10 @@ export function snapshotRecipe(name,connection,draw,style) {
     const route = recipeRoute(connection);
     const p = connection.imageProtocol;
     const config = p === 'nai' ? {format:connection.naiModel,draw,precise:connection.naiReference,
+        ...(connection.naiAdvanced!==undefined?{naiAdvanced:connection.naiAdvanced}:{}),
+        ...(connection.naiAdjustment!==undefined?{naiAdjustment:connection.naiAdjustment}:{}),
+        ...(connection.naiImportedQuality!==undefined?{naiImportedQuality:connection.naiImportedQuality}:{}),
+        ...(connection.naiImportedQualityText!==undefined?{naiImportedQualityText:connection.naiImportedQualityText}:{}),
         ...(connection.naiRelayTransport?{naiRelayTransport:connection.naiRelayTransport}:{}),...(connection.naiRelayPayload?{naiRelayPayload:connection.naiRelayPayload}:{}),
         ...(connection.referenceSettings!==undefined?{referenceSettings:connection.referenceSettings}:{})}
         : {aspect:connection[p+'Aspect'], resolution:connection[p+'Resolution'], quality:connection.grokQuality,watermark:connection[p+'Watermark'],

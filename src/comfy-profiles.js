@@ -27,6 +27,22 @@ function workflowSnapshot(workflow,name) {
         value[key]=workflow[key];
     }
     value.seed=comfySeedBinding(value);
+    if(workflow.importSource!==undefined) {
+        const source=workflow.importSource,plain=source && typeof source==='object' && !Array.isArray(source) && [Object.prototype,null].includes(Object.getPrototypeOf(source));
+        const allowed=['version','format','filename','nodeCount','converted','ignoredNodes'];
+        if(!plain || Object.getOwnPropertySymbols(source).length || Object.entries(Object.getOwnPropertyDescriptors(source)).some(([key,d])=>
+            !allowed.includes(key) || !d.enumerable || !Object.hasOwn(d,'value')) || source.version!==1 ||
+            !['api','ui'].includes(source.format) || !Number.isSafeInteger(source.nodeCount) || source.nodeCount<1 || source.nodeCount>1000 ||
+            typeof source.converted!=='boolean' || source.converted!==(source.format==='ui') ||
+            source.ignoredNodes!==undefined && (!Array.isArray(source.ignoredNodes) || source.ignoredNodes.length>1000 || source.ignoredNodes.some(id=>typeof id!=='string' || !/^[\w:.-]{1,100}$/.test(id))) || source.filename!==undefined && (typeof source.filename!=='string' || source.filename.length>300)) {
+            throw Error('工作流导入来源说明无效。');
+        }
+        value.importSource=clone(source);
+    }
+    if(workflow.importWarnings!==undefined) {
+        if(!Array.isArray(workflow.importWarnings) || workflow.importWarnings.length>1000 || workflow.importWarnings.some(row=>typeof row!=='string' || row.length>2000))throw Error('工作流导入提示无效。');
+        value.importWarnings=[...workflow.importWarnings];
+    }
     return value;
 }
 

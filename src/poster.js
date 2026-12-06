@@ -3,7 +3,7 @@ import {NATIVE_IMAGE_PROVIDERS, nativeImageOptions} from './image-providers.js';
 import {SHOT_ROLE_LIMITS} from './shots.js';
 import {normalizeSceneStructure} from './scene-structure.js';
 
-export const POSTER_BRIEF_LIMIT = 400;
+export const POSTER_BRIEF_LIMIT = 16000;
 
 export function posterCharacters(summary) {
     return (summary?.characters ?? []).filter(person => {
@@ -30,10 +30,27 @@ export function posterCharacter(summary, id) {
     return {...listed,facts,worn};
 }
 
-export function posterOptions(connection, draw) {
+export function posterOptions(connection, draw, design) {
     const options = {...draw,count:1};
     const protocol = connection.imageProtocol;
-    if (protocol==='nai') Object.assign(options,{width:832,height:1216});
+    if(design?.aspect){
+        const aspect=design.aspect,ratio=aspect==='landscape'?1.5:aspect==='square'?1:2/3;
+        if(protocol==='nai'){
+            if(connection.naiAdjustment)connection={...connection,naiParameterContext:{kind:'poster',aspect:ratio}};
+            else Object.assign(options,aspect==='landscape'?{width:1216,height:832}:aspect==='square'?{width:1024,height:1024}:{width:832,height:1216});
+        }else if(Object.hasOwn(NATIVE_IMAGE_PROVIDERS,protocol)){
+            const {aspects}=nativeImageOptions(protocol,connection.imageModel),choices=aspects??[];
+            const error=s=>{const [w,h]=s.split(':').map(Number);return Math.abs(Math.log(w/h/ratio));};
+            if(choices.length)connection={...connection,[protocol+'Aspect']:choices.reduce((a,b)=>error(a)<error(b)?a:b)};
+        }else if(protocol!=='comfy'){
+            const large=['seedream-json','minimax-json'].includes(connection.openaiReferenceMode);
+            connection={...connection,otherSize:connection.openaiReferenceMode==='grok-json'?'auto':
+                aspect==='square'?(large?'2048x2048':'1024x1024'):aspect==='landscape'?(large?'2496x1664':'1536x1024'):(large?'1664x2496':'1024x1536')};
+        }
+        return {connection:{...connection,planningDraw:options},draw:options};
+    }
+    if(protocol==='nai' && connection.naiAdjustment)connection={...connection,naiParameterContext:{kind:'poster',aspect:832/1216}};
+    else if (protocol==='nai') Object.assign(options,{width:832,height:1216});
     else if (Object.hasOwn(NATIVE_IMAGE_PROVIDERS,protocol)) {
         const {aspects} = nativeImageOptions(protocol,connection.imageModel);
         if (aspects.includes('2:3')) connection = {...connection,[protocol+'Aspect']:'2:3'};
