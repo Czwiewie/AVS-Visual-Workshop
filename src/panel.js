@@ -14,6 +14,7 @@ import {imageEditorMarkup} from './image-editor.js';
 import {vibeMarkup} from './vibe-view.js';
 import {POSTER_BRIEF_LIMIT} from './poster.js';
 import {REVISION_LIMIT} from './revision.js';
+import {studioIcon} from './studio-icons.js';
 
 export const STUDIO_PAGES = {
     draw:'剧情插画', comic:'剧情漫画', poster:'角色海报', prompts:'提示词与参数', tasks:'任务清单',
@@ -107,16 +108,16 @@ function artistPanelMarkup() {
 
 export function workshopPanel(samplers) {
     const tabButtons = Object.entries(STUDIO_GROUPS).map(([key,{label,entry}]) =>
-        `<button type="button" data-tab="${entry}" data-group="${key}" aria-pressed="false">${label}</button>`).join('');
+        `<button type="button" data-tab="${entry}" data-group="${key}" aria-pressed="false">${studioIcon(key)}<span>${label}</span></button>`).join('');
     const creationButtons = Object.entries({draw:'插画',comic:'漫画',poster:'海报',prompts:'提示词',tasks:'任务'}).map(([key,label])=>
-        `<button type="button" data-tab="${key}" data-subtab="true" aria-pressed="false">${label}</button>`).join('');
+        `<button type="button" data-tab="${key}" data-subtab="true" aria-pressed="false">${studioIcon(key)}<span>${label}</span></button>`).join('');
     const sizes = Object.entries(CANVASES).map(([key,label]) =>
         `<option value="${key}">${label} · ${key.replace('x',' × ')}</option>`).join('');
     const samplerOptions = Object.entries(samplers).map(([key,label]) => `<option value="${key}">${label}</option>`).join('');
     const modelButtons = Object.entries(MODEL_NAMES).map(([id, label]) =>
         `<button type="button" data-nai-model="${id}" aria-pressed="false" data-lock>${label}</button>`).join('');
     return `
-    <header><h2>AVS 视觉工坊</h2><button type="button" data-field="close">关闭</button></header>
+    <header class="studio-brand-header"><div class="studio-brand"><span class="studio-brand-mark" aria-hidden="true">${studioIcon('create')}</span><div><h2>AVS 视觉工坊</h2><p class="studio-brand-caption">VISUAL WORKSHOP <span>R1.6.0</span></p></div></div><button type="button" class="studio-close" data-field="close" aria-label="关闭视觉工坊" title="关闭">${studioIcon('close')}</button></header>
     <nav class="studio-nav" aria-label="视觉工坊主分类">${tabButtons}</nav>
     <nav class="studio-subnav" data-field="creationNav" aria-label="创作类型">${creationButtons}</nav>
     <div class="studio-scroll" data-field="scroll">
@@ -632,6 +633,7 @@ export function workshopPanel(samplers) {
         <progress data-field="progress" max="1" aria-label="生图任务进度"></progress>
       </div>
       <p data-field="status" role="status" aria-live="polite"></p>
+      <div class="studio-action-dock" data-field="actionDock" aria-label="当前页面主要操作"></div>
       <div class="studio-row studio-actions">
         <button type="button" class="studio-primary studio-grow" data-field="make" data-lock>一键画当前回复</button>
         <button type="button" data-field="retryDrawing" data-lock hidden>用现有草稿重试</button>

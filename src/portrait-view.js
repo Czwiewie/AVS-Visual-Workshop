@@ -1,5 +1,6 @@
 import {PORTRAIT_FIELDS,PORTRAIT_REFERENCE_TYPES,PORTRAIT_PLAN_FIELDS,portraitDraftKey,portraitDesign,portraitPlanValues,editPortraitPlan,referenceSignature} from './portrait-project.js';
 import {createReferenceSelector} from './reference-selection.js';
+import {studioIcon} from './studio-icons.js';
 
 export function portraitWorkbenchMarkup(){
     return `<div class="studio-stack" data-field="portraitWorkbench">
@@ -9,7 +10,7 @@ export function portraitWorkbenchMarkup(){
       <p data-field="portraitWardrobeStatus" class="studio-note"></p>
       <details class="studio-card"><summary>分项编辑镜头、姿势、光影与造型</summary><div class="studio-stack">${Object.entries(PORTRAIT_FIELDS).map(([key,label])=>`<label>${label}<textarea rows="2" data-portrait-design="${key}" data-lock placeholder="填写的内容优先保留；留空由 AI 设计"></textarea></label>`).join('')}</div></details>
       <h4>参考图片 · 每项可多张</h4>
-      <div class="studio-reference-entries">${Object.entries(PORTRAIT_REFERENCE_TYPES).map(([key,label])=>`<label class="studio-reference-entry"><strong>${label}</strong><span>添加图片 · 可多张</span><input type="file" accept="image/png,image/jpeg,image/webp,image/avif" multiple data-portrait-upload="${key}" aria-label="${label}参考图片，可多张" data-lock></label>`).join('')}</div>
+      <div class="studio-reference-entries">${Object.entries(PORTRAIT_REFERENCE_TYPES).map(([key,label])=>`<label class="studio-reference-entry">${studioIcon(key)}<strong>${label}</strong><span>添加图片 · 可多张</span><input type="file" accept="image/png,image/jpeg,image/webp,image/avif" multiple data-portrait-upload="${key}" aria-label="${label}参考图片，可多张" data-lock></label>`).join('')}</div>
       <details class="studio-reference-help"><summary>参考图用法与容量</summary><p class="studio-note">同图可复用到多个分类；综合入口可自由指定任意内容、整体场景或人物替换。涂选只用于提取，不修改原图或角色档案。最多 24 个参考任务、总原图 96 MiB，单图 16 MiB。</p></details>
       <div class="studio-stack" data-field="portraitReferences"></div>
       <button type="button" class="studio-primary" data-field="portraitAnalyze" data-lock>分析并预览提示词 · 不生图</button>
@@ -126,7 +127,7 @@ export function createPortraitView({host,field,library,scope,person,busy,run,uni
         signal.throwIfAborted();if(!isCurrent())throw Error('写真草稿已改变，请重新分析。');
         if(result.conflicts?.length){field('portraitAnalysisStatus').textContent='请在要求或参考卡片中明确以下冲突后重试：\n'+result.conflicts.join('\n');return;}
         t.draft.result=result;t.draft.originalPlan=structuredClone(result.plan);t.draft.resultRevision=revision;t.draft.analysisDirty=false;await save(t);paintPlan(t);await prepare(signal);
-        if(valid(t))field('portraitPreview').scrollIntoView?.({block:'start',behavior:'smooth'});
+        if(valid(t))field('portraitPreview').scrollIntoView?.({block:'start',behavior:host.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
     }
     async function prepare(signal){
         const t=current;if(!valid(t)||!t.draft.result?.plan)throw Error('请先分析得到海报方案。');
@@ -153,7 +154,7 @@ export function createPortraitView({host,field,library,scope,person,busy,run,uni
             const t=current;if(!ready(t))throw Error('请先分析并浏览当前线路的最终提示词。');await onGenerate(t.prepared,signal);availability();
         });
     }
-    return {bind,activate,availability,canGenerate:()=>ready(current),snapshot(){if(!ready(current))throw Error('请先分析并浏览本次海报提示词。');return structuredClone({design:current.prepared.design??current.draft.design,result:current.draft.result,
+    return {bind,activate,availability,canGenerate:()=>ready(current),primaryAction(){if(ready(current))return 'posterMake';return valid(current)&&current.draft.result?.plan&&!current.draft.analysisDirty?'portraitRecompile':'portraitAnalyze';},snapshot(){if(!ready(current))throw Error('请先分析并浏览本次海报提示词。');return structuredClone({design:current.prepared.design??current.draft.design,result:current.draft.result,
         style:current.prepared.style,draw:current.prepared.draw,referenceSettings:current.prepared.connection?.referenceSettings});},
         dispose(){++epoch;selector.dispose();for(const url of current?.urls??[])host.URL.revokeObjectURL(url);current=undefined;}};
 }

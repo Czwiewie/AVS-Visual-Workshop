@@ -68,10 +68,11 @@ import {reviewArtwork} from './api.js';
 import {createArtReview} from './art-review.js';
 import {styleImagePreference,wantsStyleImage} from './request-style-trace.js';
 import {creationReadiness} from './creation-readiness.js';
+import {createWorkspaceLayout} from './workspace-layout.js';
 
 export function installStudio(host, owner, kind, css) {
     const {document, Option, MutationObserver, Image, URL} = host;
-    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.5.2';
+    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.6.0';
     const existing = host[slot];
     if (existing) {
         const order = version.localeCompare(existing.version ?? '', 'en', {numeric:true});
@@ -185,6 +186,7 @@ export function installStudio(host, owner, kind, css) {
         const connection=readConnections({vision:true});if(!connection.visionKey||!connection.visionModel)throw Error('请配置支持读图的视觉提示词 API。');
         return reviewArtwork(connection,await raster(row.blob,1200),{plan:row.requestPlan,design:row.posterDesign},signal);
     };
+    const workspaceLayout=createWorkspaceLayout({host,field,page:()=>activePage,busy:()=>!!job,portraitAction:()=>portraitView.primaryAction()});
     const comicReview=createArtReview({document,field,prefix:'comic',getCurrent:()=>comicView.imageForEdit(),analyze:artworkReview,
         edit:(row,initial)=>imageEditor.open(row,initial),run,busy:()=>!!job,status:setStatus});
     const posterReview=createArtReview({document,field,prefix:'poster',getCurrent:()=>{
@@ -229,7 +231,7 @@ export function installStudio(host, owner, kind, css) {
     function schedulePreparation() {
         if(!preparationMounted||preparationPending||disposed)return;
         preparationPending=true;
-        host.queueMicrotask(()=>{preparationPending=false;if(!disposed)syncPreparation();});
+        host.queueMicrotask(()=>{preparationPending=false;if(!disposed){syncPreparation();workspaceLayout.refresh();}});
     }
     function syncPreparation() {
         if(!preparationMounted)return;
@@ -1919,6 +1921,7 @@ export function installStudio(host, owner, kind, css) {
     }
     function go(page, posterId) {
         if(!Object.hasOwn(STUDIO_PAGES,page))page='draw';
+        dialog.dataset.activePage=page;
         if(page!==activePage&&!job)field('status').textContent='';
         const enteringComic = page === 'comic' && activePage !== 'comic';
         activePage = page;
@@ -3928,6 +3931,7 @@ export function installStudio(host, owner, kind, css) {
             listeners.push(() => (events.eventSource.off ?? events.eventSource.removeListener)?.call(events.eventSource,event,handler));
         }
         initializeWorkbench();
+        workspaceLayout.mount();
         preparationMounted=true;
         dialog.addEventListener('input',schedulePreparation);
         dialog.addEventListener('change',schedulePreparation);
@@ -3941,7 +3945,7 @@ export function installStudio(host, owner, kind, css) {
         },true);
         field('creationSetup').onclick=()=>openPreparation(preparationState().missing[0]);
         field('setupBack').onclick=field('styleBack').onclick=()=>go(lastCreationKind);
-        for(const button of dialog.querySelectorAll('[data-connection-jump]'))button.onclick=()=>field(button.dataset.connectionJump).scrollIntoView({block:'start',behavior:'smooth'});
+        for(const button of dialog.querySelectorAll('[data-connection-jump]'))button.onclick=()=>field(button.dataset.connectionJump).scrollIntoView({block:'start',behavior:host.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
         go('draw');
     }
     function open() {
@@ -3990,7 +3994,7 @@ export function installStudio(host, owner, kind, css) {
         close() { if (dialog?.open) dialog.close(); },
         dispose() {
             if (disposed) return;
-            disposed = true; job?.abort('user'); observer?.disconnect(); feedback.dispose();portraitView.dispose();
+            disposed = true; job?.abort('user'); observer?.disconnect(); workspaceLayout.dispose();feedback.dispose();portraitView.dispose();
             for (const remove of listeners) remove();
             if (previewUrl) URL.revokeObjectURL(previewUrl);
             if (posterUrl) URL.revokeObjectURL(posterUrl);

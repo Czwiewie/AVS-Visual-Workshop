@@ -13,7 +13,7 @@ export function createAcademyFeedback(host) {
         return new Promise(resolve => {
             const opener = document.activeElement;
             const dialog = document.createElement('dialog');
-            dialog.className = 'avs-academy-confirm';
+            dialog.className = 'avs-academy-confirm avs-studio-feedback';
             dialog.setAttribute('aria-labelledby', 'avs-academy-confirm-title');
             dialog.setAttribute('aria-describedby', 'avs-academy-confirm-message');
             dialog.innerHTML = `<header><h2 id="avs-academy-confirm-title"></h2></header>
@@ -49,7 +49,7 @@ export function createAcademyFeedback(host) {
         return new Promise(resolve => {
             const opener = document.activeElement;
             const dialog = document.createElement('dialog');
-            dialog.className = 'avs-academy-confirm avs-academy-picker';
+            dialog.className = 'avs-academy-confirm avs-academy-picker avs-studio-feedback';
             dialog.setAttribute('aria-labelledby','avs-academy-picker-title');
             dialog.innerHTML = `<header><h2 id="avs-academy-picker-title"></h2></header>
                 <label class="avs-picker-search">筛选<input type="search" autocomplete="off"></label>
@@ -107,7 +107,7 @@ export function createAcademyFeedback(host) {
         removeToast();
         const level = ['success','warning','error'].includes(type) ? type : 'info';
         const box = document.createElement('aside');
-        box.className = 'avs-academy-toast';
+        box.className = 'avs-academy-toast avs-studio-feedback';
         box.dataset.level = level;
         box.setAttribute('role',level === 'error' ? 'alert' : 'status');
         box.setAttribute('popover','manual');
