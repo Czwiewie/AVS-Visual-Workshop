@@ -57,8 +57,18 @@ function pythonNumber(value,integer) {
     const number=Number(text.replaceAll('_',''));return Number.isFinite(number)?number:NaN;
 }
 
+// Only the builtin upload widgets can reference input files omitted from the catalog.
+function uploadedImageQuery(classType,field,options,value) {
+    if(!['LoadImage','LoadImageMask'].includes(classType) || field!=='image' || options.image_upload!==true)return undefined;
+    if(typeof value!=='string' || !value || value.length>2001 || /[\u0000-\u001f\u007f\\[\]:%]/.test(value) || value.includes('..'))return null;
+    const parts=value.split('/');
+    if(parts.some(part=>!part.trim() || part==='.' || part==='..'))return null;
+    const filename=parts.pop(),subfolder=parts.join('/');
+    return {type:'input',filename,subfolder};
+}
+
 /** Read-only evidence from /object_info. Unknown/dynamic types remain server-owned. */
-export function inspectComfyWorkflowSchema(metadata,workflow,{key=''}={}) {
+export function inspectComfyWorkflowSchema(metadata,workflow,{key='',imageChecks}={}) {
     if(!record(metadata) || !Object.values(metadata).some(info=>record(info?.input)))fail('ComfyUI 未返回可用于检查工作流的节点信息。');
     const graph=workflow?.graph;
     if(!record(graph) || !Object.keys(graph).length)fail('请先导入 ComfyUI API 格式工作流。');
@@ -106,7 +116,12 @@ export function inspectComfyWorkflowSchema(metadata,workflow,{key=''}={}) {
             const literal=record(value)&&own(value,'__value__')?value.__value__:value;
             if(typeof literal==='string' && /\{\{seed\}\}|%seed%/.test(literal) && ['INT','FLOAT'].includes(type))continue;
             if(enums) {
-                if(!enums.some(item=>Object.is(item,literal)))add(id,field,'输入 '+field+' 的值「'+String(literal).slice(0,100)+'」不在服务端下拉选项中。',knownCustom(info));
+                if(enums.some(item=>Object.is(item,literal)))continue;
+                const query=uploadedImageQuery(node.class_type,field,options,literal);
+                if(query===undefined)add(id,field,'输入 '+field+' 的值「'+String(literal).slice(0,100)+'」不在服务端下拉选项中。',knownCustom(info));
+                else if(query===null)add(id,field,'图片输入必须是安全的 input 相对文件名。');
+                else if(imageChecks)imageChecks.push({node:redact(id,key),field,query});
+                else add(id,field,'此图片不在目录列表中，需向服务端核对 input 文件。',true);
             } else if(type==='INT' || type==='FLOAT') {
                 const numeric=pythonNumber(literal,type==='INT');
                 if(!Number.isFinite(numeric)){add(id,field,'输入 '+field+' 不能转换为有限的 '+type+' 数值。',knownCustom(info));continue;}

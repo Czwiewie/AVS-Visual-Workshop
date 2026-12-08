@@ -3,6 +3,7 @@ import {FANDOM_WORK_TYPES} from './fandom.js';
 import {TASK_PRESETS, TASK_PRESET_LIMIT} from './task-presets.js';
 import {comfyProfilesMarkup} from './comfy-profiles-view.js';
 import {storageMarkup} from './storage-view.js';
+import {gptCapabilityMarkup} from './gpt-capabilities.js';
 
 function nativeImageConnection(protocol) {
     const provider = NATIVE_IMAGE_PROVIDERS[protocol];
@@ -50,7 +51,16 @@ export function connectionPanel(modelButtons) {
         <div class="studio-actions"><button type="button" class="studio-primary" data-field="save" data-lock>保存连接与偏好</button><button type="button" data-field="setupBack" data-lock>返回创作</button></div>
         <nav class="studio-setup-shortcuts" aria-label="连接设置顺序"><button type="button" data-connection-jump="imageConnectionSection">1 生图连接</button><button type="button" data-connection-jump="visionConnectionSection">2 提示词 API</button></nav>
       </div>
-      <div class="studio-group studio-stack" data-field="imageConnectionSection">
+      <nav class="studio-local-nav" aria-label="设置分类"><button type="button" data-settings-tab="connections" aria-pressed="true">连接</button><button type="button" data-settings-tab="preferences" aria-pressed="false">创作偏好</button><button type="button" data-settings-tab="theme" aria-pressed="false">主题与显示</button><button type="button" data-settings-tab="data" aria-pressed="false">数据管理</button></nav>
+      <div data-field="themeSettings" data-settings-category="theme" hidden>
+        <label>工坊动效<select data-field="motionPreference" aria-describedby="avs-workshop-motion-status"><option value="system">跟随系统</option><option value="reduce">减少动效</option><option value="full">保留动效</option></select></label>
+        <p class="studio-note" id="avs-workshop-motion-status" data-field="motionStatus" role="status"></p>
+      </div>
+      <section class="studio-group studio-stack" data-settings-category="connections" aria-label="连接与能力自检">
+        <button type="button" data-field="checkConnection" data-lock aria-controls="avs-connection-evidence">检查连接</button>
+        <div id="avs-connection-evidence" class="studio-stack" data-field="connectionEvidence" aria-live="polite" hidden></div>
+      </section>
+      <div class="studio-group studio-stack" data-field="imageConnectionSection" data-settings-category="connections">
         <h3 class="studio-group-heading">生图连接</h3>
         <p class="studio-note">选择本轮生图类目，配置对应的连接。NovelAI 官方与中转在同一类目中管理。</p>
         ${generationCategoryNavigation('设置')}
@@ -61,6 +71,10 @@ export function connectionPanel(modelButtons) {
           </select></label>
         <div class="studio-stack studio-generation-pane" data-generation-pane="nai">
           <h4 class="studio-group-heading">NovelAI 连接</h4>
+          <label>已保存接入点<select data-field="naiEndpoint" data-lock></select></label>
+          <label>接入点名称<input data-field="naiEndpointName" type="text" maxlength="60" autocomplete="off" data-lock></label>
+          <div class="studio-actions"><button type="button" data-field="naiEndpointSave" data-lock>保存此接入点</button><button type="button" data-field="naiEndpointNew" data-lock>新增中转接入点</button></div>
+          <p class="studio-note" data-field="naiEndpointStatus" role="status"></p>
           <label>服务来源<select data-field="naiService" data-lock><option value="official">NovelAI 官方</option><option value="relay">NovelAI 中转</option></select></label>
         <fieldset class="studio-models" data-field="naiModelRow">
           <legend data-field="naiModelLabel">生图模型</legend>
@@ -109,6 +123,7 @@ export function connectionPanel(modelButtons) {
                 <option value="b64_json">Base64（服务商支持时）</option>
               </select></label>
               <small data-field="gptReplyNote" hidden>GPT Image 使用服务商默认回图格式。</small>
+              ${gptCapabilityMarkup()}
             </div>
             ${nativeImageConnection('grok')}
             ${nativeImageConnection('gemini')}
@@ -124,6 +139,7 @@ export function connectionPanel(modelButtons) {
             <label>ComfyUI 地址<input data-field="comfyBase" type="url" placeholder="http://192.168.1.20:8188" data-lock></label>
             <p class="studio-note">连接已经运行的自部署 ComfyUI。手机访问电脑时填电脑的局域网地址，127.0.0.1 指当前浏览器所在设备。服务需允许局域网访问及酒馆网页跨域读取。</p>
             <button type="button" data-field="comfyTest" data-lock>检查连接与工作流</button>
+            <button type="button" data-field="comfyMappingTools" data-lock>节点绑定与图片上传</button>
             <details class="studio-card">
               <summary>认证（可选）</summary>
               <label>服务访问令牌（Bearer）<input data-field="comfyKey" type="password" autocomplete="off" data-lock></label>
@@ -151,7 +167,7 @@ export function connectionPanel(modelButtons) {
         </div>
       </div>
 
-      <div class="studio-group studio-stack" data-field="visionConnectionSection">
+      <div class="studio-group studio-stack" data-field="visionConnectionSection" data-settings-category="connections">
         <h3 class="studio-group-heading">提示词 API</h3>
         <p class="studio-note">把剧情、角色档案和本轮要求整理成画面提示词。手写提示词出图时可以不配置。</p>
           <label>API 地址<input data-field="visionBase" type="url" data-lock></label>
@@ -167,8 +183,9 @@ export function connectionPanel(modelButtons) {
           </div>
       </div>
 
-      <details class="studio-group studio-stack">
+      <details class="studio-group studio-stack" data-settings-category="preferences" hidden>
         <summary class="studio-group-heading">同人和角色资料（可选）</summary>
+        <button type="button" data-field="sourceSelectionTools">选择卡片、世界书与辅助资料</button>
         <p class="studio-note">决定绘图时读取哪些人物资料。角色卡和世界书中的当前设定优先。</p>
           <label class="studio-check"><input type="checkbox" data-field="fandomEnabled" data-lock>同人作品人物联网搜索</label>
           <div class="studio-stack" data-field="fandomWorks" hidden>
@@ -186,8 +203,9 @@ export function connectionPanel(modelButtons) {
           <label class="studio-check"><input type="checkbox" data-field="useArchive" data-lock>有资料时参考 AVS 角色档案</label>
       </details>
 
-      <details class="studio-group studio-stack">
+      <details class="studio-group studio-stack" data-settings-category="preferences" hidden>
         <summary class="studio-group-heading">高级：任务要求与请求记录</summary>
+          <button type="button" data-field="promptSettingsTools">提示词任务设置</button>
         <p class="studio-note">需要调整提取方式或排查接口问题时再展开，不影响日常一键绘图。</p>
           <details class="studio-card studio-stack">
             <summary>专业知识与审美指导</summary>
@@ -214,10 +232,11 @@ export function connectionPanel(modelButtons) {
           </details>
       </details>
 
-      <div class="studio-group studio-stack">
+      <div class="studio-group studio-stack" data-settings-category="preferences" hidden>
         <h3 class="studio-group-heading">通知与密钥</h3>
         <label class="studio-check"><input data-field="remember" type="checkbox" data-lock>在此浏览器记住密钥</label>
         <label class="studio-check"><input type="checkbox" data-field="toasts" data-lock>完成或失败时发送酒馆通知</label>
       </div>
-      ${storageMarkup().replace('class="studio-card studio-stack"','class="studio-group studio-stack"')}`;
+      <div data-settings-category="data" hidden>${storageMarkup().replace('class="studio-card studio-stack"','class="studio-group studio-stack"')}<section class="studio-group studio-stack"><h4 class="studio-group-heading">系统记录与版本</h4><div class="studio-row"><button type="button" data-field="openSystemDiagnostics">导出诊断记录</button><button type="button" data-field="openVersionInfo">本机版本与手动更新检查</button></div></section></div>
+      <p class="studio-note studio-about-line"><button type="button" data-field="aboutVersion">关于与版本</button></p>`;
 }

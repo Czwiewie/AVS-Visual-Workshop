@@ -1,5 +1,6 @@
 import {decodeComfyWorkflow} from './comfy-workflow-import.js';
 import {comfyConnectionInfo,inspectComfyWorkflowSchema,comfyHistoryState} from './comfy-connection.js';
+import {comfyReadHold,comfyReadHttpError,comfyReadPaused,readAcceptedComfyTask} from './comfy-read-backoff.js';
 const COMFY_JSON_LIMIT = 2 * 1024 * 1024;
 const comfyRecord = value => value && typeof value==='object' && !Array.isArray(value);
 const comfyToken = {positive:['{{positive}}','%prompt%'],negative:['{{negative}}','%negative_prompt%']};
@@ -25,7 +26,7 @@ function parseComfyWorkflow(raw,options) {
     return result;
 }
 
-function comfySlots(graph) {
+export function comfySlots(graph) {
     return Object.entries(graph).flatMap(([node,{inputs,class_type,_meta}]) => Object.entries(inputs).flatMap(([key,value])=>{
         if (typeof value!=='string' || (!textKeys.test(key) && !Object.values(comfyToken).some(tokens=>hasToken(value,tokens)))) return [];
         return [{id:JSON.stringify([node,key]),node,key,value,
@@ -93,7 +94,7 @@ export function importComfyWorkflow(raw,name='ComfyUI 工作流',options) {
         ...(decoded.warnings.length?{importWarnings:decoded.warnings}:{})};
 }
 
-const isComfySlotBound = (slot,binding,kind) => binding==='markers' ? hasToken(slot.value,comfyToken[kind]) :
+export const isComfySlotBound = (slot,binding,kind) => binding==='markers' ? hasToken(slot.value,comfyToken[kind]) :
     !hasComfyMarker(slot) && (slot.id===binding || JSON.stringify([slot.node])===binding);
 
 function comfySeeds(graph) {
@@ -200,13 +201,13 @@ function comfyError(data,key) {
     return (key?output.replaceAll(key,'***'):output).replace(/Bearer\s+\S+/gi,'Bearer ***');
 }
 
-async function comfyFetch(base,path,key,signal,{body,query}={}) {
+async function comfyFetch(base,path,key,signal,{body,query,method=body?'POST':'GET'}={}) {
     const headers={};
     if (body) headers['Content-Type']='application/json';
     if (key) headers.Authorization='Bearer '+key;
     try {
         return await fetch(comfyUrl(base,path,query),{
-            method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,headers,signal,
+            method,body:body?JSON.stringify(body):undefined,headers,signal,
             credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store'
         });
     } catch (error) {
@@ -272,43 +273,60 @@ export function checkComfyWorkflow(base,key,workflow,signal) {
     return comfyConnectionProbe(base,key,signal,async(version,combined)=>{
         if(!comfyRecord(workflow?.graph) || !Object.keys(workflow.graph).length)throw Error('请先导入 ComfyUI 工作流。');
         const objectInfo=await readComfyObjectInfo(base,key,combined);
-        const report=inspectComfyWorkflowSchema(objectInfo,workflow,{key});
+        const imageChecks=[];
+        const report=inspectComfyWorkflowSchema(objectInfo,workflow,{key,imageChecks});
+        const checked=new Map();
+        for(const {node,field,query} of imageChecks) {
+            const target=JSON.stringify(query);
+            if(!checked.has(target)) {
+                let message;
+                try {
+                    // Native /view accepts HEAD. Probe metadata only, never download or execute the image.
+                    const response=await comfyFetch(base,'/view',key,combined,{method:'HEAD',query});
+                    if(response.status===404)message='服务端 input 中找不到该图片。';
+                    else if(response.status!==200 || !/^image\//i.test(response.headers.get('content-type')??'')) {
+                        message='未能核实服务端 input 图片（HTTP '+response.status+' 或响应类型无效）。';
+                    }
+                } catch {
+                    combined.throwIfAborted();
+                    message='未能核实服务端 input 图片，请检查连接及 /view 的 HEAD 支持。';
+                }
+                checked.set(target,message);
+            }
+            const message=checked.get(target);
+            if(message)report.issues.push({node,field,message});
+        }
         try {validateComfyWorkflow(workflow);}catch(error){report.issues.unshift({node:'',message:error.message});}
         return {version,...report,objectInfo};
     });
 }
 
-async function getComfyJobData(base,path,key,signal,retryMs,query) {
-    const transientStatuses=[408,500,502,503,504];
-    for (let attempt=0;;attempt++) {
-        let response;
-        try {
-            response=await comfyFetch(base,path,key,signal,{query});
-        } catch (error) {
-            if (!(error.cause instanceof TypeError) || attempt>=2) throw error;
-        }
-        if (response && (!transientStatuses.includes(response.status) || attempt>=2)) return response;
-        void response?.body?.cancel().catch(()=>{});
-        await waitComfyPoll(signal,retryMs*(attempt+1));
-    }
+function acceptedComfyJson(response) {
+    if(response.ok)return comfyJson(response);
+    void response.body?.cancel().catch(()=>{});
+    throw comfyReadHttpError(response.status,[401,403].includes(response.status)?
+        '请核对原 ComfyUI 连接与认证后取回。':'无法读取原任务，请核对原连接后按任务 ID 取回。');
 }
 
-export async function generateWithComfy(config,key,request,signal,readImage,onReceiving,pollMs=1000,taskId) {
-    const timed=AbortSignal.timeout(900000);
+export async function generateWithComfy(config,key,request,signal,readImage,onReceiving,pollMs=1000,taskId,readBudget={}) {
+    const bound=(value,maximum)=>Number.isSafeInteger(value)&&value>0?Math.min(maximum,value):maximum;
+    const timeoutMs=bound(readBudget.timeoutMs,900000),maxRetryMs=bound(readBudget.maxRetryMs,15000);
+    const deadline=performance.now()+timeoutMs,timed=AbortSignal.timeout(timeoutMs);
     const combined=signal ? AbortSignal.any([signal,timed]) : timed;
+    if(config.recoveryOnly && (typeof taskId!=='string' || !/^[\w-]{1,120}$/.test(taskId)))throw Error('没有已受理的任务 ID，无法取回。');
     let id = taskId;
     let terminal = false;
     let submissionPending = false;
     try {
-        const getJobData=(path,query)=>getComfyJobData(config.imageBase,path,key,combined,Math.min(250,pollMs),query);
         let submissionError = '';
         if (id == null) {
             comfyUrl(config.imageBase,'/prompt');
             config.onRequest?.('image','/prompt',request.body,request.styleTrace);
             combined.throwIfAborted();
+            await config.onSubmissionStart?.();
             submissionPending = true;
             const response=await comfyFetch(config.imageBase,'/prompt',key,combined,{body:request.body});
-            if (!response.ok && response.status<500) submissionPending = false;
+            if (!response.ok && response.status<500) {submissionPending = false;await config.onSubmissionRejected?.(response.status);}
             const submitted=await comfyJson(response,key);
             id=submitted.prompt_id;
             submissionError = comfyError(submitted,key);
@@ -318,10 +336,29 @@ export async function generateWithComfy(config,key,request,signal,readImage,onRe
             throw Error('ComfyUI 未返回可确认的任务编号'+(submissionError || '。'));
         }
         submissionPending = false;
+        await config.onTaskAccepted?.(id);
+        const historyPath='/history/'+encodeURIComponent(id);
+        const hold=await comfyReadHold(comfyUrl(config.imageBase,historyPath).href);
+        const getJobData=(path,query)=>readAcceptedComfyTask(
+            ()=>comfyFetch(config.imageBase,path,key,combined,{query,method:'GET'}),
+            {signal:combined,assertCurrent:config.assertRecoveryCurrent,hold,maxRetryMs,timeoutMs,
+                remaining:()=>deadline-performance.now(),wait:waitComfyPoll});
         while (true) {
             combined.throwIfAborted();
-            const history=await comfyJson(await getJobData('/history/'+encodeURIComponent(id)),key);
+            const history=await acceptedComfyJson(await getJobData(historyPath));
             const result=Object.hasOwn(history,id) ? history[id] : undefined;
+            if (!result && config.recoveryOnly) {
+                // Current ComfyUI exposes a read-only status for exactly this ID.
+                const response=await getJobData('/api/jobs/'+encodeURIComponent(id));
+                if(response.status===404) {
+                    const info=await response.json().catch(()=>null);
+                    if(info?.error==='Job not found')throw Error('原 ComfyUI 任务已不在当前服务的队列或历史中，无法取回。');
+                    config.onTaskWaiting?.('该服务未提供可核对的任务状态，正在继续检查原任务历史。');
+                } else {
+                    await acceptedComfyJson(response);
+                    config.onTaskWaiting?.('原 ComfyUI 任务尚未返回图片，仍在等候原编号。');
+                }
+            }
             if (result) {
                 const {status,outputs={}}=result;
                 const historyState=comfyHistoryState(result);
@@ -333,7 +370,7 @@ export async function generateWithComfy(config,key,request,signal,readImage,onRe
                 const last=messages.findLast(entry=>entry?.[0]==='execution_error')?.[1];
                 if (status?.status_str==='error' || last) {
                     terminal = true;
-                    throw Error('ComfyUI 工作流执行失败'+comfyError({message:last?.exception_message},key));
+                    throw Error('ComfyUI 工作流执行失败'+(config.recoveryOnly?'。':comfyError({message:last?.exception_message},key)));
                 }
                 const selected=request.comfy.workflow.output;
                 const groups=selected ? [outputs[selected]] : Object.values(outputs);
@@ -344,7 +381,10 @@ export async function generateWithComfy(config,key,request,signal,readImage,onRe
                     onReceiving?.();
                     const query={filename:item.filename,subfolder:item.subfolder || '',type:item.type};
                     const downloaded=await getJobData('/view',query);
-                    if (!downloaded.ok) throw Error('ComfyUI 图片下载响应 HTTP '+downloaded.status+'。');
+                    if (!downloaded.ok) {
+                        void downloaded.body?.cancel().catch(()=>{});
+                        throw comfyReadHttpError(downloaded.status,'原任务图片暂不可读，请按原任务 ID 取回。');
+                    }
                     return await readImage(downloaded,combined);
                 }
                 if (historyState.state==='success') {
@@ -357,7 +397,7 @@ export async function generateWithComfy(config,key,request,signal,readImage,onRe
     } catch(error) {
         const failure = submissionPending ? Error('ComfyUI 提交状态未知，任务可能已经进入队列。请先在 ComfyUI 检查队列和历史；再次提交可能重复生成。') :
             signal?.aborted ? Error(id ? '已停止等待，ComfyUI 任务仍可取回。':'已取消等待。') :
-            timed.aborted ? Error('等待 ComfyUI 超过 15 分钟'+(id ? ' · 任务 '+id : '。')) : error;
+            timed.aborted ? (id?comfyReadPaused('deadline',{timeoutMs}):Error('等待 ComfyUI 超过本轮总预算。')) : error;
         if (submissionPending) failure.comfySubmissionUnknown = true;
         if (id && !terminal) failure.comfyTask = id;
         throw failure;

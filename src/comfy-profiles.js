@@ -1,4 +1,5 @@
 import {comfySeedBinding,comfyWorkflowChoices,importComfyWorkflow} from './comfyui.js';
+import {copyComfyFamilySeal} from './comfy-family-templates.js';
 
 export const COMFY_PROFILE_LIMIT=50;
 const clone=value=>structuredClone(value);
@@ -27,6 +28,7 @@ function workflowSnapshot(workflow,name) {
         value[key]=workflow[key];
     }
     value.seed=comfySeedBinding(value);
+    if(workflow.simpleFamily!==undefined)value.simpleFamily=copyComfyFamilySeal(workflow);
     if(workflow.importSource!==undefined) {
         const source=workflow.importSource,plain=source && typeof source==='object' && !Array.isArray(source) && [Object.prototype,null].includes(Object.getPrototypeOf(source));
         const allowed=['version','format','filename','nodeCount','converted','ignoredNodes'];

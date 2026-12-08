@@ -1,3 +1,4 @@
+import {comicFontStack} from './manga-lettering.js';
 const comicLetterFont = '"Noto Sans CJK SC","Noto Sans SC","Microsoft YaHei",sans-serif';
 const comicLetterWeights = {dialogue:'700',thought:'600',caption:'600',sfx:'italic 700'};
 
@@ -51,7 +52,7 @@ function comicWrap(ctx,text,width) {
 }
 
 function measureComicLetter(ctx,entry,size,width) {
-    const font = comicLetterWeights[entry.type]+' '+size+'px '+comicLetterFont;
+    const font = comicLetterWeights[entry.type]+' '+size+'px '+(entry.font?comicFontStack(entry.font):comicLetterFont);
     ctx.font = font;
     const lines = comicWrap(ctx,entry.text,width);
     const step = Math.ceil(size*1.42), pad = Math.ceil(size*0.36)+3;

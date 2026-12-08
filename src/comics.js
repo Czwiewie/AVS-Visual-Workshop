@@ -4,10 +4,15 @@ import {normalizeScenePlan} from './planning.js';
 import {prepareIdentityRoles} from './identity.js';
 import {nativeImageOptions, NATIVE_IMAGE_PROVIDERS} from './image-providers.js';
 import {mangaLetterOptions,layoutMangaLetters,mangaMarginLetters,paintMangaLetters} from './manga-lettering.js';
+import {normalizeComicCells,pageGeometry} from './comic-layout.js';
+import {comicPageEffects,paintComicEffects} from './comic-colour.js';
+import {comicPageDecorations,comicPageSurface,validComicForegroundBlob,validComicForegroundPixels} from './comic-page-layers.js';
+import {loadComicFontAssets,usedComicFontIds} from './comic-font-assets.js';
 
 const comicGrid = (rows,columns) => Array.from({length:rows*columns},(_,i) =>
     [i%columns/columns,Math.floor(i/columns)/rows,1/columns,1/rows]);
 export const COMIC_LAYOUTS = {
+    page:{name:'单格 · 整页',cells:[[0,0,1,1]]},
     story:{name:'三格 · 大图开场',cells:[[0,0,1,0.5],[0,0.5,0.5,0.5],[0.5,0.5,0.5,0.5]]},
     two:{name:'两格 · 上下大图',cells:comicGrid(2,1)},
     four:{name:'四格 · 双列',cells:comicGrid(2,2)},
@@ -27,11 +32,18 @@ const comicString = (value,max) => typeof value === 'string' ? Array.from(value.
 
 export function comicSpec(layout,pages,options={}) {
     const n = Number(pages);
-    if (!Object.hasOwn(COMIC_LAYOUTS,layout) || ![1,2,3].includes(n)) throw Error('请选择画格版式和页数。');
-    const cells = COMIC_LAYOUTS[layout].cells.map(cell=>[...cell]);
+    const local=['images','whole-page'].includes(options.sourceMode),book=options.longForm===true;
+    if (!Object.hasOwn(COMIC_LAYOUTS,layout) || !Number.isInteger(n)||n<1||n>((local||book)?240:3)) throw Error('请选择画格版式和页数。');
+    const cells = options.customCells?normalizeComicCells(options.customCells):COMIC_LAYOUTS[layout].cells.map(cell=>[...cell]);
     if(options.readingDirection==='rtl')cells.sort((a,b)=>a[1]-b[1]||b[0]-a[0]);
-    if (cells.length*n > 12) throw Error('一次最多规划 12 格。请选择较少页数或格数。');
-    return {layout,pages:n,cells,count:cells.length*n,...(options.readingDirection?{readingDirection:options.readingDirection==='rtl'?'rtl':'ltr',
+    if (cells.length*n > ((local||book)?240:12)) throw Error(local||book?'一份漫画最多240格，请另存下一册。':'一次最多规划 12 格。请选择较少页数或格数。');
+    const size=pageGeometry(options);
+    const pageDecorations=comicPageDecorations(options.pageDecorations,n,size);
+    return {layout,pages:n,cells,count:cells.length*n,pageWidth:size.width,pageHeight:size.height,
+        ...(Object.keys(pageDecorations).length?{pageDecorations}:{}),
+        ...(options.fontAssets?.length?{fontAssets:options.fontAssets}:{}),
+        sourceMode:options.sourceMode??'panels',longForm:book,artColour:options.artColour??'original',renderEffects:options.renderEffects,pageEffects:options.pageEffects,
+        ...(options.readingDirection?{readingDirection:options.readingDirection==='rtl'?'rtl':'ltr',
         letteringStyle:options.letteringStyle==='subtitle'?'subtitle':'manga',letterFlow:options.letterFlow==='horizontal'?'horizontal':'vertical'}:{})};
 }
 
@@ -45,21 +57,26 @@ export function comicFingerprint(record){
     const base=[record.layout,record.pages,record.panels.map(panel=>[panel.id,panel.scene,panel.letters])];
     if(record.documentVersion||record.panels.some(p=>p.continuity||p.artNeedsUpdate))base.push({readingDirection:record.readingDirection,letterFlow:record.letterFlow,letteringStyle:record.letteringStyle,
         continuity:record.panels.map(p=>[p.id,p.continuity??'',!!p.artNeedsUpdate])});
+    if(record.documentVersion>=3)base.push({sourceMode:record.sourceMode,customCells:record.customCells,pageWidth:record.pageWidth,pageHeight:record.pageHeight,
+        geometry:record.panels.map(p=>[p.id,p.frame,p.crop,p.fit,p.clipPolygon,p.textBaked])});
+    if(record.pageDecorations&&Object.keys(record.pageDecorations).length)base.push({pageDecorations:record.pageDecorations});
     return JSON.stringify(base);
 }
 
 export function comicPageAsset(record,page,id=record.historyId) {
-    const {layout,cells}=comicSpec(record.layout,record.pages,record);
+    const spec=comicSpec(record.layout,record.pages,record),{layout,cells}=spec;
     const first=page*cells.length;
-    const content=JSON.stringify([layout,record.readingDirection,record.letteringStyle,record.letterFlow,record.panels.slice(first,first+cells.length)
-        .map(panel=>[panel.imageId,panel.letters,panel.letterAreas])]);
+    const fields=[layout,record.readingDirection,record.letteringStyle,record.letterFlow,record.customCells,record.pageWidth,record.pageHeight,comicPageEffects(record,page),record.panels.slice(first,first+cells.length)
+        .map(panel=>[panel.imageId,panel.letters,panel.letterAreas,panel.letteringAvoid,panel.frame,panel.crop,panel.fit,panel.clipPolygon,panel.textBaked,panel.empty])];
+    if(spec.pageDecorations?.[page])fields.push(comicPageSurface(spec,page));
+    const content=JSON.stringify(fields);
     let hash=0x811c9dc5;
     for (let i=0;i<content.length;i++) hash=Math.imul(hash^content.charCodeAt(i),0x01000193);
     return 'comic:'+id+':'+page+':'+(hash>>>0).toString(16);
 }
 
-export function comicLettering(raw) {
-    if (!Array.isArray(raw) || raw.length > COMIC_MAX_TEXTS) throw Error('一格最多有四条文字。');
+export function comicLettering(raw,limit=COMIC_MAX_TEXTS) {
+    if (!Array.isArray(raw) || raw.length > limit) throw Error(limit===COMIC_MAX_TEXTS?'一格最多有四条文字。':'这一页的文字过多，请拆页；原文未截断。');
     return raw.map(entry => {
         if (!Object.hasOwn(COMIC_TEXT_TYPES,entry?.type) || !Object.hasOwn(COMIC_TEXT_ANCHORS,entry?.anchor)) {
             throw Error('漫画文字需要有效的类型与位置。');
@@ -115,11 +132,11 @@ function nearestComicAspect(candidates,ratio) {
     return candidates.reduce((best,candidate) => error(candidate) < error(best) ? candidate : best);
 }
 
-function comicCellRect([x,y,w,h]) {
-    const width = COMIC_PAGE_WIDTH-2*COMIC_INSET+COMIC_GAP;
-    const height = COMIC_PAGE_HEIGHT-2*COMIC_INSET+COMIC_GAP;
+function comicCellRect([x,y,w,h],spec={},origin={x:0,y:0}) {
+    const width = (spec.pageWidth??COMIC_PAGE_WIDTH)-2*COMIC_INSET+COMIC_GAP;
+    const height = (spec.pageHeight??COMIC_PAGE_HEIGHT)-2*COMIC_INSET+COMIC_GAP;
     return {
-        x:Math.round(COMIC_INSET+x*width), y:Math.round(COMIC_INSET+y*height),
+        x:origin.x+Math.round(COMIC_INSET+x*width), y:origin.y+Math.round(COMIC_INSET+y*height),
         width:Math.round(w*width-COMIC_GAP), height:Math.round(h*height-COMIC_GAP)
     };
 }
@@ -147,21 +164,24 @@ export function comicPanelOptions(connection,draw,cell,index) {
     return {connection:config,draw:options};
 }
 
-function fitComicArt(frame,image) {
-    const scale = Math.min(frame.width/image.naturalWidth,frame.height/image.naturalHeight);
-    const width = image.naturalWidth*scale, height = image.naturalHeight*scale;
-    return {x:frame.x+(frame.width-width)/2,y:frame.y+(frame.height-height)/2,width,height};
+function fitComicArt(frame,image,panel={}) {
+    const [cx,cy,cw,ch]=panel.crop??[0,0,1,1];
+    const sw=image.naturalWidth*cw,sh=image.naturalHeight*ch;
+    const scale = (panel.fit==='cover'?Math.max:Math.min)(frame.width/sw,frame.height/sh);
+    const width = sw*scale, height = sh*scale;
+    return {x:frame.x+(frame.width-width)/2,y:frame.y+(frame.height-height)/2,width,height,
+        source:{x:cx*image.naturalWidth,y:cy*image.naturalHeight,width:sw,height:sh}};
 }
 
-function layoutComicArt(ctx,frame,image,letters,areas) {
+function layoutComicArt(ctx,frame,image,letters,areas,panel={}) {
     const inside = letters.filter(entry=>entry.anchor!=='margin');
     const outside = letters.filter(entry=>entry.anchor==='margin' && entry.text?.trim());
     const margin = outside.length ? comicMarginLetters(ctx,frame,outside) : {height:0,rows:[]};
-    const art = fitComicArt({...frame,height:frame.height-margin.height},image);
+    const art = fitComicArt({...frame,height:frame.height-margin.height},image,panel);
     const rows = placeComicLetters(ctx,art,inside,areas);
     if (rows) return {art,rows:[...rows,...margin.rows]};
     const fallback = comicMarginLetters(ctx,frame,letters);
-    return {art:fitComicArt({...frame,height:frame.height-fallback.height},image),rows:fallback.rows};
+    return {art:fitComicArt({...frame,height:frame.height-fallback.height},image,panel),rows:fallback.rows};
 }
 
 async function comicImage(host,blob) {
@@ -174,8 +194,67 @@ async function comicImage(host,blob) {
     } finally { host.URL.revokeObjectURL(url); }
 }
 
+function overlapRect(a,b) {
+    const x=Math.max(a.x,b.x),y=Math.max(a.y,b.y);
+    const width=Math.min(a.x+a.width,b.x+b.width)-x,height=Math.min(a.y+a.height,b.y+b.height)-y;
+    return width>0&&height>0?{x,y,width,height}:undefined;
+}
+
+function sourceBoxes(boxes,image,art,frame) {
+    const {source}=art,scaleX=art.width/source.width,scaleY=art.height/source.height;
+    const bounds=overlapRect(art,frame);
+    if(!bounds)return [];
+    return (Array.isArray(boxes)?boxes:[]).slice(0,48).flatMap(box=>{
+        if(!Array.isArray(box)||box.length!==4||!box.every(n=>Number.isFinite(n)&&n>=0&&n<=1000)||box[2]<=box[0]||box[3]<=box[1])return [];
+        const [x,y,right,bottom]=box;
+        const rect={x:art.x+(x/1000*image.naturalWidth-source.x)*scaleX,y:art.y+(y/1000*image.naturalHeight-source.y)*scaleY,
+            width:(right-x)/1000*image.naturalWidth*scaleX,height:(bottom-y)/1000*image.naturalHeight*scaleY};
+        const visible=overlapRect(rect,bounds);
+        return visible?[visible]:[];
+    });
+}
+
+const foregroundLabel=layer=>layer.name?.trim()||layer.assetId;
+async function paintForeground(host,ctx,surface,loadImage,safety,strict) {
+    const warnings=[],missing=new Set(),{trim}=surface;
+    for(const layer of surface.layers){
+        let image;
+        try{
+            const blob=await loadImage(layer.assetId);
+            if(!validComicForegroundBlob(blob))throw Error();
+            image=await comicImage(host,blob);
+            if(!validComicForegroundPixels(image.naturalWidth,image.naturalHeight))throw Error();
+        }catch{
+            if(strict)throw Error('无法读取前景素材「'+foregroundLabel(layer)+'」（'+layer.assetId+'）。请补回本地素材或调整图层后再导出，原稿未更改。');
+            missing.add(layer.assetId);
+            continue;
+        }
+        const [x,y,w,h]=layer.frame,frame={x:trim.x+x*trim.width,y:trim.y+y*trim.height,width:w*trim.width,height:h*trim.height};
+        const art=fitComicArt(frame,image,layer),painted=overlapRect(frame,art);
+        const facePanels=[],protectedPanels=[],letterPanels=[],excluded=[];
+        for(const known of safety){
+            for(const [boxes,list] of [[known.faces,facePanels],[known.manual,protectedPanels]]){
+                const visible=boxes.map(box=>overlapRect(painted,box)).filter(Boolean);
+                if(visible.length){list.push(known.panelId);excluded.push(...visible);}
+            }
+            if(known.letters.some(row=>overlapRect(painted,row.bounds??row)))letterPanels.push(known.panelId);
+        }
+        if(facePanels.length||protectedPanels.length||letterPanels.length)warnings.push({id:layer.id,facePanels,protectedPanels,letterPanels});
+        ctx.save();
+        ctx.beginPath();ctx.rect(frame.x,frame.y,frame.width,frame.height);ctx.clip();
+        for(const box of excluded){
+            // Subtract each protected box independently so overlapping protections remain a union.
+            ctx.beginPath();ctx.rect(frame.x,frame.y,frame.width,frame.height);ctx.rect(box.x,box.y,box.width,box.height);ctx.clip('evenodd');
+        }
+        const crop=art.source;
+        ctx.drawImage(image,crop.x,crop.y,crop.width,crop.height,art.x,art.y,art.width,art.height);
+        ctx.restore();
+    }
+    return {warnings,missing:[...missing]};
+}
+
 export async function drawComicPage(host,canvas,spec,page,panels,loadImage,strict=false) {
-    const pageWidth = COMIC_PAGE_WIDTH, pageHeight = COMIC_PAGE_HEIGHT;
+    const surface=comicPageSurface(spec,page),{trim}=surface;
     const first = page*spec.cells.length;
     const cells = panels.slice(first,first+spec.cells.length);
     const images = await Promise.all(cells.map(async panel => {
@@ -183,56 +262,85 @@ export async function drawComicPage(host,canvas,spec,page,panels,loadImage,stric
         const blob = await loadImage(panel.imageId);
         return blob ? comicImage(host,blob) : null;
     }));
-    if (strict && (images.length !== spec.cells.length || images.some(image=>!image))) throw Error('请先生成这页的全部画格。');
-    canvas.width = pageWidth; canvas.height = pageHeight;
-    const ctx = canvas.getContext('2d',{alpha:false});
+    const fontIds=usedComicFontIds(cells);if(fontIds.length)await loadComicFontAssets(host,spec.fontAssets??[],fontIds);
+    if (strict && (images.length !== spec.cells.length || cells.some((panel,index)=>!images[index]&&!panel.empty))) throw Error('请先为这页的全部画格放入图片、生成，或将空格设为留白。');
+    canvas.width = surface.width; canvas.height = surface.height;
+    const ctx = canvas.getContext('2d',{alpha:true});
     if (!ctx) throw Error('当前浏览器无法绘制漫画页。');
     ctx.fillStyle = '#fff';
-    ctx.fillRect(0,0,pageWidth,pageHeight);
-    const hitMap=[];
+    ctx.fillRect(trim.x,trim.y,trim.width,trim.height);
+    const hitMap=[],letterLayers=[],safety=[];
     spec.cells.forEach((cell,index) => {
-        const frame = comicCellRect(cell);
-        const {x,y,width,height} = frame;
         const panel = cells[index];
-        const letters = panel?.letters ?? [];
+        const frame = comicCellRect(panel?.frame??cell,spec,trim);
+        const {x,y,width,height} = frame;
+        const letters = panel?.textBaked?[]:panel?.letters ?? [];
+        const areas=panel?.letteringAvoid?.length?{faces:[],bodies:[],props:[],spaces:[],...panel.letterAreas,
+            props:[...(panel.letterAreas?.props??[]),...panel.letteringAvoid]}:panel?.letterAreas;
         const image = images[index];
         if (image) {
-            let {art,rows} = layoutComicArt(ctx,frame,image,spec.letteringStyle==='manga'?[]:letters,panel.letterAreas);
+            let {art,rows} = layoutComicArt(ctx,frame,image,spec.letteringStyle==='manga'?[]:letters,areas,panel);
             if(spec.letteringStyle==='manga'){
-                rows=layoutMangaLetters(ctx,art,letters,panel.letterAreas,{...spec,characters:panel.scene.characters});
+                rows=layoutMangaLetters(ctx,art,letters,areas,{...spec,characters:panel.scene.characters});
                 if(rows===null){
                     const margin=mangaMarginLetters(ctx,frame,letters,{...spec,characters:panel.scene.characters});
-                    art=fitComicArt({...frame,height:Math.max(1,frame.height-margin.height)},image);
+                    art=fitComicArt({...frame,height:Math.max(1,frame.height-margin.height)},image,panel);
                     rows=margin.rows.map(row=>({...row,y:row.y+frame.height-margin.height}));
                 }
             }
+            const clipped=panel.fit==='cover'||panel.clipPolygon;
+            if(clipped&&ctx.save&&ctx.clip){
+                ctx.save();ctx.beginPath();
+                if(panel.clipPolygon){panel.clipPolygon.forEach(([px,py],i)=>i?ctx.lineTo(frame.x+px*frame.width,frame.y+py*frame.height):ctx.moveTo(frame.x+px*frame.width,frame.y+py*frame.height));ctx.closePath();}
+                else ctx.rect(frame.x,frame.y,frame.width,frame.height);
+                ctx.clip();
+            }
             ctx.fillStyle = COMIC_ART_EDGE;
             ctx.fillRect(x,y,width,height);
-            ctx.drawImage(image,art.x,art.y,art.width,art.height);
-            if(spec.letteringStyle==='manga')paintMangaLetters(ctx,rows);else paintComicLetters(ctx,rows);
+            const crop=art.source;
+            if(panel.crop)ctx.drawImage(image,crop.x,crop.y,crop.width,crop.height,art.x,art.y,art.width,art.height);
+            else ctx.drawImage(image,art.x,art.y,art.width,art.height);
+            if(clipped&&ctx.restore&&ctx.clip)ctx.restore();
+            // Page art and lettering are separate layers. A later overlapping
+            // frame must never erase text from an earlier frame.
+            letterLayers.push({rows,manga:spec.letteringStyle==='manga'});
             hitMap.push({panelId:panel.id,art,frame,rows});
+            if(surface.layers.length){
+                const faces=[...(areas?.faces??[]),...(areas?.subjects??[]).map(row=>row.face).filter(Boolean)];
+                safety.push({panelId:panel.id,faces:sourceBoxes(faces,image,art,frame),manual:sourceBoxes(panel.letteringAvoid,image,art,frame),letters:rows});
+            }
         } else {
-            ctx.fillStyle = '#eaf3fc';
+            ctx.fillStyle = panel?.empty?'#fff':'#eaf3fc';
             ctx.fillRect(x,y,width,height);
             ctx.font = '600 34px sans-serif';
             ctx.fillStyle = '#395b7c';
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
-            ctx.fillText('第 '+(first+index+1)+' 格',x+24,y+height/2);
-            paintComicLetters(ctx,comicMarginLetters(ctx,frame,letters).rows);
+            if(!panel?.empty)ctx.fillText('第 '+(first+index+1)+' 格',x+24,y+height/2);
+            const rows=comicMarginLetters(ctx,frame,letters).rows;
+            letterLayers.push({rows,manga:false});
             hitMap.push({panelId:panel?.id,frame,art:frame,rows:[]});
+            if(surface.layers.length&&rows.length)safety.push({panelId:panel?.id,faces:[],manual:[],letters:rows});
         }
     });
+    paintComicEffects(ctx,trim.width,trim.height,comicPageEffects(spec,page),trim);
+    if(surface.layers.length){
+        const result=await paintForeground(host,ctx,surface,loadImage,safety,strict);
+        hitMap.missingForeground=result.missing;
+        hitMap.foregroundWarnings=result.warnings;
+    }
+    for(const layer of letterLayers)if(layer.manga)paintMangaLetters(ctx,layer.rows);else paintComicLetters(ctx,layer.rows);
     return hitMap;
 }
 
 export async function comicPageBlob(host,spec,page,panels,loadImage,strict=false) {
     const canvas=host.document.createElement('canvas');
-    await drawComicPage(host,canvas,spec,page,panels,async id=>{
+    const hitMap=await drawComicPage(host,canvas,spec,page,panels,async id=>{
         const blob=await loadImage(id);
         if (!blob) throw Error('无法读取已生成的漫画画格，请重新打开作品或重画该格。');
         return blob;
     },strict);
+    if(hitMap.missingForeground?.length)throw Error('缺少前景素材：'+hitMap.missingForeground.join('、')+'。请补回本地素材或调整图层，原稿未更改。');
     const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
     if (!blob) throw Error('浏览器未能合成漫画页 PNG。');
     return blob;

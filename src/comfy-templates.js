@@ -3,7 +3,7 @@ import {importComfyWorkflow,validateComfyWorkflow} from './comfyui.js';
 const NODE_TYPES=['CheckpointLoaderSimple','EmptyLatentImage','CLIPTextEncode','KSampler','VAEDecode','SaveImage'];
 const record=value=>value && typeof value==='object' && !Array.isArray(value);
 
-function stringOptions(metadata,node,key) {
+export function comfyStringOptions(metadata,node,key) {
     const inputs=metadata[node]?.input;
     const spec=inputs?.required?.[key] ?? inputs?.optional?.[key];
     if (!Array.isArray(spec)) return [];
@@ -16,12 +16,12 @@ export function comfySimpleCatalog(metadata,version='') {
     if (!record(metadata)) throw Error('ComfyUI 未返回有效的节点清单。');
     const missing=NODE_TYPES.filter(type=>!record(metadata[type]?.input));
     if (missing.length) throw Error('简易模式需要这些标准节点：'+missing.join('、')+'。请检查服务器节点。');
-    const checkpoints=stringOptions(metadata,'CheckpointLoaderSimple','ckpt_name');
-    const samplers=stringOptions(metadata,'KSampler','sampler_name');
-    const schedulers=stringOptions(metadata,'KSampler','scheduler');
+    const checkpoints=comfyStringOptions(metadata,'CheckpointLoaderSimple','ckpt_name');
+    const samplers=comfyStringOptions(metadata,'KSampler','sampler_name');
+    const schedulers=comfyStringOptions(metadata,'KSampler','scheduler');
     if (!checkpoints.length) throw Error('服务器没有公布可用的 Checkpoint 模型。请先安装兼容的 SD1.5 / SDXL 模型，或使用专家工作流。');
     if (!samplers.length || !schedulers.length) throw Error('服务器没有公布标准采样器或调度器选项，请使用专家工作流。');
-    return {version,checkpoints,samplers,schedulers,loras:stringOptions(metadata,'LoraLoader','lora_name'),metadata};
+    return {version,checkpoints,samplers,schedulers,loras:comfyStringOptions(metadata,'LoraLoader','lora_name'),metadata};
 }
 
 function endpoint(base,path) {
@@ -32,7 +32,7 @@ function endpoint(base,path) {
     return url;
 }
 
-export async function loadComfySimpleCatalog(base,key='',signal,fetcher=globalThis.fetch) {
+export async function loadComfySimpleServer(base,key='',signal,fetcher=globalThis.fetch) {
     const timeout=AbortSignal.timeout(10000);
     const combined=signal?AbortSignal.any([signal,timeout]):timeout;
     const get=async path=>{
@@ -49,13 +49,18 @@ export async function loadComfySimpleCatalog(base,key='',signal,fetcher=globalTh
         if (!record(stats.system) || !Array.isArray(stats.devices)) throw Error('此地址没有返回有效的 ComfyUI 系统信息。');
         const metadata=await get('/object_info');
         combined.throwIfAborted();
-        return comfySimpleCatalog(metadata,stats.system.comfyui_version || '');
+        return {metadata,version:stats.system.comfyui_version || ''};
     } catch(error) {
         signal?.throwIfAborted();
         if (timeout.aborted) throw Error('读取 ComfyUI 模型超时。');
         if (error instanceof TypeError) throw Error('浏览器无法读取 ComfyUI。请检查地址、HTTPS 和跨域设置。');
         throw error;
     }
+}
+
+export async function loadComfySimpleCatalog(base,key='',signal,fetcher=globalThis.fetch) {
+    const {metadata,version}=await loadComfySimpleServer(base,key,signal,fetcher);
+    return comfySimpleCatalog(metadata,version);
 }
 
 function number(value,min,max,label,integer=false) {
