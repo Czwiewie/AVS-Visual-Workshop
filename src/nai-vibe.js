@@ -171,7 +171,7 @@ export async function exportNaiVibes(items,{bundle=true}={}) {
 }
 
 export function createNaiVibeStore(host,name='avs-visual-workshop-vibes') {
-    let pending;
+    let pending;const errors=new WeakMap(),restores=new WeakMap();
     function open() {
         pending??=new Promise((resolve,reject)=>{
             const request=host.indexedDB.open(name,1);
@@ -187,25 +187,44 @@ export function createNaiVibeStore(host,name='avs-visual-workshop-vibes') {
         return new Promise((resolve,reject)=>{
             const tx=db.transaction(stores,mode);let result;
             tx.oncomplete=()=>resolve(result);
-            tx.onabort=()=>reject(tx.error??Error('氛围参考未能保存。'));
+            tx.onabort=()=>reject(errors.get(tx)??tx.error??Error('氛围参考未能保存。'));
             try{action(tx,value=>result=value);}
             catch(error){try{tx.abort();}catch{}reject(error);}
         });
     }
+    function mutate(tx,action,{expectedRevision}={}){
+        const meta=tx.objectStore('meta'),read=meta.get('restoreRevision');
+        read.onsuccess=()=>{try{
+            const revision=Number(read.result)||0;
+            if(expectedRevision!==undefined&&revision!==expectedRevision)throw Error('氛围参考在恢复后又有新修改，已保留新内容，不覆盖回退。');
+            action(revision);meta.put(revision+1,'restoreRevision');
+        }catch(error){errors.set(tx,error);tx.abort();}};
+    }
+    function putState(tx,state){const items=tx.objectStore('items');items.clear();for(const item of state.items)items.put(item);tx.objectStore('meta').put(state.enabled===true,'enabled');tx.objectStore('meta').put(state.normalize!==false,'normalize');}
     return {
         load:()=>transaction(['items','meta'],'readonly',(tx,set)=>{
             const items=tx.objectStore('items').getAll(),enabled=tx.objectStore('meta').get('enabled'),normalize=tx.objectStore('meta').get('normalize');
             let waiting=3;const ready=()=>{if(--waiting===0)set({items:items.result,enabled:enabled.result===true,normalize:normalize.result!==false});};
             items.onsuccess=enabled.onsuccess=normalize.onsuccess=ready;
         }),
-        put:item=>transaction(['items'],'readwrite',tx=>tx.objectStore('items').put(item)),
-        remove:id=>transaction(['items'],'readwrite',tx=>tx.objectStore('items').delete(id)),
-        setEnabled:value=>transaction(['meta'],'readwrite',tx=>tx.objectStore('meta').put(value===true,'enabled')),
-        setNormalize:value=>transaction(['meta'],'readwrite',tx=>tx.objectStore('meta').put(value!==false,'normalize')),
-        replace:state=>transaction(['items','meta'],'readwrite',tx=>{
-            const items=tx.objectStore('items');items.clear();for(const item of state.items)items.put(item);
-            tx.objectStore('meta').put(state.enabled===true,'enabled');tx.objectStore('meta').put(state.normalize!==false,'normalize');
-        }),
+        put:item=>transaction(['items','meta'],'readwrite',tx=>mutate(tx,()=>tx.objectStore('items').put(item))),
+        remove:id=>transaction(['items','meta'],'readwrite',tx=>mutate(tx,()=>tx.objectStore('items').delete(id))),
+        setEnabled:value=>transaction(['meta'],'readwrite',tx=>mutate(tx,()=>tx.objectStore('meta').put(value===true,'enabled'))),
+        setNormalize:value=>transaction(['meta'],'readwrite',tx=>mutate(tx,()=>tx.objectStore('meta').put(value!==false,'normalize'))),
+        replace:state=>transaction(['items','meta'],'readwrite',tx=>mutate(tx,()=>putState(tx,state))),
+        async replaceWithReceipt(state){
+            let captured;
+            await transaction(['items','meta'],'readwrite',tx=>{
+                const items=tx.objectStore('items').getAll(),meta=tx.objectStore('meta'),enabled=meta.get('enabled'),normalize=meta.get('normalize');let waiting=3;
+                const ready=()=>{if(--waiting)return;captured={before:{items:items.result,enabled:enabled.result===true,normalize:normalize.result!==false},rolledBack:false};mutate(tx,revision=>{putState(tx,state);captured.writtenRevision=revision+1;});};
+                items.onsuccess=enabled.onsuccess=normalize.onsuccess=ready;
+            });
+            const receipt=Object.freeze({kind:'nai-vibe-restore'});restores.set(receipt,captured);return receipt;
+        },
+        async rollbackRestore(receipt){
+            const saved=restores.get(receipt);if(!saved)throw Error('氛围参考缺少本次回退凭据。');if(saved.rolledBack)return;
+            await transaction(['items','meta'],'readwrite',tx=>mutate(tx,()=>putState(tx,saved.before),{expectedRevision:saved.writtenRevision}));saved.rolledBack=true;
+        },
         close(){pending?.then(db=>db.close()).catch(()=>{});pending=undefined;}
     };
 }

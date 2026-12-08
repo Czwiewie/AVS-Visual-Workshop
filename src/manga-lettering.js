@@ -1,25 +1,33 @@
+import {isComicFontId,comicFontFamily} from './comic-font-assets.js';
+
 // Host-rendered manga lettering. Image models supply art and observations, never final glyphs.
 export const MANGA_STYLES={auto:'按语气自动',oval:'对白圆泡',shout:'喊叫尖角泡',thought:'心声云泡',whisper:'耳语虚线泡',caption:'旁白方框',subtitle:'白字黑描边',effect:'拟声大字'};
 export const MANGA_FLOWS={auto:'跟随作品',vertical:'日式竖排',horizontal:'横排'};
+export const MANGA_FONTS={sans:'清晰黑体',serif:'叙事明朝体',display:'粗体拟声字'};
 const FONT='"Noto Sans CJK SC","Noto Sans SC","Yu Gothic","Microsoft YaHei",sans-serif';
+const FONTS={sans:FONT,serif:'"Noto Serif CJK SC","Noto Serif SC","Yu Mincho","Songti SC",serif',display:'"Noto Sans CJK SC","Noto Sans SC","Arial Black","Microsoft YaHei",sans-serif'};
+export const MANGA_FONT_STACKS=FONTS;
+export function comicFontStack(font='sans'){if(isComicFontId(font))return '"'+comicFontFamily(font)+'"';if(!Object.hasOwn(FONTS,font))throw Error('请选择可用的漫画字体。');return FONTS[font];}
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const finite=n=>typeof n==='number'&&Number.isFinite(n);
 export function mangaLetterOptions(raw) {
     const out={};
-    for(const key of ['speaker','sourceQuote','effectSource'])if(raw[key]!==undefined){
+    for(const key of ['speaker','sourceQuote','effectSource','sourcePanelId'])if(raw[key]!==undefined){
         if(typeof raw[key]!=='string'||Array.from(raw[key]).length>1000)throw Error('漫画文字的说话者或来源格式无效。');
         out[key]=raw[key].trim();
     }
     for(const [key,choices] of [['style',MANGA_STYLES],['flow',MANGA_FLOWS]])if(raw[key]!==undefined){
         if(!Object.hasOwn(choices,raw[key]))throw Error('漫画文字样式或方向无效。');out[key]=raw[key];
     }
+    if(raw.font!==undefined){if(!Object.hasOwn(MANGA_FONTS,raw.font)&&!isComicFontId(raw.font))throw Error('请选择可用的漫画字体。');out.font=raw.font;}
     for(const key of ['position','target','preferredPosition'])if(raw[key]!==undefined){
         const p=raw[key];if(!Array.isArray(p)||p.length!==2||!p.every(n=>finite(n)&&n>=0&&n<=1000))throw Error('漫画文字坐标须为 0—1000 的二维坐标。');out[key]=[...p];
     }
-    for(const [key,min,max] of [['rotation',-75,75],['scale',0.6,2.5],['width',100,900]])if(raw[key]!==undefined){
+    for(const [key,min,max] of [['rotation',-75,75],['scale',0.6,2.5],['width',100,900],['curve',-1,1],['outline',.04,.3]])if(raw[key]!==undefined){
         if(!finite(raw[key])||raw[key]<min||raw[key]>max)throw Error('漫画文字 '+key+' 超出可用范围。');out[key]=raw[key];
     }
     if(raw.adapted!==undefined)out.adapted=raw.adapted===true;
+    if(raw.locked!==undefined)out.locked=raw.locked===true;
     return out;
 }
 export const overlap=(a,b)=>Math.max(0,Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x))*Math.max(0,Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y));
@@ -55,7 +63,7 @@ function targetFor(entry,areas,art) {
 function measure(ctx,entry,size,maxWidth,maxHeight,flow) {
     const style=entry.style&&entry.style!=='auto'?entry.style:entry.type==='sfx'?'effect':entry.type==='thought'?'thought':entry.type==='caption'?'caption':'oval';
     const vertical=flow==='vertical'&&!['effect','subtitle','caption'].includes(style);
-    const font=(style==='effect'?'italic 900':'600')+' '+size+'px '+FONT;ctx.font=font;
+    const font=(style==='effect'?'italic 900':'600')+' '+size+'px '+comicFontStack(entry.font??'sans');ctx.font=font;
     const pad=Math.ceil(size*(style==='effect'?.22:.72)),step=Math.ceil(size*1.35);
     const lines=[];
     if(vertical){
@@ -76,9 +84,10 @@ function measure(ctx,entry,size,maxWidth,maxHeight,flow) {
             if(line&&ctx.measureText(line+char).width>limit){if(/^[，。！？；：、）》】」』…]$/u.test(char)&&Array.from(line).length>1){const chars=Array.from(line),last=chars.pop();lines.push(chars.join(''));line=last;}else{lines.push(line);line='';}}line+=char;
         }if(line)lines.push(line);
     }
-    const width=Math.max(size,...lines.map(l=>ctx.measureText(l).width))+2*pad,height=lines.length*step+2*pad;
+    const width=Math.max(size,...lines.map(l=>ctx.measureText(l).width))+2*pad,curveRise=style==='effect'?Math.ceil(width*Math.abs(entry.curve??0)*.18):0,
+        height=lines.length*(step+curveRise)+2*pad;
     if(width>maxWidth+.1||height>maxHeight)return;
-    return {font,size,step,pad,lines,width,height,vertical,style};
+    return {font,size,step,pad,lines,width,height,vertical,style,curveRise};
 }
 function rotatedBounds(row,angle) {
     const r=angle*Math.PI/180,w=Math.abs(Math.cos(r))*row.width+Math.abs(Math.sin(r))*row.height,h=Math.abs(Math.sin(r))*row.width+Math.abs(Math.cos(r))*row.height;
@@ -218,7 +227,7 @@ export function paintMangaLetters(ctx,rows) {
             paintTail(ctx,row);bubblePath(ctx,row);ctx.fill();ctx.stroke();ctx.setLineDash?.([]);
         }
         ctx.font=row.font;ctx.textAlign='center';ctx.textBaseline='middle';
-        const outlined=['effect','subtitle'].includes(style);ctx.fillStyle=outlined?'#fff':'#111';ctx.strokeStyle='#111';ctx.lineWidth=outlined?Math.max(3,size*.13):0;
+        const outlined=['effect','subtitle'].includes(style);ctx.fillStyle=outlined?'#fff':'#111';ctx.strokeStyle='#111';ctx.lineWidth=outlined?Math.max(3,size*(row.entry.outline??.13)):0;
         if(row.vertical){
             row.lines.forEach((col,i)=>Array.from(col).forEach((ch,j)=>{
                 const px=x+w-row.pad-row.step*(i+.5),py=y+row.pad+row.step*(j+.5);
@@ -226,7 +235,13 @@ export function paintMangaLetters(ctx,rows) {
                 else if(/[、。，．]/u.test(ch))ctx.fillText(ch,px+size*.2,py-size*.18);
                 else ctx.fillText(ch,px,py);
             }));
-        }else row.lines.forEach((line,i)=>{const px=x+w/2,py=y+row.pad+row.step*(i+.5);if(outlined)ctx.strokeText(line,px,py);ctx.fillText(line,px,py);});
+        }else row.lines.forEach((line,i)=>{
+            const curve=style==='effect'?(row.entry.curve??0):0,px=x+w/2,py=y+row.pad+row.step*(i+.5)+(row.curveRise??0)*i+(curve<0?(row.curveRise??0):0);
+            if(!curve){if(outlined)ctx.strokeText(line,px,py);ctx.fillText(line,px,py);return;}
+            const chars=Array.from(line),widths=chars.map(ch=>ctx.measureText(ch).width),total=widths.reduce((a,b)=>a+b,0),radius=Math.max(size,total/(Math.abs(curve)*1.3)),sign=Math.sign(curve);let offset=-total/2;
+            chars.forEach((ch,index)=>{const angle=(offset+widths[index]/2)/radius*sign;ctx.save();ctx.translate(px+Math.sin(angle)*radius*sign,py+(1-Math.cos(angle))*radius*sign);ctx.rotate(angle);
+                if(outlined)ctx.strokeText(ch,0,0);ctx.fillText(ch,0,0);ctx.restore();offset+=widths[index];});
+        });
         ctx.restore();
     }
 }

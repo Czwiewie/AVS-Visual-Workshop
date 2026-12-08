@@ -2,6 +2,11 @@ import {SHOT_ROLE_LIMITS} from './shots.js';
 import {posterCharacter} from './poster.js';
 
 export const PORTRAIT_REFERENCE_TYPES={expression:'表情与视线',pose:'姿势与动作',camera:'镜头与构图',environment:'环境与场景',lighting:'光影与色彩',outfit:'服饰与套装',accessories:'配饰与鞋袜',hair:'发型与妆容',materials:'材质与纹样',props:'物品与道具',style:'画风与笔触',composite:'综合／自由参考'};
+export const PORTRAIT_COMPOSITIONS=Object.freeze({headshot:'头像','half-body':'半身','full-body':'全身',chibi:'Q版'});
+const portraitFraming={headshot:'head and shoulders portrait',
+    'half-body':'waist-up portrait, visible shoulders and upper torso',
+    'full-body':'full body, head and footwear visible',
+    chibi:'single chibi character with stylized proportions'};
 export const PORTRAIT_FIELDS={camera:'镜头与构图',pose:'姿势与动作',expression:'表情与视线',lighting:'光影与色彩',environment:'环境与物品',styling:'本次造型与参考采用规则'};
 export const PORTRAIT_PLAN_FIELDS={base:'场景提示词',framing:'景别',camera:'机位',layout:'构图',focus:'视觉重点',lighting:'光影',appearance:'人物外貌',outfit:'服装与配饰',pose:'姿势',expression:'表情',negative:'本次额外负向词'};
 const text=(v,max,label)=>{
@@ -9,10 +14,15 @@ const text=(v,max,label)=>{
 };
 export function portraitDesign(raw={}) {
     const fields=Object.fromEntries(Object.keys(PORTRAIT_FIELDS).map(k=>[k,text(raw.fields?.[k],6000,PORTRAIT_FIELDS[k])]));
-    return {version:1,aspect:['portrait','landscape','square'].includes(raw.aspect)?raw.aspect:'portrait',
+    return {version:2,manual:raw.manual===true,aspect:['portrait','landscape','square'].includes(raw.aspect)?raw.aspect:'portrait',
+        ...(Object.hasOwn(PORTRAIT_COMPOSITIONS,raw.composition)?{composition:raw.composition}:{}),
         brief:text(raw.brief,16000,'海报要求'),fields,outfitId:typeof raw.outfitId==='string'?raw.outfitId:'',
         ...(raw.outfit?{outfit:structuredClone(raw.outfit)}:{}),
         ...(raw.promptOverrides?{promptOverrides:Object.fromEntries(Object.entries(raw.promptOverrides).filter(([key])=>Object.hasOwn(PORTRAIT_PLAN_FIELDS,key)).map(([key,value])=>[key,text(value,8000,'手动提示词')]))}:{})};
+}
+export function applyPortraitComposition(plan,composition){
+    if(!Object.hasOwn(portraitFraming,composition))return plan;
+    return {...plan,shot:{...plan.shot,framing:portraitFraming[composition]}};
 }
 export function portraitCharacter(character,outfit) {
     if(!outfit)return structuredClone(character);
@@ -22,12 +32,17 @@ export function portraitCharacter(character,outfit) {
             ...(item.members?{members:structuredClone(item.members)}:{}),source:'selected-wardrobe-for-this-shoot'}))};
 }
 export function portraitArchiveCharacter(summary,id){
-    const character=posterCharacter(summary,id),groups=summary.selected.visual59?.groups??summary.selected.visual58?.groups??{},literature={};
-    for(const [group,fields] of Object.entries(character.facts))for(const key of Object.keys(fields)){
-        const prose=groups[group]?.[key]?.prose;if(typeof prose==='string'&&prose.trim())(literature[group]??={})[key]=prose;
+    const character=posterCharacter(summary,id),profile=summary.selected;
+    const groups=profile.visual59?.groups??profile.visual58?.groups??profile.v59?.groups??profile.v58?.groups??{};
+    const facts={},literature={};
+    for(const [group,fields]of Object.entries(groups))for(const [key,rec]of Object.entries(fields??{})){
+        if(typeof rec?.fact==='string'&&rec.fact.trim())(facts[group]??={})[key]=rec.fact;
+        if(typeof rec?.prose==='string'&&rec.prose.trim())(literature[group]??={})[key]=rec.prose;
     }
-    return {...character,...(Object.keys(literature).length?{literature}:{})};
+    return {...character,facts,literature,archiveItems:structuredClone(profile.ng_items??[]),
+        archiveSource:{characterId:id,revision:summary.runtime?.revision,messageId:summary.runtime?.last_processed_message_id,activeHead:summary.runtime?.active_head}};
 }
+
 export function referenceSignature(ref) {
     // A compact revision fingerprint, not an authentication digest. Never send stroke arrays as cache keys to an LLM.
     const data=JSON.stringify([ref.id,ref.assetId,ref.type,ref.include,ref.exclude,ref.regions??[],ref.fileName,ref.bytes]);

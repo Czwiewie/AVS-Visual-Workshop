@@ -1,4 +1,5 @@
-import {endpoint,isGptImageModel} from './api.js';
+import {endpoint} from './api.js';
+import {gptMaskCompile} from './gpt-capabilities.js';
 import {vibeBase64} from './nai-vibe.js';
 import {readPromptCompletion,parsePromptObject} from './planning.js';
 
@@ -10,11 +11,16 @@ const NAI_MODEL='nai-diffusion-4-5-full';
 export function inpaintSupport(connection) {
     const protocol=connection?.imageProtocol || 'nai',model=connection?.imageModel || connection?.naiModel;
     if(protocol==='nai' && model===NAI_MODEL) return {supported:true,protocol,model:NAI_MODEL+'-inpainting'};
-    if(protocol==='openai' && isGptImageModel(model)) return {supported:true,protocol,model};
+    if(protocol==='openai' && gptMaskCompile(connection)) return {supported:true,protocol,model};
     return {supported:false,protocol,reason:'当前局部修图支持 NAI 4.5 Full 和 GPT Image 编辑接口。当前线路尚未接入遮罩编辑。'};
 }
 
 export function originalEditPrompt(row) {
+    const fields=row?.promptReview?.fields;
+    if(fields){
+        const positive=[fields.positive,...Object.entries(fields).filter(([key])=>/^character:\d+$/.test(key)).map(([,value])=>value)].filter(Boolean).join(', ')||Object.entries(fields).filter(([key])=>/^text:\d+$/.test(key)).map(([,value])=>value).join('\n');
+        if(positive)return{positive,negative:[fields.negative,...Object.entries(fields).filter(([key])=>/^character-negative:\d+$/.test(key)).map(([,value])=>value)].filter(Boolean).join(', ')};
+    }
     if(!row?.plan?.base) throw Error('这张旧图没有保存实际提示词，无法保持原画风进行局部修图。');
     return {positive:[row.plan.base,...(row.plan.characters??[]).map(role=>role.positive)].filter(Boolean).join(', '),
         negative:[row.plan.negative,...(row.plan.characters??[]).map(role=>role.negative)].filter(Boolean).join(', ')};
