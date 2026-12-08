@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "workshop": "1.24.3",
+  "archive": "4.3.0",
+  "worldbook": "4.3.0",
+  "baseline": {
+    "workshop": "1.24.2",
+    "archive": "4.3.0",
+    "worldbook": "4.3.0"
+  },
+  "date": "2026-12-09",
+  "import_files": {
+    "core": "01_AVS_CORE_V4.3.0_IMPORT.json",
+    "ui": "02_AVS_UI_V4.3.0_IMPORT.json",
+    "worldbook": "03_AVS_WORLD_BOOK_V4.3.0_IMPORT.json"
+  },
+  "component_policy": "有实际修改的组件独立递增；不更改旧脚本ID和存储标识；不重建角色档案"
+}
