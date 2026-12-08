@@ -26,7 +26,7 @@ export function createWorkspaceLayout({host,field,page,busy,portraitAction}){
         const dock=field('actionDock');dock.dataset.activePage=current;
         dock.dataset.single=String(show.size===1);
         const plan=field('comicPlan'),planLabel=!field('comicEditor').hidden?'重新分镜':'生成分镜草稿';if(plan.textContent!==planLabel)plan.textContent=planLabel;
-        const analyze=field('portraitAnalyze'),analyzeLabel=primary==='portraitAnalyze'?'分析并预览提示词':'重新分析';if(analyze.textContent!==analyzeLabel)analyze.textContent=analyzeLabel;
+        const analyze=field('portraitAnalyze'),analyzeLabel=primary==='portraitAnalyze'?'编写提示词并审阅':'重新编写并审阅';if(analyze.textContent!==analyzeLabel)analyze.textContent=analyzeLabel;
         const footer=dock.parentElement;
         const hasOther=!field('cancel').hidden||!field('retryDrawing').hidden||!field('progressBox').hidden||!!field('status').textContent;
         footer.classList.toggle('studio-footer-empty',show.size===0&&!hasOther);

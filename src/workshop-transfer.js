@@ -5,6 +5,7 @@ import {createGenerationCategories,GENERATION_CATEGORIES} from './generation-cat
 import {normalizeNaiAdvanced,NAI_ADVANCED_SAMPLERS} from './nai-advanced.js';
 import {normalizeNaiAdjustment} from './nai-auto-parameters.js';
 import {normalizeImportedQuality,normalizeImportedQualityText,normalizeImportedRecipe} from './artist-import-state.js';
+import {normalizeArtistLabState} from './artist-lab.js';
 
 const MAX_BYTES=128*1024*1024;
 const MAX_IMAGE_BYTES=16*1024*1024;
@@ -21,7 +22,7 @@ const settingsKeys=new Set([
     'taskPresets','useVisionPreset','visionPresetName','naiReference','sendNaiStyle','naiStyleReference','comicAutoScan','identityBindings','fandomByCard',
     'comfyWorkflow','comfyProfiles','activeComfyProfile','comfyWorkflows','selectedComfyWorkflow','styleProfiles','activeStyleProfile','styleBindings','styleProfileByCard',
     'storagePreferences','galleryFilter','automaticDrawing','queuePreferences','queue','connectionProfiles','workBrief','generationCategories',
-    'naiAdvanced','naiAdvancedByModel','naiAdjustment','naiImportedQuality','naiImportedQualityText'
+    'naiAdvanced','naiAdvancedByModel','naiAdjustment','naiImportedQuality','naiImportedQualityText','artistLab'
 ]);
 const GENERATION_PERMISSION_NOTICE='已保留三类生图连接、画风与参数；密钥不随备份迁移。导入后请重新确认兼容接口包装与参考图传输方式，NAI 中转原图许可也需重新确认。';
 const record=value=>!!value && typeof value==='object' && !Array.isArray(value);
@@ -120,6 +121,7 @@ function validateSettings(input){
         settings.workBrief=readDrawBrief(brief);
     }
     if(Object.hasOwn(settings,'generationCategories'))settings.generationCategories=portableGenerationCategories(settings.generationCategories);
+    if(Object.hasOwn(settings,'artistLab'))settings.artistLab=normalizeArtistLabState(settings.artistLab);
     // Keep the optional, model-specific banks separate from generic draw data.
     // Old archives acquire no new defaults, and merging one model cannot erase
     // the other model's explicitly saved settings.
@@ -231,6 +233,9 @@ export async function importWorkshopArchive({archive,current,library,mode='merge
         if(arrays.has(key)){
             const existing=Array.isArray(current[key])?current[key]:[],known=new Set(existing.map(item=>item.id).filter(Boolean));
             next[key]=[...existing,...value.filter(item=>!item.id||!known.has(item.id))];
+        }else if(key==='artistLab'){
+            const before=normalizeArtistLabState(current.artistLab??{version:1});
+            next.artistLab=normalizeArtistLabState({version:1,entries:{...value.entries,...before.entries},blacklist:[...new Set([...value.blacklist,...before.blacklist])]});
         }else if(maps.has(key)&&value&&typeof value==='object'&&!Array.isArray(value))next[key]={...value,...(current[key]??{})};
         else if(next[key]===undefined)next[key]=value;
     }
@@ -241,7 +246,7 @@ export async function importWorkshopArchive({archive,current,library,mode='merge
     // Two valid libraries can exceed their limits or conflict after merging.
     // Validate the complete result before writing even a single reference image.
     const validated=validateSettings(next);
-    for(const key of ['styleProfiles','styleBindings','styleProfileByCard','activeStyleProfile','naiAdvanced','naiAdvancedByModel','naiAdjustment','naiImportedQuality','naiImportedQualityText','artistStrings','expertRecipes','connectionProfiles'])if(Object.hasOwn(validated,key))next[key]=validated[key];
+    for(const key of ['styleProfiles','styleBindings','styleProfileByCard','activeStyleProfile','naiAdvanced','naiAdvancedByModel','naiAdjustment','naiImportedQuality','naiImportedQualityText','artistStrings','artistLab','expertRecipes','connectionProfiles'])if(Object.hasOwn(validated,key))next[key]=validated[key];
     const used=imageIds(next),entries=archive.images.filter(image=>used.has(mapping.get(image.id))).map(image=>[mapping.get(image.id),image.blob]);
     let written=false;
     try{

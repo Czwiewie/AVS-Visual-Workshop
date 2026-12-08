@@ -1,9 +1,11 @@
 import {replyReader} from './reply-reading.js';
 import {matchingCharacters, briefCastHints} from './identity.js';
+import {stripWorkshopMarkers} from './host-world-info.js';
+import {workComicFingerprint} from './private-work-records.js';
 
 function legacyFloorText(message) {
     if (!message || message.is_user || message.is_system || message.extra?.isSmallSys) return '';
-    return String(message.mes ?? '').replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    return stripWorkshopMarkers(message.mes).replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
         .replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*$/gi, '').replace(/<details\b[^>]*>([\s\S]*?)<\/details>/gi, (_, content) => {
             const title = content.match(/<summary[^>]*>([\s\S]*?)<\/summary>/i)?.[1] ?? '';
             return /思考|推理|选项|状态栏|记忆|reasoning|options|status|memory/i.test(title) ? '' : content.replace(/<[^>]+>/g, ' ');
@@ -13,10 +15,14 @@ function legacyFloorText(message) {
 
 export function readReplyMessage(message, context) {
     if (!message || message.is_user || message.is_system || message.extra?.isSmallSys) return replyReader.read('');
-    return replyReader.read(String(message.mes ?? ''),replyReader.config(context));
+    return replyReader.read(stripWorkshopMarkers(message.mes,true),replyReader.config(context));
 }
 
 export function prose(message, context) { return readReplyMessage(message,context).narrative; }
+
+export function rawReplyFingerprint(key,message,readingPolicy) {
+    return workComicFingerprint(JSON.stringify([key,message,readingPolicy]));
+}
 
 export function sourceAt(ctx, selected = 'latest') {
     const chat = ctx?.chat ?? [];
@@ -28,7 +34,7 @@ export function sourceAt(ctx, selected = 'latest') {
     const chatId = ctx.chatId || ctx.getCurrentChatId?.();
     if (!chatId) throw Error('请先打开一个已保存的角色聊天。');
     const key = JSON.stringify([ctx.groupId ?? null, ctx.characterId ?? null, chatId, index, m.swipe_id ?? 0]);
-    return {key, index, text, visualText, readingPolicy:reading.policyKey,
+    return {key, index, text, visualText, readingPolicy:reading.policyKey,rawReplyFingerprint:rawReplyFingerprint(key,m.mes,reading.policyKey),
         reading:{revision:reading.revision,policyKey:reading.policyKey,references:reading.references,spans:reading.spans},
         referenceModules:replyReader.referencePacket(reading), speaker: m.name || '', latest: index === chat.findLastIndex(m => prose(m,ctx))};
 }
@@ -94,47 +100,29 @@ export function passageKey(passage) {
     return JSON.stringify((passage.ranges ?? [passage]).map(({start,end,text}) => [start,end,text]));
 }
 
-const visualGroups = {
-    overview:['种族','肤色与肌肤质感','风格与气质'],
-    beauty:null, body:null, clothing:null, accessories:null, scene:null
-};
-const groupBudgets = {overview:900,beauty:3000,body:2100,clothing:2200,accessories:2200,scene:900};
-const useful = (value, limit) => typeof value === 'string' ? value.trim().slice(0,limit) : '';
-const visualText = (record, limit) => {
-    const fact = useful(record?.fact,limit), prose = useful(record?.prose,limit);
-    if (!fact) return prose;
-    if (!prose || fact.includes(prose) || prose===fact) return fact;
-    return [fact,useful(prose,Math.max(0,limit-fact.length-1))].filter(Boolean).join('；');
-};
-
 export function appearance(view, includeScene = true) {
-    const {groups} = view?.visual59 ?? view?.v59 ?? view?.v58 ?? {};
+    const {groups} = view?.visual59 ?? view?.visual58 ?? view?.v59 ?? view?.v58 ?? {};
     const assets = Array.isArray(view?.ng_items) ? view.ng_items : [];
-    const itemSlots = new Set(assets.map(item => item.slot));
-    const facts = {};
-    for (const [group, fields] of Object.entries(visualGroups)) {
-        if (group === 'scene' && !includeScene) continue;
-        const entries = Object.entries(groups?.[group] ?? {}).filter(([field,rec]) =>
-            (!fields || fields.includes(field)) && !itemSlots.has(field) && (rec?.fact || rec?.prose));
-        const limit = Math.min(560,Math.floor(groupBudgets[group]/Math.max(1,entries.length)));
-        for (const [field, rec] of entries) {
-            const fact = visualText(rec,limit);
-            if (fact) (facts[group] ??= {})[field] = fact;
+    const facts={},literature={};
+    for(const [group,fields]of Object.entries(groups??{})){
+        if(group==='scene'&&!includeScene)continue;
+        for(const [key,record]of Object.entries(fields??{})){
+            const fact=typeof record?.fact==='string'?record.fact.trim():'';
+            const prose=typeof record?.prose==='string'?record.prose.trim():'';
+            if(fact||prose)(facts[group]??={})[key]=fact||prose;
+            if(prose)(literature[group]??={})[key]=prose;
         }
     }
-    const worn = item => ['worn','partial'].includes(item.wear_state);
-    const designLimit = Math.min(520,Math.floor(9000/Math.max(1,assets.filter(worn).length)));
-    const items = assets.filter(item => item.name).sort((a,b) =>
-        Number(worn(b)) - Number(worn(a))).slice(0,32).map(item => ({
-        slot:item.slot, name:item.name, wearState:item.wear_state || 'unknown',
-        condition:item.condition, location:useful(item.location?.label,100),
-        design:worn(item) ? visualText(item.design,designLimit) : undefined,
-        ...(Array.isArray(item.members) && item.members.length ? {members:item.members.slice(0,16).map(member=>({
-            label:useful(member.label || member.member_id,60),wearState:member.wear_state || 'unknown',
-            condition:member.condition,location:useful(member.location?.label,100)
-        }))} : {})
+    const items=assets.filter(item=>item.name).map(item=>({
+        id:item.item_id,slot:item.slot,name:item.name,wearState:item.wear_state||'unknown',
+        condition:item.condition,location:item.location?.label||'',quantity:item.quantity,
+        design:[item.design?.fact,item.design?.prose].filter(Boolean).join('；'),
+        designRecord:structuredClone(item.design??{}),
+        members:(item.members??[]).map(member=>({label:member.label||member.member_id||'',wearState:member.wear_state||'unknown',condition:member.condition,location:member.location?.label||''})),
+        memberRecords:structuredClone(item.members??[]),
+        legalOwnerId:item.legal_owner_id,legalOwnerName:item.legal_owner_name
     }));
-    return {facts, items};
+    return {facts,literature,items};
 }
 
 export function archivePeople(summary) {
@@ -147,7 +135,7 @@ export async function optionalLooks(bridge, source, bindings = {}, useArchive = 
         try { onRead?.({status,count,...(message ? {message} : {})}); } catch { /* Reporting cannot discard available profiles. */ }
     };
     if (!useArchive && !Object.keys(bindings).length) { report('disabled'); return []; }
-    if (typeof bridge?.fullInspector!=='function') { report(useArchive ? 'unavailable' : 'disabled'); return []; }
+    if (typeof bridge?.fullInspector!=='function') {report(useArchive?'unavailable':'disabled');if(useArchive)throw Error('已启用角色档案参考，但档案接口不可用。请启用配套 Core，或主动关闭本轮档案参考。');return[];}
     let timer;
     const read = async () => {
         const summary = await bridge.fullInspector();
@@ -168,10 +156,10 @@ export async function optionalLooks(bridge, source, bindings = {}, useArchive = 
         const lastKnown = useArchive && !history && source.latest && safeRuntime(runtime) &&
             Number.isInteger(lastProcessed) && (source.passage ? lastProcessed < source.index : lastProcessed <= source.index);
         const snapshot = history && !current ? await bridge.historyDetail(history.node_key) : null;
-        const historical = new Map((snapshot?.characters ?? []).filter(person => !blocked.has(person.id) &&
-            !person.status?.user_blocked && !person.status?.detached_from_active_timeline).map(person => [person.id,person]));
+        const historical = new Map((snapshot?.characters ?? []).filter(person => !blocked.has(person.id??person.character_id) &&
+            !person.status?.user_blocked && !person.status?.detached_from_active_timeline).filter(person=>typeof(person.id??person.character_id)==='string'&&!!(person.id??person.character_id)).map(person => [person.id??person.character_id,person]));
         const people = new Map(active.filter(person => !snapshot || historical.has(person.id) || bindings[person.id]?.type === 'fan')
-            .map(person => [person.id,person]));
+            .filter(person=>typeof(person.id??person.character_id)==='string'&&!!(person.id??person.character_id)).map(person => [person.id??person.character_id,person]));
         for (const [id, person] of historical) people.set(id,{id,name:person.name});
         const named = [...people.values()].map(person => ({...person, identity:bindings[person.id]}));
         // Candidate discovery keeps overlapping names so the final role check can detect ambiguity.
@@ -183,11 +171,12 @@ export async function optionalLooks(bridge, source, bindings = {}, useArchive = 
         const reads = await Promise.allSettled(relevant.slice(0,12).map(async ({id,name,identity}) => {
             const fan = identity?.type === 'fan' ? identity : undefined;
             const live = current || lastKnown ? await bridge.fullInspector(id) : null;
-            const matchesFloor = live?.selected?.character_id === id && safeRuntime(live.runtime) &&
+            const matchesFloor = !!live?.selected && live.selected.character_id === id && safeRuntime(live.runtime) &&
                 !live.selected.status?.user_blocked && !live.selected.status?.detached_from_active_timeline &&
                 Number(live.runtime?.last_processed_message_id) === lastProcessed &&
                 live.runtime?.active_head === runtime.active_head;
             const view = matchesFloor ? live.selected : historical.get(id);
+            if(useArchive&&!view)throw Error('角色 '+name+' 缺少对应时点的有效档案，请先核对来源。');
             return {id,name,identity:fan,...appearance(view),...(view ? {archiveSource:{
                 kind:matchesFloor ? (current ? 'current' : 'last_known') : 'snapshot',
                 messageId:matchesFloor ? lastProcessed : Number(history.message_id),
@@ -196,17 +185,18 @@ export async function optionalLooks(bridge, source, bindings = {}, useArchive = 
             }} : {})};
         }));
         return {results:reads.filter(row=>row.status==='fulfilled').map(row=>row.value),
-            failed:reads.some(row=>row.status==='rejected')};
+            failed:reads.some(row=>row.status==='rejected'),failure:reads.find(row=>row.status==='rejected')?.reason?.message};
     };
     try {
         const timedOut = Symbol('timeout');
         const result = await Promise.race([read(), new Promise(resolve => { timer = setTimeout(() => resolve(timedOut), timeout); })]);
-        if (result===timedOut) { report('timeout',0,'读取角色视觉档案超时，本轮继续按正文和角色卡出图。'); return []; }
+        if(result===timedOut){report('timeout');if(useArchive)throw Object.assign(Error('角色档案读取超时，本轮没有提交生图。'),{archiveReadReported:true});return[];}
+        if(useArchive&&result.failed)throw Error(result.failure||'部分角色档案未能完整读取。');
         const count = result.results.filter(person=>Object.keys(person.facts).length || person.items.length).length;
         report(!useArchive ? 'disabled' : count ? 'read' : result.failed ? 'error' : 'empty',count,
             result.failed ? '部分角色档案未能读取。' : undefined);
         return result.results;
-    } catch(error) { report('error',0,String(error?.message || error)); return []; } finally { clearTimeout(timer); }
+    } catch(error) {if(!error.archiveReadReported)report('error',0,String(error?.message||error));if(useArchive)throw error;return[];} finally { clearTimeout(timer); }
 }
 
 export function priorContext(ctx, index, count) {

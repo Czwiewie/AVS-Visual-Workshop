@@ -19,16 +19,20 @@ export function referenceMetadataArchive(style) {
 }
 
 /** Exactly one pixel-based analysis when configured. Metadata never replaces it. */
-export async function analyzeReferenceUpload({original,connection,signal,raster,decodePixels,
+export async function analyzeReferenceUpload({original,connection={},signal,raster,decodePixels,
     visualConnection=async()=>connection,onStage=()=>{},existingStyle,
     analyzePixels=extractStyle,readMetadata=readImageMetadata,now=Date.now}) {
     signal?.throwIfAborted();
     let extracted={},note='',ready=false;
     const visualAnalysis={status:'unconfigured',method:'pixels',model:connection.visionModel || '',date:now()};
-    if(connection.visionModel && connection.visionKey) {
+    let configured;
+    try {configured=await visualConnection()??connection;signal?.throwIfAborted();}
+    catch(error){signal?.throwIfAborted();visualAnalysis.status='failed';visualAnalysis.error=publicError(error,connection);note='视觉连接未能读取：'+visualAnalysis.error;}
+    if(configured?.visionModel && configured?.visionKey) {
         onStage('由视觉模型读取参考图并提炼画风');
         try {
-            const configured=await visualConnection();signal?.throwIfAborted();
+            signal?.throwIfAborted();
+            if(configured.visionCanReadImages===false)throw Error('当前看图连接被设置为仅文字，请为画风提取选择支持图片的连接。');
             const image=await raster(original);signal?.throwIfAborted();
             let knowledge;
             const requestConnection={...configured,onRequest:(...args)=>{
@@ -41,10 +45,10 @@ export async function analyzeReferenceUpload({original,connection,signal,raster,
             if(knowledge)visualAnalysis.knowledge=knowledge;
         } catch(error) {
             signal?.throwIfAborted();
-            visualAnalysis.status='failed';visualAnalysis.error=publicError(error,connection);
+            visualAnalysis.status='failed';visualAnalysis.error=publicError({message:publicError(error,configured)},connection);
             note='视觉画风提炼未完成：'+visualAnalysis.error;
         }
-    } else note='尚未配置视觉提示词 API 的模型与密钥，原图先保存；配置后点“从当前原图重新提炼画风”。';
+    } else if(visualAnalysis.status!=='failed')note='尚未配置看图任务的模型与密钥，原图先保存；配置后点“从当前原图重新提炼画风”。';
     signal?.throwIfAborted();
     const warnings=[];let archive=referenceMetadataArchive(existingStyle);
     onStage(ready?'保留原图与视觉画风，另存图片内嵌资料':'保留原图，读取内嵌资料供查看');

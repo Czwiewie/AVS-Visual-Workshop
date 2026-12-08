@@ -1,3 +1,15 @@
+import {readBaiBaiExcerpt} from './external-memory.js';
+import {collectConnectionEvidence,paintConnectionEvidence} from './connection-evidence.js';
+import {createGptCapabilityStore,gptCapabilityRoute,gptImageRecord,gptRequestOperation,GPT_CAPABILITY_OPERATIONS,paintGptCapabilities} from './gpt-capabilities.js';
+import {comfySimpleCatalog} from './comfy-templates.js';
+import {installAvsTheme} from './ui-theme.js';
+import {createPromptReview,requestPromptSummary,applyReviewedPrompts} from './prompt-review.js';
+import {loadPromptCharacterIndex} from './prompt-character-references.js';
+import {createWorkshopActivity} from './workshop-activity.js';
+import {openPrivateWorkRecord,privateWorkRecords,restoreWorkSource,workComicFingerprint,workConnectionFingerprint} from './private-work-records.js';
+import {createCreationIdentityView} from './creation-identity-view.js';
+import {applyCreationIdentity,creationIdentityOutfits,creationIdentityRoster,creationIdentitySource,creationIdentityWithInline} from './creation-identity.js';
+import {comicContinuityIdentity,comicContinuityPromptState} from './comic-continuity.js';
 import {normalizeNaiAdjustment,resolveNaiParameters} from './nai-auto-parameters.js';
 import {boundStyleParameters} from './style-profiles.js';
 import {NAI_ADVANCED_DEFAULTS,normalizeNaiAdvanced} from './nai-advanced.js';
@@ -7,6 +19,7 @@ import {historyArtistPlan,rawArtistDiagnostics} from './artist-compatibility.js'
 import {generationCategory,assertGenerationCategory,createGenerationCategories,captureGenerationCategory,selectGenerationCategory} from './generation-categories.js';
 import {createCategoryKeyStore} from './category-keys.js';
 import {naiConnectionProtocol,resolveNaiConnection,assertNaiRelayConnection,imageConnectionBindingKey} from './nai-relay.js';
+import {assertNaiParameterCapability,captureNaiEndpoint,imageReviewRoute,naiEndpointFields,naiEndpointRevision,OFFICIAL_NAI_ENDPOINT_ID,openNaiEndpoints,setNaiEndpoint} from './nai-endpoints.js';
 import {analyzeReferenceUpload,referenceMetadataArchive,referenceVisualStatus} from './reference-upload.js';
 import {createReferenceStyleTestView} from './reference-style-test-view.js';
 import {replyReader} from './reply-reading.js';
@@ -14,14 +27,16 @@ import {openReplyReadingView} from './reply-reading-view.js';
 import {RECIPE_ROUTES, recipeRoute, snapshotRecipe, readRecipe, decodeRecipeFile, encodeRecipeFile, comparableRecipe} from './recipes.js';
 import {comicPanelOptions,comicSpec,comicFingerprint} from './comics.js';
 import {createComicView} from './comic-view.js';
+import {makeMossComfyRequest,mossCanvasChoices,mossComicDerivative,mossComicProjectId,mossWorkflowBinding,mossWorkflowText,saveMossComicResult} from './moss-comfy.js';
 import {createComicHistory} from './comic-history.js';
 import {SHOT_FIELDS, SHOT_ROLE_FIELDS, SHOT_ACTION_FIELDS, SHOT_SIDES, SHOT_DEPTHS, SHOT_ROLE_LIMITS, normalizeShot} from './shots.js';
 import {NAI_REFERENCE_DEFAULTS, prepareNaiPortrait,prepareNaiReference} from './nai-reference.js';
 import {archiveScope} from './identity.js';
-import {FANDOM_WORK_TYPES, adaptedDrawingCard, configuredFandomWorks, fandomCardKey, mergeFandomLooks, readDrawingCanon, scopeFandom} from './fandom.js';
-import {sourceAt, prose, optionalLooks, priorContext, withPassage, passageKey} from './scene.js';
+import {FANDOM_WORK_TYPES, adaptedDrawingCard, configuredFandomWorks, fandomCardKey, mergeFandomLooks, scopeFandom} from './fandom.js';
+import {sourceAt, prose, optionalLooks, priorContext, withPassage, withPassages, passageKey} from './scene.js';
 import {createPassagePicker} from './passage-picker.js';
-import {MODELS, MODEL_NAMES, OFFICIAL_NAI, IMAGE_PATHS, STYLE_FIELDS, SAMPLERS, DRAW_DEFAULTS, knownNaiModel, isGptImageModel, endpoint, extractStyle, analyzeArtistTemplate, searchFandom, planScene, planComic, planPoster, rewriteScene, scanComicArt, generate, generatedImageInfo, drawOptions, compileImagePrompt, makeImageBody, makeImageRequest, identityImageLimit, supportsStyleImage, availableModels} from './api.js';
+import {createGroupedDrawingView,groupedDrawingOutputId,groupSourceVersion,restoreGroupedSource} from './grouped-drawing.js';
+import {MODELS, MODEL_NAMES, OFFICIAL_NAI, IMAGE_PATHS, STYLE_FIELDS, SAMPLERS, DRAW_DEFAULTS, knownNaiModel, isGptImageModel, endpoint, extractStyle, analyzeArtistTemplate, searchFandom, planScene, planComic, planPoster, rewriteScene, scanComicArt, generate as generateImage, generatedImageInfo, drawOptions, compileImagePrompt, makeImageBody, makeImageRequest, identityImageLimit, supportsStyleImage, availableModels} from './api.js';
 import {NATIVE_IMAGE_PROVIDERS, nativeImageOptions} from './image-providers.js';
 import {pictureLibrary,historyMatches} from './library.js';
 import {createAcademyFeedback} from './theme.js';
@@ -41,10 +56,13 @@ import {createEmbeddedStyleView} from './embedded-style-view.js';
 import {importComfyWorkflow, comfyWorkflowChoices, comfySeedBinding, validateComfyWorkflow, testComfyConnection, checkComfyWorkflow, inspectComfyServer} from './comfyui.js';
 import {createChatArtView} from './chat-art.js';
 import {posterCharacters, posterCharacter, posterOptions} from './poster.js';
-import {TASK_PRESETS, taskPresetText, requestPreview} from './task-presets.js';
+import {TASK_PRESETS, taskPresetText} from './task-presets.js';
 import {createRevisionView} from './revision-view.js';
 import {createStyleProfilesView} from './style-profiles-view.js';
+import {artistScheduleAt,artistScheduleKey,artistScheduleNote,artistSchedulePolicy,artistSettlement,createArtistScheduleView} from './artist-schedule.js';
 import {createWorkQueue} from './work-queue.js';
+import {createReturnedImageRecovery} from './returned-image-recovery.js';
+import {createQueueCoordinator} from './queue-coordinator.js';
 import {createWorkQueueView} from './work-queue-view.js';
 import {createAutomaticDrawing} from './automatic-drawing.js';
 import {createStorageView} from './storage-view.js';
@@ -61,18 +79,65 @@ import {createNaiStyleCache} from './nai-style-cache.js';
 import {scenePlanKey,sceneStructureSummary} from './scene-plan-state.js';
 import {normalizeStoredReferenceStyles} from './reference-style-state.js';
 import {createPortraitView} from './portrait-view.js';
+import {createGalleryPosterReference} from './gallery-poster-reference.js';
 import {portraitCharacter,portraitArchiveCharacter,referenceSignature} from './portrait-project.js';
 import {referenceSelectionMap,referenceRegionDetails} from './reference-selection.js';
 import {planPortrait,extractPortraitReferences} from './api.js';
 import {reviewArtwork} from './api.js';
+import {analyzeComicLayout,draftComicImageDialogue} from './api.js';
 import {createArtReview} from './art-review.js';
+import {createArtRepairDraftView} from './art-repair-draft.js';
+import {captureArtRepairRequest,inspectArtRepairRequest,openArtRepairRequest} from './art-repair-request.js';
+import {artRepairMaskCapability,compileArtRepairMask} from './art-repair-mask.js';
 import {styleImagePreference,wantsStyleImage} from './request-style-trace.js';
 import {creationReadiness} from './creation-readiness.js';
 import {createWorkspaceLayout} from './workspace-layout.js';
+import {createWorkspaceMemory,createPagePositions} from './workspace-state.js';
+import {applyPageScroll,createHistoryPageMemory,createWorkshopPageMemory} from './page-memory.js';
+import {createVisualIdentityStore} from './visual-identity-store.js';
+import {createWardrobeLibrary} from './wardrobe-library.js';
+import {createVisualIdentityView} from './visual-identity-view.js';
+import {createPromptSettingsView} from './prompt-settings-view.js';
+import {createProviderToolsView} from './provider-tools-view.js';
+import {makeNaiBaseImageRequest} from './nai-base-image.js';
+import {createAssetToolsView} from './asset-tools-view.js';
+import {installVisualPublicAPI} from './public-api.js';
+import {createExtraResourceBackup} from './workshop-extra-backup.js';
+import {readTemporalEvidence,temporalPromptPacket,applyTemporalLooks} from './temporal-evidence.js';
+import {createRoleTemporalStore,temporalRoleRoster} from './role-temporal-state.js';
+import {createRoleTemporalView} from './role-temporal-view.js';
+import {createCharacterReferenceStore} from './character-reference-store.js';
+import {createCharacterReferenceView} from './character-reference-view.js';
+import {characterReferencePayload} from './character-reference-payload.js';
+import {readCharacterReferenceSelection,saveCharacterReferenceSelection,replaceCharacterReferenceSelections,characterReferenceSubject} from './character-reference-selection.js';
+import {createArchiveCandidateStore} from './archive-visual-candidates.js';
+import {createArchiveEvidenceView} from './archive-evidence-view.js';
+import {createSourceSelectionStore} from './source-selection-store.js';
+import {createSourceSelectionView} from './source-selection-view.js';
+import {createSharedSourceReader} from './shared-source-read.js';
+import {createHostWorldInfo} from './host-world-info.js';
+import {createPoseObservationView} from './pose-observation-view.js';
+import {createFormalArchiveBackup} from './formal-archive-backup.js';
+import {selectedComicPanelIds} from './comic-queue-selection.js';
+import {snapshotCreativeMaterials,materialsForTarget,prepareCreativeMaterialInputs,CREATIVE_MATERIAL_CATEGORIES} from './creative-material-selection.js';
+import {isRetiredBundledMaterial} from './material-catalogue.js';
+import {createGalleryBrowser} from './gallery-browser.js';
+import {archivedAlbumRoles,createRoleAlbumStore} from './role-album-store.js';
+import {createRoleAlbumView} from './role-album-view.js';
+import {createAssetMergeService} from './asset-merge.js';
+import {createAssetMergeView} from './asset-merge-view.js';
+import {createArtistLabView} from './artist-lab-view.js';
+import {normalizeArtistLabState,updateArtistLabMetadata,validateArtistExperimentSources} from './artist-lab.js';
+import {artistExampleAssetId,isArtistExampleAssetId,makeArtistExample} from './artist-example-pack.js';
+import {createSystemInfoView} from './system-info-view.js';
+import {proposeComfyMappings,suggestExcerptNote,suggestManualPrompt} from './api.js';
+import {createManualPolishView} from './manual-prompt-polish.js';
+import {createWorkshopMotion} from './workshop-motion.js';
+import {observeCharacterImages,observeOutfitImages,proposeWardrobeFromArtwork,observePoseImage,refinePoseImage,planComicContinuation} from './api.js';
 
 export function installStudio(host, owner, kind, css) {
     const {document, Option, MutationObserver, Image, URL} = host;
-    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.6.0';
+    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.24.3';
     const existing = host[slot];
     if (existing) {
         const order = version.localeCompare(existing.version ?? '', 'en', {numeric:true});
@@ -80,6 +145,83 @@ export function installStudio(host, owner, kind, css) {
     }
     existing?.dispose();
     const previousBridge = host[legacy];
+    const sharedTheme=installAvsTheme(host);
+    const workshopMotion=createWorkshopMotion(host);
+    const promptReview=createPromptReview(host);
+    const gptCapabilities=createGptCapabilityStore(host);
+    const taskActivity=createWorkshopActivity(host);
+    let directDrawing=false;
+    let reviewTail=Promise.resolve();
+    const editorRouteReviews=new WeakMap();
+    function editorImageRoute() {
+        try{
+            const connection=readConnections(),route=imageReviewRoute(connection);
+            return connection.comfyWorkflow?.simpleFamily?JSON.stringify([route,connection.comfyWorkflow]):route;
+        }catch{return '';}
+    }
+    function checkEditorImageReview(request){
+        if(editorRouteReviews.has(request)&&editorRouteReviews.get(request)!==editorImageRoute())
+            throw Error('接入点、协议或型号已改变。请按当前设置重新审阅，本次未提交生图。');
+    }
+    async function reviewRequests(entries,signal,title,valid=()=>true){
+        const previous=reviewTail;let release;reviewTail=new Promise(resolve=>{release=resolve;});
+        const scope=archiveScope(context()),resourceVersion=visualResourceRevision,editorRoute=editorImageRoute();
+        let sourceIndex;try{sourceIndex=selectedSource()?.index;}catch{}
+        const kind=lastCreationKind,person=kind==='poster'?text('posterPerson'):'';
+        const identified=entries.map((entry,index)=>{
+            const roles=entry.request.creationIdentity?.roles??[];
+            const sourceNote=roles.map(row=>[
+                row.name+' · '+row.characterId,row.origin==='fan'?'同人 · '+row.work:'非同人 · 档案／工坊资料',
+                row.outfit&&'套装 '+row.outfit.name+'（'+row.outfit.id+' · '+row.outfit.revision+'）',row.variant&&'变体 '+row.variant
+            ].filter(Boolean).join(' · ')).join('\n');
+            const station=entry.connection?.naiEndpointLabel;
+            const routeNote=station?'接入点：'+station+' · '+(entry.connection.naiRelayTransport??'官方原生')+(entry.connection.naiRelayPayload==='nai-extension'?' · 扩展 JSON':''):'';
+            return {...entry,note:[entry.note,sourceNote,routeNote].filter(Boolean).join('\n'),
+                draftId:entry.draftId??JSON.stringify([scope,kind,sourceIndex,person,title,entry.label||'',index])};
+        });
+        try{
+            await previous;signal?.throwIfAborted();
+            const current=()=>!disposed&&scope===archiveScope(context())&&resourceVersion===visualResourceRevision&&editorRoute===editorImageRoute()&&valid();
+            if(!current())throw Error('创作资料已改变，请更新这份提示词。');
+            const loadCharacterIndex=()=>loadPromptCharacterIndex(context,identities.list,scope,{listWardrobe:wardrobe.list});
+            await taskActivity.track('review',()=>promptReview.open(identified,{signal,title,valid:current,loadCharacterIndex}));
+            signal?.throwIfAborted();if(!current())throw Error('创作资料已改变，请更新这份提示词。');
+            for(const {request} of identified)editorRouteReviews.set(request,editorRoute);
+        }finally{release();}
+    }
+    async function generate(connection,key,request,signal,onReceiving,taskId,queueTask){
+        const resuming=connection.imageProtocol==='comfy'&&!!taskId;
+        if(queueTask?.readOnlyRecovery&&!resuming)throw Error('没有已受理的任务编号，本次未提交生图。');
+        const valid=()=>!request.reviewValid||request.reviewValid();
+        if(!resuming&&typeof checkEditorImageReview==='function')checkEditorImageReview(request);
+        if(!resuming&&!await promptReview.approved(request,connection))await reviewRequests([{request,connection,style:{artist:connection.artistString},label:'确认本次出图'}],signal,'审阅并确认生图',valid);
+        if(!valid())throw Error('创作来源已改变，本轮未提交生图。');
+        if(!resuming&&!await promptReview.approved(request,connection))throw Error('提示词或参数已改变，请重新审阅。');
+        if(!resuming&&connection.naiEndpointId)checkSavedNaiEndpoint(connection);
+        if(!resuming&&request.comfy?.workflow?.simpleFamily)comfyProfiles.assertFamilyReady(request.comfy.workflow,connection.imageBase,key);
+        if(typeof gptCapabilities!=='undefined')gptCapabilities.assertSupported(connection,gptRequestOperation(request));
+        if(!resuming&&request.beforeReviewedSubmit)await request.beforeReviewedSubmit();
+        if(!resuming&&typeof checkEditorImageReview==='function')checkEditorImageReview(request);
+        if(!queueTask){
+            directDrawing=!!job;
+            return taskActivity.track('drawing',()=>generateImage(connection,key,request,signal,onReceiving,taskId));
+        }
+        if(!resuming&&queueTask.snapshot){
+            const credentials=jobConnection(queueTask.snapshot);
+            if(key&&!credentials.imageKey)throw Error('这项任务原连接的密钥已移除。任务与提示词已保留，补回这条连接的密钥后再继续。');
+            key=credentials.imageKey||key;
+        }
+        if(!resuming)await queueTask.markSubmission?.({phase:'submitting'});
+        if(!resuming&&typeof checkEditorImageReview==='function')try{checkEditorImageReview(request);}
+        catch(error){await queueTask.markSubmission?.({phase:'rejected'});throw error;}
+        const queueConnection={...connection,onTaskAccepted:id=>queueTask.markSubmission?.({phase:'accepted',remoteId:id}),
+            onSubmissionRejected:status=>queueTask.markSubmission?.({phase:'rejected',status})};
+        try{
+            const blob=await taskActivity.track('drawing',()=>generateImage(queueConnection,key,request,signal,onReceiving,taskId));
+            if(request.stageReturnedImage)await request.stageReturnedImage(blob);
+            await queueTask.markSubmission?.({phase:'received'});return blob;
+        }catch(error){if(Number(error.status)>=400&&Number(error.status)<500)await queueTask.markSubmission?.({phase:'rejected',status:error.status});throw error;}
+    }
     const listeners = [];
     const localStyle = css ? document.createElement('style') : null;
     if (localStyle) { localStyle.textContent = css; document.head.append(localStyle); }
@@ -89,6 +231,7 @@ export function installStudio(host, owner, kind, css) {
     function syncDialogViewport() {
         const width = viewport?.width || host.innerWidth;
         const height = viewport?.height || host.innerHeight;
+        document.getElementById?.('avs-illustration-studio')?.toggleAttribute('data-compact-viewport',height < 455);
         viewportStyle.textContent = ':root {'
             + '--avs-visible-top:' + (viewport?.offsetTop ?? 0) + 'px;'
             + '--avs-visible-left:' + (viewport?.offsetLeft ?? 0) + 'px;'
@@ -135,6 +278,319 @@ export function installStudio(host, owner, kind, css) {
     let posterUrl, posterPreview, posterPeople = [], posterScope = '', posterRevision = 0;
     let historyRows = [], historyOffset = 0, historyVersion = 0, historyManaging = false;
     let pickedPassage, recovery;
+    const pagePositions=createPagePositions();
+    const activeExternalDrafts=scope=>workspaceMemory.read(scope)?.externalDrafts??{};
+    const draftTrace=(kind,scope=archiveScope(context()))=>scope?activeExternalDrafts(scope)[kind]:undefined;
+    function paintDraftTrace(){
+        const kind=activePage==='prompts'?'draw':activePage;
+        field('draftTracking').hidden=!draftTrace(kind);
+        field('externalMemoryBox').hidden=activePage!=='draw'&&activePage!=='comic';
+        field('externalMemoryPreview').textContent='';
+    }
+    const workspaceMemory=createWorkspaceMemory(host.localStorage,{onError:message=>{if(dialog)field('status').textContent=message;}});
+    const workshopPages=createWorkshopPageMemory(host.localStorage);
+    let workspaceScope='',workspaceTimer,restoringWorkspace=false,auxiliaryPage,auxiliaryReturn='draw';
+    let workspacePosition,workspacePoster='',workspaceCategory='connections';
+    const identities=createVisualIdentityStore(host),wardrobe=createWardrobeLibrary(host);
+    let visualResourceRevision=0;
+    let invalidatePosterContext=()=>{};
+    let characterReferenceSelection={},poseStudy,creativeMaterialSelections={};
+    const characterReferences=createCharacterReferenceStore(host,{library:pictures}),archiveCandidates=createArchiveCandidateStore(host);
+    const referenceMaterializations=new WeakMap();
+    const sourceSelectionStore=createSourceSelectionStore(host,{getContext:context});
+    const hostWorldInfo=createHostWorldInfo(context);
+    const sharedSourceReader=createSharedSourceReader({getContext:context,store:sourceSelectionStore,owner,hostActivation:(ctx,source)=>hostWorldInfo.read(ctx,source)});
+    const loadDrawingCanon=(ctx,source,signal,{consumeOnce=true}={})=>sharedSourceReader.drawingCanon(ctx,source,signal,{consumeOnce});
+    const sourceSelectionView=createSourceSelectionView(host,{store:sourceSelectionStore,getContext:context,owner,hostWorldInfo,getSource:()=>sceneSelection(),onChange:()=>{visualResourceRevision++;schedulePreparation();}});
+    const archiveSummary=id=>{const bridge=host.__AVS_V4_BRIDGE__;if(!bridge?.fullInspector)throw Error('请先启用配套角色视觉档案。');return taskActivity.track('archive',()=>bridge.fullInspector(id));};
+    const roleTemporalStore=createRoleTemporalStore(host,{id:uniqueId});
+    const roleTemporalView=createRoleTemporalView(host,{store:roleTemporalStore,root:()=>dialog,getContext:context,readRoster:archiveSummary,
+        onChange:()=>{visualResourceRevision++;schedulePreparation();}});
+    const roleAlbums=createRoleAlbumStore(host,{library:pictures});
+    const roleAlbumView=createRoleAlbumView(host,{store:roleAlbums,library:pictures,getScope:()=>archiveScope(context()),
+        listRoles:async()=>archivedAlbumRoles(await archiveSummary()),onOpenWork:openSingleImageHistory});
+    const characterReferenceView=createCharacterReferenceView(host,{store:characterReferences,getScope:()=>archiveScope(context()),getArchiveSummary:async id=>{
+        if(id){const local=await identities.get(id);if(local&&local.kind!=='archive')return {selected:{character_id:id,name:local.name},characters:[]};}return archiveSummary(id);
+    },onChange:()=>{visualResourceRevision++;}});
+    const archiveEvidenceView=createArchiveEvidenceView(host,{references:characterReferences,candidates:archiveCandidates,wardrobe,getScope:()=>archiveScope(context()),getArchiveSummary:archiveSummary,getCoreBridge:()=>host.__AVS_V4_BRIDGE__,
+        observeCharacterImages:(input,signal)=>{const c=readConnections({vision:true});return observeCharacterImages(c,c.visionKey,input,signal);},
+        observeOutfitImages:(input,signal)=>{const c=readConnections({vision:true});return observeOutfitImages(c,c.visionKey,input,signal);},
+        proposeWardrobeFromArtwork:(input,signal)=>{const c=readConnections({vision:true});return proposeWardrobeFromArtwork(c,c.visionKey,input,signal);},
+        onChange:()=>{visualResourceRevision++;schedulePreparation();}});
+    const poseObservationView=createPoseObservationView(host,{
+        analyze:(input,signal)=>{const c=readConnections({vision:true});return observePoseImage(c,c.visionKey,input,signal);},
+        refine:(input,signal)=>{const c=readConnections({vision:true});return refinePoseImage(c,c.visionKey,input,signal);},
+        status:(message,level)=>{if(dialog)setStatus(message,level);}});
+    function creationSourceKey(){
+        const kind=['draw','comic','poster'].includes(activePage)?activePage:lastCreationKind;
+        if(kind==='poster')return JSON.stringify(['poster',archiveScope(context()),text('posterPerson')]);
+        try{const source=sceneSelection();return JSON.stringify([kind,source.key,passageKey(source.passage)]);}catch{return JSON.stringify(['manual',archiveScope(context()),kind]);}
+    }
+    async function chooseCharacter(title,{includeLightweight=true}={}){
+        let summary;try{summary=await archiveSummary();}catch{}
+        const records=(summary?.characters??[]).filter(row=>row.character_id&&!row.blocked).map(row=>({id:row.character_id,name:row.name}));
+        if(includeLightweight)for(const person of await identities.list())if(person.kind!=='archive')records.push({id:person.id,name:person.name});
+        if(!records.length)throw Error('请先录入角色，或在入画人物里新建玩家与配角资料。');
+        const returnFocus=document.activeElement,picker=document.createElement('dialog');picker.className='studio-prompt-review';picker.setAttribute('aria-label',title);
+        const head=document.createElement('header'),heading=document.createElement('h2');heading.textContent=title;head.append(heading);
+        const body=document.createElement('div');body.className='studio-review-scroll';
+        const label=document.createElement('label');label.textContent='选择人物';const select=document.createElement('select');select.style.width='100%';select.style.minHeight='44px';
+        select.append(...records.map(row=>new Option(row.name,row.id)));label.append(select);body.append(label);
+        const footer=document.createElement('footer'),back=document.createElement('button'),accept=document.createElement('button');back.type=accept.type='button';back.textContent='返回';accept.textContent='选择';accept.className='studio-primary';footer.append(back,accept);picker.append(head,body,footer);document.body.append(picker);
+        return new Promise(resolve=>{let done=false;const finish=value=>{if(done)return;done=true;picker.close();picker.remove();returnFocus?.focus?.();resolve(value);};back.onclick=()=>finish(null);accept.onclick=()=>finish(select.value);picker.addEventListener('cancel',event=>{event.preventDefault();finish(null);});picker.showModal();});
+    }
+    async function openCharacterReferences(characterId){
+        const targetKey=creationSourceKey(),targetScope=archiveScope(context());
+        const assertTarget=()=>{if(targetScope!==archiveScope(context())||targetKey!==creationSourceKey())throw Error('聊天、角色或创作来源已切换。参考图仍保留，请返回当前创作重新选择。');};
+        const id=characterId||(activePage==='poster'?text('posterPerson'):'')||await chooseCharacter('选择人物参考');if(!id)return {ok:false,cancelled:true};assertTarget();
+        let personName=id;try{personName=(await archiveSummary(id))?.selected?.name||id;}catch{personName=(await identities.get(id))?.name||id;}
+        assertTarget();
+        const savedSelection=readCharacterReferenceSelection(characterReferenceSelection,targetKey,id);
+        const selected=savedSelection?.targetKey===creationSourceKey()?savedSelection.references:[];
+        return characterReferenceView.open({characterId:id,name:personName,selectedIds:selected.map(row=>row.id),onSelect:async value=>{
+            assertTarget();
+            const rows=[];for(const row of value.references){const current=await characterReferences.get(row.id);rows.push({id:row.id,assetId:row.assetId,purpose:row.purpose,transfer:row.transfer??'vision',name:row.name,revision:current?.revision});}
+            let name=id;try{name=(await archiveSummary(id))?.selected?.name||id;}catch{name=(await identities.get(id))?.name||id;}
+            assertTarget();characterReferenceSelection=saveCharacterReferenceSelection(characterReferenceSelection,{characterId:id,name,targetKey,references:rows});visualResourceRevision++;persistWorkspace();
+            if(activePage==='poster')invalidatePosterContext('人物参考图已改变，请重新编写后审阅。');
+            setStatus(rows.length?'已选 '+rows.length+' 张人物参考。用途和接收方会随本次任务保留。':'已清除此人物的本次参考图。');
+        }});
+    }
+    async function openArchiveEvidence(options={}){
+        const mode=options.mode??'appearance';let characterId=options.characterId;
+        if(!characterId&&mode==='appearance')characterId=await chooseCharacter('为哪位角色读取图片外貌',{includeLightweight:false});
+        if(mode==='appearance'&&!characterId)return {ok:false,cancelled:true};return archiveEvidenceView.open({...options,mode,characterId});
+    }
+    async function openPoseObservation(row){
+        const targetKey=creationSourceKey(),targetScope=archiveScope(context());
+        return poseObservationView.open({images:row?.blob?[{id:row.id,blob:row.blob,name:row.title||'当前成图'}]:[],target:{artworkId:row?.id,sourceKey:row?.source,scope:targetScope},onAdopt:async data=>{
+            if(targetScope!==archiveScope(context())||targetKey!==creationSourceKey())throw Error('聊天、角色或创作来源已切换。观察结果仍在窗口中，请返回原创作采用或导出。');
+            poseStudy={targetKey,data};persistWorkspace();visualResourceRevision++;if(activePage==='poster')invalidatePosterContext('姿势参考已采用，请重新编写后审阅。');setStatus('姿势观察已带回本次创作。重新编写提示词后生效；当前图片和正式档案没有改动。');
+        }});
+    }
+    async function selectedCharacterReferenceInputs(connection,scope,signal){
+        const groups=connection.characterReferenceSelection??[];
+        const signature=JSON.stringify(groups),cached=referenceMaterializations.get(connection);
+        if(cached?.signature===signature)return cached.rows;
+        const rows=[];
+        for(const group of groups){
+            const items=await characterReferences.forSending({characterId:group.characterId,scope,selectedIds:(group.references??[]).map(row=>row.id)});
+            for(const item of items){
+                const expected=group.references.find(row=>row.id===item.id),actual=await characterReferences.get(item.id);
+                if(!actual||actual.revision!==expected.revision||actual.assetId!==expected.assetId||actual.purpose!==expected.purpose||actual.transfer!==(expected.transfer??'vision'))throw Error('人物参考“'+expected.name+'”已改变，请重新打开参考图窗口确认。');
+                rows.push({...item,characterId:group.characterId,characterName:group.name,revision:actual.revision});
+            }
+        }
+        signal?.throwIfAborted();referenceMaterializations.set(connection,{signature,rows});return rows;
+    }
+    async function prepareCharacterPromptImages(connection,scope,signal){
+        const inputs=await selectedCharacterReferenceInputs(connection,scope,signal);
+        const vision=inputs.filter(row=>['vision','both'].includes(row.transfer));
+        if(vision.length>6||vision.reduce((sum,row)=>sum+row.blob.size,0)>32*1024*1024)throw Error('本次交给提示词API的人物参考最多6张、总共32MiB，请减少勾选；原图仍保留。');
+        const direct=inputs.filter(row=>['image','both'].includes(row.transfer));
+        if(direct.length&&!supportsStyleImage(connection))throw Error('当前生图连接尚未确认能接收人物原图。请在连接中确认传图方式，或把人物参考改为“提示词API分析”。');
+        if(direct.length&&connection.imageProtocol==='comfy')throw Error('当前ComfyUI工作流尚未绑定这组人物原图。请在参考图中选“提示词API分析”，或先使用已配置的图像节点。');
+        if(connection.imageProtocol==='nai'&&direct.some(row=>row.purpose!=='identity'))throw Error('NovelAI精确角色参考只接入身份用途。服装或姿势请选择“提示词API分析”，原图和勾选均保留。');
+        connection.characterReferenceImages=await Promise.all(vision.map(async row=>({id:row.id,characterId:row.characterId,characterName:row.characterName,purpose:row.purpose,description:row.description,url:await raster(row.blob,1400)})));
+        signal?.throwIfAborted();return inputs;
+    }
+    function renderCreativeMaterials(){
+        if(!dialog||!field('creativeMaterialRows'))return;
+        const targetKey=creationSourceKey(),rows=materialsForTarget(creativeMaterialSelections,targetKey),container=field('creativeMaterialRows');container.replaceChildren();
+        field('clearCreativeMaterials').hidden=!rows.length;
+        if(!rows.length){const empty=document.createElement('p');empty.className='studio-note';empty.textContent='尚未选用素材。可直接按正文或需求创作。';container.append(empty);return;}
+        for(const [index,row]of rows.entries()){
+            const card=document.createElement('section');card.className='studio-stack studio-card';
+            const title=document.createElement('strong');title.textContent=CREATIVE_MATERIAL_CATEGORIES[row.category]+' · '+row.name;
+            const retired=isRetiredBundledMaterial(row);
+            const note=document.createElement('p');note.className='studio-note';note.textContent=retired?'旧版随包素材已停用。本轮采用你选用的可用素材。':row.images.length+'张原图 · '+(row.source||'本机资料');
+            card.append(title,note);
+            if(!retired){
+                const label=document.createElement('label');label.textContent='这份素材采用什么';const input=document.createElement('textarea');input.rows=2;input.value=row.instruction;input.setAttribute('aria-label','素材采用要求 · '+row.name);
+                input.onchange=()=>{if(targetKey!==creationSourceKey())return;creativeMaterialSelections[targetKey][index].instruction=input.value;visualResourceRevision++;persistWorkspace();if(activePage==='poster')invalidatePosterContext('素材采用要求已改变，请重新编写后审阅。');};label.append(input);
+                card.append(label);
+            }
+            const remove=document.createElement('button');remove.type='button';remove.textContent='移除本次采用';remove.onclick=()=>{if(targetKey!==creationSourceKey())return;creativeMaterialSelections[targetKey]=creativeMaterialSelections[targetKey].filter((_,i)=>i!==index);visualResourceRevision++;persistWorkspace();renderCreativeMaterials();if(activePage==='poster')invalidatePosterContext('素材选择已改变，请重新编写后审阅。');};
+            card.append(remove);container.append(card);
+        }
+    }
+    function openCreativeMaterialLibrary(){
+        materialTarget={key:creationSourceKey(),scope:archiveScope(context()),page:['draw','comic','poster'].includes(activePage)?activePage:lastCreationKind};
+        field('assetToolsDialog').showModal();assetTools.open();
+    }
+    async function openWorkExcerpt({title,text,image},libraryField){
+        if(job||!image?.size)throw Error('当前作品没有可用的原图。');
+        const origin=field(libraryField);
+        if(!origin.open)return;
+        const supported=['image/png','image/jpeg','image/webp'].includes(image.type)&&image.size<=16*1024*1024;
+        if(!supported)throw Error('这张图请先导出为 16 MiB 内的 PNG、JPEG 或 WebP。');
+        origin.close();openCreativeMaterialLibrary();assetTools.openExcerpt({title,text,image});
+    }
+    async function useCreativeMaterials(resources){
+        if(job)throw Error('请先完成当前任务，素材库中的原图已保留。');
+        const target=materialTarget??{key:creationSourceKey(),scope:archiveScope(context()),page:lastCreationKind};
+        const valid=()=>target.scope===archiveScope(context())&&target.key===creationSourceKey();
+        if(!valid())throw Error('聊天、角色或创作来源已变化，请重新打开素材库选择。');
+        if(resources.some(row=>row.kind==='artist')){
+            if(resources.length!==1)throw Error('画师串请单独选用；其它素材和当前勾选仍保留。');
+            const row=resources[0],payload=row.payload?.artist??row.payload;
+            const decoded=decodeArtistImport({filename:row.name+(typeof payload?.text==='string'?'.txt':'.json'),text:typeof payload?.text==='string'?payload.text:JSON.stringify(payload)});
+            const links=row.payload?.artistExamples===1&&Array.isArray(row.payload.images)?row.payload.images.filter(image=>
+                isArtistExampleAssetId(image.assetId)&&image.assetId===artistExampleAssetId(image.sha256)).map(image=>image.assetId):[];
+            if(links.length)decoded.entries[0].exampleIds=links;
+            if(!valid())throw Error('创作来源已变化，请重新选择画师串。');
+            artistImportBatch=decoded;artistImportIndex=0;field('assetToolsDialog').close();go('styles');const entry=decoded.entries[0];showArtistEditor('',{...entry.artist,importedRecipe:entry.recipe},{keepImport:true});
+            const template=field('artistControls').closest('details');
+            if(template)template.open=true;
+            setStatus('画师串原文已带到原编辑器，核对后点击“保存并使用”。'+(links.length?'已核对 '+links.length+' 张例图，保存时才关联。':'当前画风尚未替换。'));return;
+        }
+        const selected=await pictures.withExclusive(raw=>snapshotCreativeMaterials(resources,{library:raw,crypto:host.crypto}));
+        if(!valid())throw Error('选用期间聊天或创作来源已变化，原图保留，当前选择未覆盖。');
+        creativeMaterialSelections[target.key]=selected;visualResourceRevision++;persistWorkspace();field('assetToolsDialog').close();
+        go(target.page);field('creativeMaterialBox').open=true;renderCreativeMaterials();if(activePage==='poster')invalidatePosterContext('素材选择已改变，请重新编写后审阅。');
+        setStatus('已采用 '+selected.length+' 份真实素材。可修改每份采用要求，再编写和审阅提示词。');
+    }
+    function linkedArtistExampleIds(id){return linkedArtistExamples()[id]?.exampleIds??[];}
+    function linkedArtistExamples(){return normalizeArtistLabState(settings().artistLab??{version:1}).entries;}
+    async function readLinkedArtistExample(id){
+        const blob=isArtistExampleAssetId(id)?await pictures.getStyleImage(id):(await pictures.getImage(id))?.blob;
+        if(!(blob instanceof Blob))throw Error('例图已移除，请恢复完整作品备份或取消这个引用。');
+        return blob;
+    }
+    function materialProviders(){
+        const imageRows=async assets=>{const rows=[];for(const asset of assets??[]){const blob=await pictures.getStyleImage(asset.assetId);if(!(blob instanceof Blob))throw Error('来源原图没有读出来，素材尚未采用，请恢复完整备份或重新上传。');rows.push({id:asset.assetId,assetId:asset.assetId,name:asset.name??'来源原图',blob});}return rows;};
+        return [
+            {id:'character-references',label:'人物参考图',list:async()=>{const scope=archiveScope(context());return(await characterReferences.list()).filter(row=>!row.scope||row.scope===scope).map(row=>({id:row.id,name:row.name,kind:'material',category:({identity:'other',outfit:'outfit',pose:'pose'})[row.purpose]??'other',description:row.description,source:'',imageStatus:'available',tags:['人物参考',row.purpose]}));},materialize:async id=>{const {reference:row,blob}=await characterReferences.getImage(id);if(row.scope&&row.scope!==archiveScope(context()))throw Error('此原图属于另一个聊天。');return {id:row.id,name:row.name,kind:'material',category:({outfit:'outfit',pose:'pose'})[row.purpose]??'other',description:row.description,payload:{text:row.description,images:[{id:row.id,assetId:row.assetId,name:row.name,blob}]}};}},
+            {id:'clothing-designs',label:'公共服装设计',list:async()=>(await wardrobe.list()).map(row=>({id:row.id,name:row.name,kind:'outfit',category:'outfit',description:row.description,tags:row.tags,imageStatus:row.source?.referenceAssets?.length?'available':'text-only'})),materialize:async id=>{const row=await wardrobe.get(id);if(!row)throw Error('这份服装设计已移除。');return {id:row.id,name:row.name,kind:'outfit',category:'outfit',payload:{text:[row.description,...row.items.map(item=>item.slot+' · '+item.name+'：'+item.design.fact+'\n'+item.design.prose)].filter(Boolean).join('\n'),images:await imageRows(row.source?.referenceAssets)}};}},
+            {id:'saved-artists',label:'已保存的画师串',list:async()=>{
+                const examples=linkedArtistExamples();
+                return savedArtists().map(row=>{
+                    const exampleCount=examples[row.id]?.exampleIds?.length??0;
+                    return {id:row.id,name:row.name,kind:'artist',category:'other',exampleCount,imageStatus:exampleCount?'available':'text-only'};
+                });
+            },previewBlob:async id=>{const selected=linkedArtistExampleIds(id)[0];return selected?await readLinkedArtistExample(selected):null;},
+                materialize:async (id,{includeExamples,signal}={})=>{
+                    const row=findArtist(id);
+                    if(!row)throw Error('该画师串已移除。');
+                    const ids=includeExamples?linkedArtistExampleIds(id):[];
+                    const images=new Map();let bytes=0;
+                    for(const [index,asset] of ids.entries()){
+                        signal?.throwIfAborted();
+                        const image=await makeArtistExample(host,await readLinkedArtistExample(asset),'例图 '+(index+1));
+                        if(!images.has(image.sha256)){bytes+=image.blob.size;images.set(image.sha256,image);}
+                        if(bytes>48*1024*1024)throw Error('例图总量超过 48 MiB，请减少关联例图后再导出。');
+                    }
+                    return {id:row.id,name:row.name,kind:'artist',payload:{artist:row,...(images.size?{artistExamples:1,images:[...images.values()]}:{})}};
+                }},
+            {id:'visual-identities',label:'入画人物资料',list:async()=>(await identities.list()).filter(row=>row.kind!=='archive').map(row=>({id:row.id,name:row.name,kind:'identity',category:'other',imageStatus:row.referenceIds?.length?'available':'text-only'})),
+                materialize:async id=>{
+                    const row=await identities.get(id);
+                    if(!row||row.kind==='archive')throw Error('这里只分享独立的入画人物资料。');
+                    const images=[];
+                    for(const ref of row.referenceIds??[]){
+                        const {reference,blob}=await characterReferences.getImage(ref);
+                        if(reference.scope&&reference.scope!==archiveScope(context()))throw Error('人物原图属于另一个聊天。');
+                        images.push({id:ref,name:reference.name,blob});
+                    }
+                    return {id,name:row.name,kind:'identity',contentVersion:row.revision,payload:{aliases:row.aliases,fields:row.fields,text:Object.values(row.fields??{}).filter(Boolean).join('；'),images}};
+                }},
+            {id:'saved-styles',label:'已保存的画风原图',list:async()=>savedStyles().map(row=>({id:row.id,name:row.name,kind:'style',category:'other',description:'实际画风原图，仅按本次采用要求参考。',imageStatus:row.imageId?'available':'text-only'})),materialize:async id=>{const row=savedStyles().find(row=>row.id===id);if(!row)throw Error('该画风已移除。');return {id:row.id,name:row.name,kind:'style',category:'other',payload:{text:[row.line,row.color,row.light,row.rendering,row.composition,row.positive].filter(Boolean).join('\n'),images:row.imageId?await imageRows([{assetId:row.imageId,name:row.name}]):[]}};}}
+        ];
+    }
+    let naiBaseImage,providerTools,assetTools,publicVisualAPI,galleryBrowser,assetMergeView,artistLab,systemInfo,materialTarget;
+    const promptSettingsView=createPromptSettingsView(host,{status:message=>{if(dialog)setStatus(message);},onChange:()=>{visualResourceRevision++;if(activePage==='poster')invalidatePosterContext('提示词任务设置已改变，请重新编写后审阅。');}});
+    const visualIdentityView=createVisualIdentityView(host,{identities,wardrobe,getScope:()=>archiveScope(context()),
+        getArchiveSummary:id=>{const bridge=host.__AVS_V4_BRIDGE__;if(!bridge?.fullInspector)throw Error('请先启用角色视觉档案。');return bridge.fullInspector(id);},
+        getWardrobeIndex:()=>host.__AVS_V4_BRIDGE__?.wardrobeIndex?.()??{characters:[]},
+        getWardrobeDetail:id=>host.__AVS_V4_BRIDGE__?.wardrobeDetail?.(id)??{outfits:[]},
+        getDisplayPortrait:async(person,scope)=>{
+            const rows=await characterReferences.listForCharacter(person.id,{scope});
+            const portrait=rows.find(row=>row.purpose==='display');
+            if(!portrait)return;
+            const {reference,blob}=await characterReferences.getImage(portrait.id);
+            if(reference.purpose==='display'&&reference.characterId===person.id&&(!reference.scope||reference.scope===scope))return blob;
+        },
+        onChange:()=>{visualResourceRevision++;schedulePreparation();}});
+    const selectedDrawingPeople=()=>workspaceMemory.read(archiveScope(context())||'local-workspace')?.selectedPeople??[];
+    async function selectDrawingPeople(){
+        return visualIdentityView.open({section:'identities',onSelect:async({record})=>{
+            const selected=new Set(selectedDrawingPeople());if(selected.has(record.id))selected.delete(record.id);else selected.add(record.id);
+            workspaceMemory.write(archiveScope(context())||'local-workspace',{selectedPeople:[...selected]});
+            field('drawingPeople').textContent='入画人物'+(selected.size?'（'+selected.size+'）':'');
+            visualResourceRevision++;setStatus(selected.size?'本次明确选用 '+selected.size+' 位人物；再次选同一位可取消。':'已清除本次人物选择，按正文识别出场。');
+        }});
+    }
+    function persistWorkspace(){
+        if(!dialog||!preparationMounted||restoringWorkspace)return;
+        const page=auxiliaryPage?auxiliaryReturn:activePage;
+        if(dialog.open&&!auxiliaryPage)rememberWorkspacePosition();
+        const plan=getDraft({allowIncomplete:true});
+        workspaceMemory.write(workspaceScope,{page:['draw','comic','poster'].includes(page)?page:lastCreationKind,
+            comic:{focus:text('comicFocus'),layout:text('comicLayout'),pages:text('comicPages'),manual:checked('comicManual'),panels:[...field('comicManualInputs').querySelectorAll('textarea')].map(node=>node.value)},illustration:{mode:text('mode'),focus:text('focus'),floor:text('floor'),
+                plan,source:draftAnchor,passage:pickedPassage,applyStyle:checked('applyStyle'),style:draftStyle,reference:draftReference,baseImage:naiBaseImage,characterReferences:characterReferenceSelection,poseStudy,materials:creativeMaterialSelections}});
+    }
+    function scheduleWorkspace(){
+        if(restoringWorkspace)return;host.clearTimeout(workspaceTimer);workspaceTimer=host.setTimeout(persistWorkspace,250);
+    }
+    function rememberWorkspacePosition(){
+        if(!workspacePosition||restoringWorkspace)return;
+        const {scope,page,project}=workspacePosition;
+        workshopPages.write(scope,page,{top:field('scroll').scrollTop,category:workspaceCategory},project);
+        workshopPages.write(scope,'workbench',{page,poster:workspacePoster});
+    }
+    function restoreWorkspacePosition(page,project=''){
+        workspacePosition={scope:workspaceScope,page,project};
+        const state=workshopPages.read(workspaceScope,page,project);
+        applyPageScroll(field('scroll'),state?.top??(!project?pagePositions.get(page):0));
+    }
+    function focusWorkspaceProject(kind,id){
+        if(activePage!==kind||!dialog.open||workspaceScope!==archiveScope(context()))return;
+        if(workspacePosition?.page===kind&&workspacePosition?.project===id)return;
+        rememberWorkspacePosition();
+        if(kind==='poster')workspacePoster=id;
+        restoreWorkspacePosition(kind,id);
+        scheduleWorkspace();
+    }
+    function restoreWorkspace(scope,{page=true}={}){
+        const nextScope=scope||'local-workspace',switched=workspaceScope!==nextScope;
+        workspaceScope=nextScope;const saved=workspaceMemory.read(workspaceScope),navigation=workshopPages.read(workspaceScope,'workbench');
+        restoringWorkspace=true;
+        try{
+            if(switched){
+                workspacePosition=undefined;workspacePoster=navigation?.poster??'';
+                workspaceCategory=workshopPages.read(workspaceScope,'settings')?.category??'connections';
+                lastCreationKind=lastCreationPage=['draw','comic','poster'].includes(saved?.page)?saved.page:'draw';
+            }
+            pagePositions.restore(saved?.scroll);
+            field('comicFocus').value=saved?.comic?.focus??'';
+            for(const [name,value] of [['comicLayout',saved?.comic?.layout],['comicPages',saved?.comic?.pages]]){
+                const select=field(name);
+                const options=[...select.options];
+                select.value=options.some(option=>option.value===value)?value:(options.find(option=>option.defaultSelected)??options[0])?.value??'';
+            }
+            field('comicManual').checked=saved?.comic?.manual===true;
+            field('comicManualInputs').replaceChildren();
+            syncComicManual();
+            for(const [index,node] of [...field('comicManualInputs').querySelectorAll('textarea')].entries())node.value=saved?.comic?.panels?.[index]??'';
+            const row=saved?.illustration;
+            characterReferenceSelection=row?.characterReferences??{};poseStudy=row?.poseStudy;creativeMaterialSelections=row?.materials??{};
+            if(row){
+                field('mode').value=row.mode==='manual'?'manual':'scene';field('focus').value=row.focus||'';
+                field('floor').value=row.floor??'latest';
+                if(switched)restoredWorkspaceFloor=row.floor;
+                if(row.plan?.base!==undefined&&Array.isArray(row.plan.characters))setDraft(row.plan,restoreDraftLocation(row.source)??null,row.applyStyle!==false,row.style,row.reference);
+                else setDraft({base:'',negative:'',characters:[]});
+                pickedPassage=restoreDraftLocation(row.passage)??null;
+                naiBaseImage=row.baseImage||undefined;syncBaseImageNote();
+            }else{
+                field('mode').value='scene';field('focus').value='';field('floor').value='latest';if(switched)restoredWorkspaceFloor='latest';setDraft({base:'',negative:'',characters:[]});pickedPassage=null;naiBaseImage=undefined;syncBaseImageNote();
+            }
+            if(page)go(navigation?.page??saved?.page??'draw');
+        }finally{restoringWorkspace=false;}
+    }
+    function restoreDraftLocation(saved){
+        try{return liveWorkSource(saved);}catch{return undefined;}
+    }
     let briefSource, briefRetry;
     let lastNaiPortrait, draftStyle, draftReference, draftUserDirected = false, artistDraftTemplate, qualityTouched=false;
     let artistDraftImportedRecipe,artistImportBatch,artistImportIndex=0,artistImportEpoch=0;
@@ -142,14 +598,38 @@ export function installStudio(host, owner, kind, css) {
     const thumbnailUrls = [];
     const roleBindings = new WeakMap();
     const requestLog = {};
-    let fandomFormCard,styleProfiles,workQueue,queueView,automatic,storageView,comfyProfiles,vibeStore,vibeView,imageEditor,inlineTools;
+    let fandomFormCard,styleProfiles,workQueue,queueView,automatic,storageView,comfyProfiles,vibeStore,vibeView,imageEditor,inlineTools,taskCoordinator,artistScheduleView,artistResultRecovery;
+    const activeArtistSchedules=new Set();
     let applyingProfile=false;
     let referenceStyleTests,comfyParameters,activeNaiAdvancedModel,lastNaiParameterDecision;
     let generationCategories=null, genericKeyOwner='other';
-    let comfyObjectInfoCache,comfyImportEpoch=0;
+    let comfyObjectInfoCache,comfyReadFailure,comfyImportEpoch=0;
+    const modelReadEvidence={};
     const field = key => dialog.querySelector('[data-field="' + key + '"]');
+    const groupedDrawing=createGroupedDrawingView({host,field,context,uniqueId,busy:()=>!!job,
+        defaultFloor:()=>text('floor')==='latest'?undefined:Number(text('floor')),defaultCount:()=>Number(text('count'))||1,
+        defaultPassage:()=>{try{const source=selectedSource();return source.passage?source:undefined;}catch{return undefined;}},
+        enqueue:enqueueGroupedDrawings,openQueue:()=>go('tasks'),taskStatus:id=>{
+            const row=workQueue?.list().find(task=>task.id===id);
+            return ({held:'待审阅',queued:'排队中',running:'绘制中',saving:'保存中',save_failed:'原图待补保存',completed:'已保存',failed:'待核对',cancelled:'已取消'})[row?.state];
+        },resultCount:async(scope,group)=>{
+            const records=await Promise.all(Array.from({length:group.count},(_,index)=>pictures.getImage(groupedDrawingOutputId(group.taskId,index))));
+            return records.filter(row=>row?.scope===scope&&row.groupedDrawing?.taskId===group.taskId&&row.blob?.size).length;
+        }});
+    let restoredWorkspaceFloor;
+    const imagePageMemory=createHistoryPageMemory({memory:workshopPages,getScope:()=>archiveScope(context()),page:'images',field,prefix:'imageHistory'});
+    const comicPageMemory=createHistoryPageMemory({memory:workshopPages,getScope:()=>archiveScope(context()),page:'comics',field,prefix:'comicHistory'});
     const text = key => field(key).value.trim();
     const checked = key => field(key).checked;
+    const manualPolishView=createManualPolishView({host,field,getScope:()=>archiveScope(context()),
+        isCurrent:()=>!disposed&&!!dialog?.open&&!!field('promptDrawer').open&&text('mode')==='manual'&&!job,
+        getConnection:()=>{
+            const visionBase=text('visionBase'),visionModel=text('visionModel'),visionKey=text('visionKey');
+            if(!visionBase||!visionModel)throw Error('可在设置中填写提示词 API 地址和模型名。直接手写出图只需要生图连接。');
+            const destination=endpoint(visionBase,'/chat/completions');
+            const current=()=>text('visionBase')===visionBase&&text('visionModel')===visionModel&&text('visionKey')===visionKey;
+            return {destination,model:visionModel,current,generate:(value,signal)=>suggestManualPrompt({visionBase,visionModel},visionKey,value,signal)};
+        },onApply:()=>setStatus('已更新手写草稿，可继续修改或审阅生图请求。','success')});
     const passagePicker = createPassagePicker({document,field,isCurrent:isSelectedFloor,
         onConfirm:source=>{pickedPassage=source;showSource(source);field('make').focus({preventScroll:true});},
         onStale:()=>{pickedPassage=null;try {showSource(selectedFloor());} catch { /* The reply may have been deleted. */ }
@@ -166,33 +646,114 @@ export function installStudio(host, owner, kind, css) {
     const revisions = createRevisionView({document,field,settings,save,run,
         cardKey:()=>fandomCardKey(context()),rewrite:rewriteSelected});
     const comicView = createComicView({
-        host,field,library:pictures,uniqueId,
+        host,field,library:pictures,uniqueId,scope:()=>archiveScope(context()),
+        getCreationIdentity:source=>draftCreationIdentity('comic',source),
+        analyzeLayout:async(blob,signal)=>{const c=readConnections({vision:true});return analyzeComicLayout(c,c.visionKey,blob,signal);},
+        draftDialogue:async(images,brief,signal)=>{const c=readConnections({vision:true});return draftComicImageDialogue(c,c.visionKey,images,brief,signal);},
+        requestContinuation:async(source,spec,bookContext,signal)=>{
+            const c=readConnections({vision:true}),style=selectedDrawingStyle();await prepareArtist(c,signal,style);
+            source={...source,creationIdentity:draftCreationIdentity('comic')};
+            const looks=await drawingLooks(source,c,signal);return planComicContinuation({...c,planningDraw:readDraw(),referenceStyle:!!style?.reference,referenceDrawing:style},c.visionKey,source,looks,spec,bookContext,signal);
+        },
         isActive:() => dialog?.open && activePage === 'comic' && !disposed,
-        busy:() => !!job,sceneSelection,matches,requestPlan:compileComic,renderImage:drawComicPanel,
+        busy:() => !!job,sceneSelection:()=>sceneSelection('comicFocus'),matches,requestPlan:compileComic,renderImage:drawComicPanel,draftTrace:()=>draftTrace('comic'),
         scanArt:scanComicPageArt,autoScan:()=>checked('comicAutoScan'),
-        generationOptions:comicGenerationOptions,run,stage,status:setStatus,recoverPhase,openRevision:revisions.open,insert:chatArtOpen,
-        confirm:feedback.confirm,download:downloadBlob
+        stageReturnedPanel:(imageId,scope,blob,comic,artistSchedule)=>workQueue?.trackReturnedImage(imageId,scope,blob,{comic,artistSchedule}),
+        finishReturnedPanel:imageId=>workQueue?.finishTrackedComic(imageId),
+        reservePanelArtistSchedule:(historyId,original,count,signal)=>reserveArtistSchedule('comic',historyId,
+            original?redrawConnection(original):readConnections({image:true}),count,signal),
+        generationOptions:comicGenerationOptions,prepareImage:prepareComicPanel,reviewImages:async(entries,signal,valid)=>reviewRequests(entries,signal,'审阅漫画 · 整批画格',valid),run,stage,status:setStatus,recoverPhase,openRevision:revisions.open,insert:chatArtOpen,
+        confirm:feedback.confirm,download:downloadBlob,onProject:id=>focusWorkspaceProject('comic',id),
+        moss:{choices:()=>currentProtocol()==='comfy'?mossCanvasChoices(settings().comfyWorkflow):[],check:checkMossComic,draw:drawMossComic}
     });
     const chatArt = createChatArtView({host,field,context,busy:()=>!!job,uniqueId,confirm:feedback.confirm,onInserted:markInsertedArt});
     const comicHistory = createComicHistory({host,field,context,library:pictures,confirm:feedback.confirm,
-        download:downloadBlob,writeDetails:writeImageDetails,changed:()=>comicView.invalidate(),insert:chatArt.open,
-        historyFilter:()=>galleryFilter('comic')});
+        download:downloadBlob,openExcerpt:input=>openWorkExcerpt(input,'comicLibrary'),writeDetails:writeImageDetails,changed:()=>comicView.invalidate(),insert:chatArt.open,
+        historyFilter:()=>galleryFilter('comic'),pageMemory:comicPageMemory});
     const portraitView=createPortraitView({host,field,library:pictures,scope:()=>archiveScope(context()),person:()=>text('posterPerson'),busy:()=>!!job,
-        run,uniqueId,status:setStatus,environmentKey:portraitEnvironmentKey,
+        openClothingLibrary:({characterId,onSelect})=>visualIdentityView.open({section:'wardrobe',characterId,onSelect:({value})=>onSelect(value)}),
+        openArtworkWardrobeProposal:async({imageId,characterId,brief})=>{const row=await pictures.getImage(imageId);if(!row?.blob)throw Error('海报原图尚未保存，先下载或重试保存后再提取服装。');return openArchiveEvidence({mode:'artwork',characterId,artwork:{id:imageId,blob:row.blob,name:row.title||'海报造型',brief}});},
+        run,uniqueId,status:setStatus,environmentKey:portraitEnvironmentKey,templates:()=>settings().portraitTemplates??[],saveTemplates:list=>{settings().portraitTemplates=list;save();},confirm:feedback.confirm,download:downloadBlob,
         readWardrobe:async id=>{const bridge=host.__AVS_V4_BRIDGE__;return typeof bridge?.wardrobeDetail==='function'?bridge.wardrobeDetail(id):{outfits:[]};},
         onAnalyze:analyzePortraitProject,onPrepare:preparePortraitProject,
         onGenerate:(prepared,signal)=>drawPoster(signal,undefined,prepared.plan,prepared)});
+    invalidatePosterContext=message=>portraitView.invalidateAnalysis?.(message);
+    const galleryPosterReference=createGalleryPosterReference({host,field,scope:()=>archiveScope(context()),busy:()=>!!job,
+        loadImage:id=>pictures.getImage(id),loadRoles:async()=>posterCharacters(await readPosterArchive()),
+        authorizeRole:async id=>portraitArchiveCharacter(await readPosterArchive(id),id),
+        albumRole:(id,scope)=>roleAlbums.assignment(scope,id),normalizeImage:blob=>referenceBlob(blob,{allowAvif:true}),
+        addReference:async input=>{await go('poster',input.person);await portraitView.addArtwork(input);}});
+    function identityProjectLocation(kind,source) {
+        const ctx=context(),scope=archiveScope(ctx)||'local-workspace';
+        if(kind==='poster') {
+            const person=text('posterPerson');
+            if(!person)throw Error('请先选择海报角色。');
+            return {scope,person,project:JSON.stringify([kind,person])};
+        }
+        const comic=kind==='comic'&&!source?comicView.creationIdentityContext?.():undefined;
+        const selected=source??comic?.source??(kind==='comic'?sceneSelection('comicFocus'):selectedSource());
+        return {scope,source:selected,comic,project:JSON.stringify([kind,comic?.historyId??selected.key,
+            passageKey(selected.passage),draftTrace(kind,scope)??''])};
+    }
+    function draftCreationIdentity(kind,source) {
+        if(kind==='poster')return portraitView.getCreationIdentity();
+        if(kind==='comic'&&source) {
+            const project=comicView.creationIdentityContext?.();
+            if(project?.historyId&&source.key===project.source?.key&&passageKey(source.passage)===passageKey(project.source?.passage))
+                return comicView.getCreationIdentity?.();
+        }
+        const state=identityProjectLocation(kind,source);
+        if(state.comic?.historyId)return comicView.getCreationIdentity?.();
+        return workspaceMemory.read(state.scope)?.creationIdentities?.[state.project];
+    }
+    const creationIdentityView=createCreationIdentityView(host,{
+        async load() {
+            const kind=lastCreationKind,position=identityProjectLocation(kind),receipt=draftCreationIdentity(kind);
+            const people=creationIdentityRoster(context(),await identities.list(),position.scope)
+                .filter(row=>!position.person||row.id===position.person);
+            return {kind,position,receipt,people,preferred:position.person,source:creationIdentitySource(position.scope,position.project,position.source),
+                current:()=>{
+                    if(!dialog?.open||disposed||job||lastCreationKind!==kind)return false;
+                    const latest=identityProjectLocation(kind);
+                    return latest.scope===position.scope&&latest.project===position.project;
+                }};
+        },
+        async loadOutfits(id) {
+            const {index}=await loadPromptCharacterIndex(context,identities.list,identityProjectLocation(lastCreationKind).scope,{listWardrobe:wardrobe.list});
+            return creationIdentityOutfits(index,id);
+        },
+        async commit(receipt,{kind,position}) {
+            if(kind==='poster')await portraitView.setCreationIdentity(receipt);
+            else if(position.comic?.historyId)await comicView.setCreationIdentity(receipt,position.comic);
+            else {
+                const rows=workspaceMemory.read(position.scope)?.creationIdentities??{};
+                const entries=Object.entries(rows).filter(([key])=>key!==position.project).slice(-9);
+                if(!workspaceMemory.write(position.scope,{creationIdentities:Object.fromEntries([...entries,[position.project,receipt]])},{restoreOnFailure:true}))throw Error('项目人物来源未写入，请检查浏览器存储。');
+            }
+            visualResourceRevision++;
+        },
+    });
     const artworkReview=async(row,signal)=>{
         const connection=readConnections({vision:true});if(!connection.visionKey||!connection.visionModel)throw Error('请配置支持读图的视觉提示词 API。');
-        return reviewArtwork(connection,await raster(row.blob,1200),{plan:row.requestPlan,design:row.posterDesign},signal);
+        return reviewArtwork(connection,await raster(row.blob,1200),{plan:row.requestPlan,design:row.posterDesign,approvedPrompts:row.promptReview?.fields,archive:row.archiveSnapshot},signal);
     };
+    const repairDrafts=createArtRepairDraftView({host,field,scope:()=>archiveScope(context()),getCurrent:()=>detail,
+        loadImage:id=>pictures.getImage(id),run,busy:()=>!!job,uniqueId,check:checkArtRepair,submit:submitArtRepair});
+    const galleryReview=createArtReview({document,field,prefix:'history',getCurrent:async()=>{
+        const row=detail;
+        if(!row?.id||row.scope!==archiveScope(context()))throw Error('请先回到作品所属聊天并选择已保存的对应版本。');
+        const saved=await pictures.getImage(row.id);
+        if(saved?.scope!==row.scope||saved?.id!==detail?.id)throw Error('原图不存在或选中的版本已改变。');
+        return saved;
+    },analyze:artworkReview,inspectPose:row=>openPoseObservation(row),createRepair:(row,issues)=>repairDrafts.open(row,issues),
+        run,busy:()=>!!job,status:message=>{field('historyReviewStatus').textContent=message;}});
     const workspaceLayout=createWorkspaceLayout({host,field,page:()=>activePage,busy:()=>!!job,portraitAction:()=>portraitView.primaryAction()});
     const comicReview=createArtReview({document,field,prefix:'comic',getCurrent:()=>comicView.imageForEdit(),analyze:artworkReview,
-        edit:(row,initial)=>imageEditor.open(row,initial),run,busy:()=>!!job,status:setStatus});
+        edit:(row,initial)=>imageEditor.open(row,initial),inspectPose:row=>openPoseObservation(row),run,busy:()=>!!job,status:setStatus});
     const posterReview=createArtReview({document,field,prefix:'poster',getCurrent:()=>{
         if(posterPreview?.poster.scope!==archiveScope(context())||posterPreview?.poster.id!==text('posterPerson'))throw Error('请先选择本角色的成图。');return posterPreview;
     },analyze:artworkReview,
-        edit:(row,initial)=>imageEditor.open(row,initial),run,busy:()=>!!job,status:setStatus});
+        edit:(row,initial)=>imageEditor.open(row,initial),inspectPose:row=>openPoseObservation(row),run,busy:()=>!!job,status:setStatus});
     function chatArtOpen(image) { return chatArt.open(image); }
     async function markInsertedArt(image) {
         try {
@@ -217,10 +778,10 @@ export function installStudio(host, owner, kind, css) {
         let connection,style;
         try {connection=readConnections();style=selectedDrawingStyle();}
         catch(error) {return {ready:false,missing:[{step:'connection',message:error.message,page:'settings'}],steps:[{id:'connection',ready:false},{id:'style',ready:false},{id:'content',ready:true}]};}
-        const manual=kind==='draw'&&text('mode')==='manual';
+        const manual=kind==='draw'&&text('mode')==='manual'||kind==='comic'&&checked('comicManual');
         let hasContent,contentMessage,contentField;
-        if(kind==='poster'){hasContent=!!text('posterPerson');contentField='posterPerson';contentMessage='选择一位已录入角色，再设计海报。';}
-        else if(manual){hasContent=!!text('positive');contentField='positive';contentMessage='先在提示词页填写本次画面。';}
+        if(kind==='poster'){needsVision=needsVision??!checked('portraitManual');hasContent=!!text('posterPerson')&&!!text('posterBrief').trim();contentField='posterPerson';contentMessage='选择角色并填写海报需求；衣橱和参考图均可选。';}
+        else if(manual){const panels=[...field('comicManualInputs').querySelectorAll('textarea')];hasContent=kind==='comic'?panels.length>0&&panels.every(n=>n.value.trim()):!!text('positive');contentField=kind==='comic'?'comicManualInputs':'positive';contentMessage=kind==='comic'?'先填写每一格的手动提示词。':'先在提示词页填写本次画面。';}
         else {try{hasContent=!!selectedSource().text;}catch{}contentField='floor';contentMessage='先打开有 AI 正文的聊天并选择楼层。';}
         const result=creationReadiness({connection,style,needsVision:needsVision??!manual,hasContent,contentField,contentMessage,
             styleImageUnsupported:wantsStyleImage(connection,style)&&!supportsStyleImage(connection)});
@@ -236,6 +797,7 @@ export function installStudio(host, owner, kind, css) {
     function syncPreparation() {
         if(!preparationMounted)return;
         const state=preparationState();
+        field('naiBaseImageButton').hidden=generationCategories?.active!=='nai';
         field('creationRoute').textContent=state.route?(state.route+' · '+state.model):'请先配置生图连接';
         const message=state.missing[0];
         field('creationReadiness').textContent=message?.message??'配置齐全，可以开始创作。';
@@ -246,6 +808,7 @@ export function installStudio(host, owner, kind, css) {
     }
     function openPreparation(issue) {
         go(issue?.page??'settings');
+        if((issue?.page??'settings')==='settings')selectSettingsCategory('connections',false);
         if(issue?.message)setStatus(issue.message,'warning');
         const target=issue?.field&&field(issue.field);
         if(target){for(let parent=target.parentElement;parent&&parent!==dialog;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
@@ -294,6 +857,102 @@ export function installStudio(host, owner, kind, css) {
     function writeKey(kind,url,key,category=genericKeyOwner) {
         categoryKeys.write(kind,url,key,{remember:checked('remember'),category:kind==='other'?category:undefined});
     }
+    let naiEndpoints,naiEditingEndpoint='';
+    const namedNaiEndpoint=id=>naiEndpoints?.rows.find(row=>row.id===id);
+    function naiFormEndpoint({legacy=false,id=naiEditingEndpoint,name=field('naiEndpointName').value}={}) {
+        const service=text('imageProvider')==='official'?'official':'relay';
+        return captureNaiEndpoint({naiModel:text('naiModel'),otherBase:text('otherBase'),otherModel:text('otherModel'),otherProtocol:text('otherProtocol'),
+            otherReferenceBinding:settings().otherReferenceBinding,naiReferenceRelayBase:settings().naiReferenceRelayBase},
+            {id,name,service,officialBase:OFFICIAL_NAI,legacy});
+    }
+    function renderNaiEndpoints({resetName=false}={}) {
+        if(!naiEndpoints)return;
+        const picker=field('naiEndpoint'),row=namedNaiEndpoint(naiEditingEndpoint);
+        if(!picker)return;
+        const choices=naiEndpoints.rows.map(item=>new Option(item.name,item.id));
+        picker.replaceChildren(...(!row?[new Option('未保存的中转接入点','')]:[]),...choices);
+        picker.value=row?.id??'';
+        if(resetName)field('naiEndpointName').value=row?.name??'';
+        field('naiEndpointStatus').textContent=row?'当前接入点：'+row.name+'。参数方案从当前接入点读取能力。':'请设置中转地址、确切型号和协议后保存接入点。';
+    }
+    function projectNaiEndpoint(row) {
+        naiEditingEndpoint=row?.id??'';
+        if(row){
+            for(const [key,value] of Object.entries(naiEndpointFields(row))){
+                if(Object.hasOwn(defaults,key))field(key).value=value;
+                else settings()[key]=value;
+            }
+            const kind=row.service==='official'?'nai':'other';
+            genericKeyOwner=row.service==='relay'?'nai':genericKeyOwner;
+            field(kind+'Key').value=readKey(kind,row.base,'nai');
+        }
+        renderNaiEndpoints({resetName:true});
+    }
+    function saveNaiEndpoint({explicit=false}={}) {
+        if(generationCategories?.active!=='nai'||!naiEndpoints)return;
+        const row=namedNaiEndpoint(naiEditingEndpoint);
+        const name=text('naiEndpointName').trim()||row?.name||(!explicit?'NovelAI 中转':'');
+        const station=naiFormEndpoint({id:row?.id??uniqueId(),name});
+        naiEndpoints=setNaiEndpoint(naiEndpoints,station);
+        settings().naiEndpoints=naiEndpoints;
+        const kind=station.service==='official'?'nai':'other';
+        const credential=text(kind+'Key');
+        projectNaiEndpoint(station);
+        field(kind+'Key').value=credential;
+        writeKey(kind,station.base,credential,'nai');
+        if(explicit){
+            for(const key of Object.keys(defaults))settings()[key]=text(key);
+            captureCurrentCategory();save();syncImageFields();
+            setStatus('已保存接入点「'+station.name+'」。下次生成前重新审阅。');
+        }
+    }
+    function chooseNaiEndpoint(id) {
+        if(job)return;
+        const row=namedNaiEndpoint(id);
+        if(!row){renderNaiEndpoints({resetName:true});return;}
+        if(row.service==='relay'){
+            naiEndpoints={...naiEndpoints,activeRelay:row.id};settings().naiEndpoints=naiEndpoints;
+        }
+        switchGenerationCategory('nai',{naiService:row.service});
+        projectNaiEndpoint(row);
+        for(const key of Object.keys(defaults))settings()[key]=text(key);
+        captureCurrentCategory();save();syncImageFields();
+        setStatus('本轮使用「'+row.name+'」。生成前会审阅当前线路和实际参数。');
+    }
+    function newNaiEndpoint() {
+        if(job)return;
+        switchGenerationCategory('nai',{naiService:'relay'});
+        for(const [name,value] of Object.entries({otherBase:'',otherModel:'',otherProtocol:'nai',otherKey:''}))field(name).value=value;
+        settings().otherReferenceBinding=null;settings().naiReferenceRelayBase='';
+        projectNaiEndpoint(undefined);syncImageFields();field('naiEndpointName').focus();
+    }
+    function checkSavedNaiEndpoint(connection) {
+        const row=namedNaiEndpoint(connection.naiEndpointId);
+        if(!row||naiEndpointRevision(row)!==connection.naiEndpointRevision)
+            throw Error('原接入点的配置已改变。请重新选择连接并审阅，本次未提交生图。');
+        return row;
+    }
+    function selectedSavedNaiEndpoint() {
+        return namedNaiEndpoint(generationCategories.categories.nai.service==='official'?OFFICIAL_NAI_ENDPOINT_ID:naiEndpoints?.activeRelay);
+    }
+    function restoreNaiEndpointEditor() {
+        // Category navigation restores the legacy form draft. Only selecting a named endpoint replaces that draft.
+        naiEditingEndpoint=selectedSavedNaiEndpoint()?.id??'';
+        renderNaiEndpoints({resetName:true});
+    }
+    function initializeNaiEndpoints(saved) {
+        const hasSavedEndpoints=saved.naiEndpoints?.version===1;
+        try {
+            naiEndpoints=openNaiEndpoints(saved.naiEndpoints,generationCategories.categories.nai,{officialBase:OFFICIAL_NAI,defaultModel:defaults.naiModel});
+            saved.naiEndpoints=naiEndpoints;
+        } catch(error) {
+            naiEndpoints=undefined;
+            field('naiEndpointStatus').textContent=error.message;
+        }
+        if(generationCategories.active!=='nai')renderNaiEndpoints({resetName:true});
+        else if(hasSavedEndpoints)restoreNaiEndpointEditor();
+        else projectNaiEndpoint(selectedSavedNaiEndpoint());
+    }
     function genericOwner(values) {
         return generationCategory({...values,imageProvider:'other',imageProtocol:values.otherProtocol==='nai'?'nai':'openai'});
     }
@@ -320,6 +979,7 @@ export function installStudio(host, owner, kind, css) {
         field('naiService').value=text('imageProvider')==='other' && nai?'relay':generationCategories.categories.nai.service;
         const host=nai?'naiStyleHost':comfy?'comfyStyleHost':'otherStyleHost';
         move('artistControls',nai?host:comfy?'comfyArtistHost':'otherArtistHost');move('referenceStyleControls',host);move('applyStyleGroup',host);
+        if(field('openArtistLab'))field('openArtistLab').hidden=!nai;
         // NovelAI text generation uses the selected string; legacy reference pictures remain saved.
         field('referenceStyleControls').hidden=nai;
         for(const name of ['naiCanvasControls','naiReferencePanel','naiPresetControls','naiSamplingControls','naiAdvancedControls'])move(name,'naiParametersHost');
@@ -353,6 +1013,7 @@ export function installStudio(host, owner, kind, css) {
         generationCategories=createGenerationCategories(saved,defaults);
         // Apply only after the old form has been populated. Native fields/workflows remain independent.
         restoreGenerationCategory(selectGenerationCategory(generationCategories,generationCategories.active,defaults));
+        initializeNaiEndpoints(saved);
     }
     function restoreGenerationCategory(selection) {
         const saved=settings();generationCategories=selection.state;
@@ -380,6 +1041,7 @@ export function installStudio(host, owner, kind, css) {
         for(const name of Object.keys(defaults))saved[name]=text(name);
         captureCurrentCategory();
         restoreGenerationCategory(selectGenerationCategory(generationCategories,target,defaults,options));
+        if(target==='nai')restoreNaiEndpointEditor();
         save();syncImageFields();populateStyles();showArtistEditor(currentArtist()?.id);
         setStatus('已切换本轮生图类目：'+({nai:'NovelAI',comfy:'ComfyUI',other:'其它模型'})[target]+'。');
     }
@@ -430,6 +1092,14 @@ export function installStudio(host, owner, kind, css) {
                 field('naiModel').value = model;
                 stored.naiModel = model;
             }
+            const station=namedNaiEndpoint(naiEditingEndpoint);
+            if(station&&generationCategories?.active==='nai'&&(station.service==='official'||text('otherBase')===station.base&&text('otherProtocol')===station.protocol)){
+                if(station.service==='relay'&&station.mode!=='auto'){
+                    const key=openAIReferenceBindingKey();
+                    stored.otherReferenceBinding=key?{key,mode:station.mode}:null;
+                }
+                saveNaiEndpoint();
+            }
             save();
             syncImageFields();
         }
@@ -443,6 +1113,7 @@ export function installStudio(host, owner, kind, css) {
         setStatus('已选择 ' + modelLabel(model) + '。'+prior);
     }
     function syncImageFields() {
+        field('connectionEvidence').hidden=true;
         const other = text('imageProvider') === 'other';
         const protocol = currentProtocol(), native = nativeProtocols.includes(protocol);
         const generic = other && protocol === 'openai';
@@ -476,6 +1147,7 @@ export function installStudio(host, owner, kind, css) {
         }
         field('otherSizeRow').hidden = !generic;
         syncOtherReferenceMode();
+        if(typeof syncGptCapabilityPanel==='function')syncGptCapabilityPanel();
         const gptImage = generic && isGptImageModel(text('otherModel'));
         field('otherReplyRow').hidden = !generic || gptImage;
         field('gptReplyNote').hidden = !gptImage;
@@ -518,12 +1190,11 @@ export function installStudio(host, owner, kind, css) {
         connection.taskPresets = {...stored.taskPresets};
         connection.knowledgeSettings=Object.fromEntries(['creative','aesthetic','reference'].map(key=>[key,stored.knowledgeSettings?.[key]!==false]));
         const traceScope=archiveScope(context());
-        connection.onRequest = (type,path,body,styleTrace)=>{
-            if (disposed || traceScope!==archiveScope(context())) return;
-            const secrets=keyKinds.map(kind=>connection[kind+'Key']).filter(Boolean);
-            requestLog[type] = path + '\n' +
-                (styleTrace ? (styleTrace.kind==='prompt-knowledge'?'本次提示词任务与知识模块（客户端请求）':'本次画风链路（仅核对客户端请求）')+'\n'+JSON.stringify(styleTrace,null,2)+'\n\n实际请求内容\n' : '') +
-                JSON.stringify(requestPreview(body,secrets),null,2).slice(0,120000);
+        connection.onRequest = (type,path)=>{
+            if (disposed || traceScope!==archiveScope(context()) || !['vision','image'].includes(type)) return;
+            const supported=['/chat/completions','/responses','/images/generations','/images/edits','/prompt'];
+            requestLog[type]={path:supported.includes(path)?path:'',protocol:type==='image'?connection.imageProtocol:'',
+                bodyOmitted:true};
             showRequestPreview();
         };
         connection.imageProtocol = other?text('otherProtocol') || 'openai':currentProtocol();
@@ -541,6 +1212,15 @@ export function installStudio(host, owner, kind, css) {
         connection.openaiReferenceMode=readOpenAIReferenceMode(sourceImageBase,connection.imageModel);
         Object.assign(connection,resolveNaiConnection(connection));
         if(typeof generationCategories!=='undefined' && generationCategories)connection.generationCategory=generationCategories.active;
+        if(connection.generationCategory==='nai'&&connection.imageProtocol==='nai'&&typeof naiFormEndpoint==='function') {
+            const row=namedNaiEndpoint(naiEditingEndpoint);
+            if(row)try{
+                const entered=naiFormEndpoint({legacy:true,name:row.name});
+                if(naiEndpointRevision(entered)===naiEndpointRevision(row))Object.assign(connection,{naiEndpointId:row.id,naiEndpointLabel:row.name,
+                    naiEndpointRevision:naiEndpointRevision(row)});
+            }catch{/* The configured form remains editable; an unmatched draft is not a saved station. */}
+            if(naiEndpoints&&!connection.naiEndpointId&&!persist)connection.naiEndpointPending=true;
+        }
         if((image || vision && task!=='style') && connection.generationCategory)assertGenerationCategory(connection,connection.generationCategory);
         if(image || persist)assertNaiRelayConnection(connection);
         if (vision || (persist && connection.visionBase)) endpoint(connection.visionBase,'/chat/completions');
@@ -552,6 +1232,7 @@ export function installStudio(host, owner, kind, css) {
             connection.promptPreset = visionPreset(chatPresetManager(ctx), text('visionPresetName'), ctx);
         }
         if (persist) {
+            if(typeof saveNaiEndpoint==='function')saveNaiEndpoint();
             for (const kind of keyKinds) {
                 const base = kind + 'Base';
                 const oldKey = keyId(kind, stored[base] || defaults[base]);
@@ -580,6 +1261,12 @@ export function installStudio(host, owner, kind, css) {
             const imported=materializeArtistImport({artist:connection.artistString,connection,draw:readDraw()});
             connection.naiImportedQuality=imported.quality;connection.naiImportedQualityText=imported.qualityText;
         }
+        Object.assign(connection,promptSettingsView.connectionSettings(),{promptMacroContext:{char:context().name2,user:context().name1}});
+        const projectKey=creationSourceKey();
+        connection.characterReferenceSelection=Object.values(characterReferenceSelection).filter(row=>row.targetKey===projectKey&&row.references?.length).map(row=>structuredClone(row));
+        connection.creativeMaterialSelection=materialsForTarget(creativeMaterialSelections,projectKey);
+        if(poseStudy?.targetKey===projectKey)connection.poseObservation=structuredClone(poseStudy.data);
+        if(naiBaseImage&&connection.imageProtocol==='nai')connection.naiBaseImage=structuredClone(naiBaseImage);
         return connection;
     }
     async function chooseVisionPreset() {
@@ -607,13 +1294,14 @@ export function installStudio(host, owner, kind, css) {
     function activeStyle() { return savedStyles().find(style => style.id === settings().selectedStyle); }
     const comfyFields = {positive:'comfyPositive',negative:'comfyNegative',output:'comfyOutput',seed:'comfySeed'};
     function showComfyWorkflow(workflow) {
+        field('connectionEvidence').hidden=true;
         field('comfyCheckStatus').textContent='';
         field('comfyBindings').hidden = !workflow;
         field('comfyDelete').disabled = !!job || !workflow;
         field('comfyStatus').textContent = workflow ? workflow.name+' · '+Object.keys(workflow.graph).length+' 个节点 · 已自动保存' :
             '请在 ComfyUI 导出 API 格式 JSON。尺寸、采样器和模型使用工作流中的设置。';
         if (!workflow) {
-            for (const name of Object.values(comfyFields)) field(name).replaceChildren();
+            for (const name of Object.values(comfyFields)) {field(name).replaceChildren();field(name).disabled=false;}
             return;
         }
         const choices=comfyWorkflowChoices(workflow);
@@ -628,6 +1316,7 @@ export function installStudio(host, owner, kind, css) {
             const select=field(name);
             select.replaceChildren(new Option(defaults[key],''),...options[key].map(row=>new Option(row.label,row.id)));
             select.value=workflow[key] ?? '';
+            select.disabled=!!workflow.simpleFamily||!!job;
         }
         if (!workflow.positive) field('comfyBindings').open=true;
     }
@@ -640,11 +1329,41 @@ export function installStudio(host, owner, kind, css) {
     function currentComfyObjectInfo() {
         return comfyObjectInfoCache?.scope===comfyServerScope()?comfyObjectInfoCache.objectInfo:undefined;
     }
-    function rememberComfyObjectInfo(objectInfo,scope) {
+    function rememberComfyObjectInfo(objectInfo,scope,check) {
         if(scope!==comfyServerScope() || disposed || !dialog.open)return false;
-        comfyObjectInfoCache={scope,objectInfo};
+        comfyObjectInfoCache={scope,objectInfo,check,readAt:performance.now()};
+        comfyReadFailure=undefined;
         comfyParameters?.setMetadata(objectInfo,{scope:comfyParameterScope()});
         return true;
+    }
+    function renderConnectionEvidence() {
+        const evidence={};
+        try {
+            const current=context(),scope=comfyServerScope(),workflow=current.extensionSettings?.[id]?.comfyWorkflow;
+            const prior=comfyObjectInfoCache?.scope===scope?comfyObjectInfoCache:undefined;
+            const failed=comfyReadFailure?.scope===scope?comfyReadFailure:undefined;
+            for(const [slot,kind] of [['visionModels','vision'],['imageModels','other']]){
+                const last=modelReadEvidence[kind];
+                if(last?.scope===modelReadScope(kind))evidence[slot]=last.state;
+            }
+            if(failed)evidence.comfyConnection='unavailable';
+            else if(prior?.objectInfo)evidence.comfyConnection='available';
+            if(workflow){
+                if(!failed&&prior?.check?.workflow===workflow)evidence.comfyWorkflow=prior.check.state;
+                else {
+                    try{validateComfyWorkflow(workflow);evidence.comfyWorkflow='local';}
+                    catch{evidence.comfyWorkflow='invalid';}
+                }
+            }
+            const catalog=comfyProfiles?.catalogEvidence();
+            if(catalog?.connectionState==='available'&&catalog.readAt>(failed?.readAt??0))evidence.comfyConnection='available';
+            if(catalog&&catalog.readAt>Math.max(prior?.readAt??0,failed?.readAt??0))evidence.comfySimple=catalog.state;
+            else if(!failed&&prior?.objectInfo){
+                try{comfySimpleCatalog(prior.objectInfo);evidence.comfySimple='available';}
+                catch{evidence.comfySimple='unavailable';}
+            }
+        }catch { /* Host and storage checks remain usable when the current route is incomplete. */ }
+        paintConnectionEvidence(field('connectionEvidence'),collectConnectionEvidence(host,evidence));
     }
     async function importComfyFile(file,signal) {
         if(file.size>2*1024*1024)throw Error('工作流 JSON 超过 2 MiB。');
@@ -676,6 +1395,7 @@ export function installStudio(host, owner, kind, css) {
         setStatus(workflow.positive?'已导入 '+Object.keys(workflow.graph).length+' 个节点。':'工作流已导入，请选择接收正面提示词的节点。');
     }
     async function checkCurrentComfy(signal) {
+        field('connectionEvidence').hidden=true;
         const base=text('comfyBase'),key=text('comfyKey'),workflow=settings().comfyWorkflow,scope=comfyServerScope();
         const isCurrent=()=>!disposed && dialog.open && scope===comfyServerScope() && workflow===settings().comfyWorkflow;
         stage(workflow?'检查 ComfyUI 连接、节点与模型依赖':'读取 ComfyUI 服务与节点说明');
@@ -686,11 +1406,12 @@ export function installStudio(host, owner, kind, css) {
             signal.throwIfAborted();
         }catch(error) {
             if(!isCurrent())return;
+            if(!signal.aborted)comfyReadFailure={scope,readAt:performance.now()};
             field('comfyCheckStatus').textContent=signal.aborted?'检查已取消，尚未确认工作流依赖。':'检查未完成 · '+error.message;
             throw error;
         }
         if(!isCurrent())return;
-        rememberComfyObjectInfo(result.objectInfo,scope);
+        rememberComfyObjectInfo(result.objectInfo,scope,workflow?{workflow,state:result.issues.length?'issues':'checked'}:undefined);
         const issues=result.issues.map(issue=>(issue.node?'节点 #'+issue.node+' · ':'')+issue.message);
         const local=comfyConnectionInfo(base,{pageUrl:host.location?.href});
         field('comfyCheckStatus').textContent=['服务器可达'+(result.version?' · '+result.version:''),
@@ -875,6 +1596,66 @@ export function installStudio(host, owner, kind, css) {
         }
         connection.artistString=prepared;
     }
+    function artistProfiles(){
+        return (settings().styleProfiles??[]).filter(row=>row.snapshot?.style?.kind==='artist'&&row.snapshot?.connection?.imageProtocol==='nai');
+    }
+    function illustrationArtistTarget(source,draftId){
+        return draftId?JSON.stringify([source.key,draftId]):source.key;
+    }
+    function artistScheduleTarget(){
+        const scope=archiveScope(context());
+        try{
+            if(lastCreationKind==='poster')return {key:artistScheduleKey(scope,'poster',text('posterPerson')),label:'目标 · 所选角色的海报项目'};
+            if(lastCreationKind==='comic')return {key:artistScheduleKey(scope,'comic',comicView.currentProject()?.historyId),label:'目标 · 当前漫画项目'};
+            const source=sceneSelection();
+            return {key:artistScheduleKey(scope,'illustration',illustrationArtistTarget(source,draftTrace('draw',scope))),label:'目标 · '+(source.index===null?'当前聊天手写插画':floorLabel(source.index)+'插画')};
+        }catch{return {key:'',label:'请先打开要设置的创作项目。'};}
+    }
+    async function lockArtistSchedule(key,signal){
+        if(activeArtistSchedules.has(key))throw Error('本项目的画师方案正在确认或保存，请待该任务结束后重新审阅。');
+        activeArtistSchedules.add(key);
+        try{
+            const release=await taskCoordinator.acquire('artist-schedule:'+key,{signal});
+            if(!release)throw Error('另一页面正在确认本项目的画师方案，请完成原任务后重新审阅。');
+            return async()=>{activeArtistSchedules.delete(key);await release();};
+        }catch(error){activeArtistSchedules.delete(key);throw error;}
+    }
+    async function reserveArtistSchedule(kind,target,connection,_count,signal){
+        if(connection.imageProtocol!=='nai'||connection.artistExperiment||!workQueue)return;
+        const scope=archiveScope(context()),key=artistScheduleKey(scope,kind,target);
+        if(!key||!artistScheduleAt(await pictures.readArtistSchedule(key),0))return;
+        const release=await lockArtistSchedule(key,signal);
+        try{
+            const policy=await pictures.readArtistSchedule(key);
+            if(!artistScheduleAt(policy,0)){await release();return;}
+            if(workQueue.hasPendingArtistSchedule(key)||(await artistResultRecovery.list(scope)).some(row=>row.artistSchedule?.key===key))
+                throw Error('本项目还有一张已回图待保存。请先到待画清单补保存，再重新审阅画师顺序。');
+            signal?.throwIfAborted();
+            return {release,async pick(index,connection,draw,style,signal){
+                const slot=artistScheduleAt(policy,index);
+                if(!slot)return {connection,draw,style};
+                const profile=artistProfiles().find(row=>row.id===slot.profileId),snapshot=profile?.snapshot,origin=snapshot?.connection;
+                const artist=savedArtists().find(row=>row.id===snapshot?.style?.id);
+                if(!artist||!origin)throw Error('排定的画师方案已删除，请重新设置本项目方案。');
+                for(const field of ['imageProvider','imageModel','naiModel','naiRelayTransport','naiRelayPayload','naiEndpointId']){
+                    if(origin[field]!==undefined&&origin[field]!==connection[field])throw Error('排定的画师方案与当前线路、型号或协议不一致，请重新选择并审阅。');
+                }
+                const next={...connection};
+                for(const field of ['naiAdvanced','naiAdjustment','naiImportedQuality','naiImportedQualityText']){
+                    if(origin[field]!==undefined)next[field]=structuredClone(origin[field]);
+                }
+                for(const field of ['naiParameterBinding','naiParameterDecision','naiParameterBaseDraw','preparedNaiStyleReference',
+                    'preparedNaiStyleImageHash','preparedStyleImageHash','referenceImageHash'])delete next[field];
+                next.referenceSettings={sendOriginal:false};
+                const preparedStyle={name:artist.name,artist:structuredClone(artist)};
+                await prepareArtist(next,signal,preparedStyle);
+                const nextDraw={...draw,...snapshot.draw,seed:draw.seed,count:draw.count};
+                if(kind!=='illustration')Object.assign(nextDraw,{width:draw.width,height:draw.height});
+                if(next.naiAdjustment?.mode==='auto')next.naiParameterBinding=matchingNaiParameterBinding(next,nextDraw);
+                return {connection:next,draw:nextDraw,style:{...preparedStyle,artist:next.artistString},decision:{...slot,key,name:profile.name}};
+            }};
+        }catch(error){await release();throw error;}
+    }
     async function analyzeArtistEditor(signal) {
         const artist=artistEditorValue(), selected=text('artistEdit');
         const connection=readConnections({vision:true});
@@ -962,7 +1743,15 @@ export function installStudio(host, owner, kind, css) {
         const replacements=new Map(proposed.map(row=>[row.id,row]));
         const next=[...savedArtists().map(row=>replacements.get(row.id)??row),...proposed.filter(row=>!findArtist(row.id))];
         const stored=settings();
+        let linkedLab;
+        for(const [index,entry] of entries.entries())if(entry.exampleIds?.length){
+            const state=linkedLab??normalizeArtistLabState(stored.artistLab??{version:1});
+            const artistId=proposed[index].id;
+            const ids=[...new Set([...(state.entries[artistId]?.exampleIds??[]),...entry.exampleIds])];
+            linkedLab=updateArtistLabMetadata(state,artistId,{exampleIds:ids});
+        }
         stored.artistStrings=next;
+        if(linkedLab)stored.artistLab=linkedLab;
         (stored.artistByProtocol??={})[currentProtocol()]=selected.id;
         if(currentNaiAdjustment().mode==='manual' && selected.importedRecipe) {
             if(applied.manualDraw){stored.draw={...applied.manualDraw};setDraw(applied.manualDraw);}
@@ -986,8 +1775,8 @@ export function installStudio(host, owner, kind, css) {
     }
     function saveArtist(replace) {
         const artist=artistEditorValue();
-        const savedId=artistImportBatch?.entries[artistImportIndex]?.savedId;
-        commitArtistEntries([{artist,...(savedId?{savedId}:{})}],0,{replace});
+        const imported=artistImportBatch?.entries[artistImportIndex];
+        commitArtistEntries([{artist,savedId:imported?.savedId,exampleIds:imported?.exampleIds}],0,{replace});
     }
     function rememberArtistImportDraft() {
         if(!artistImportBatch)return;
@@ -1120,6 +1909,14 @@ export function installStudio(host, owner, kind, css) {
         if(defaultSize)defaultSize.textContent=mode==='minimax-json'?'默认竖幅 · 2K（关闭纯文字扩写）':'由服务商决定';
         for(const option of field('otherSize').querySelectorAll?.('[data-relay-size]') ?? [])option.hidden=!['seedream-json','minimax-json'].includes(mode);
         field('otherReferenceMode').disabled=!!job || !openAIReferenceBindingKey();
+    }
+    function gptCapabilityConnection(){
+        return {imageProtocol:text('imageProvider')==='other'?currentProtocol():'',imageBase:text('otherBase'),
+            imageModel:text('otherModel'),openaiReferenceMode:readOpenAIReferenceMode()};
+    }
+    function syncGptCapabilityPanel(){
+        paintGptCapabilities(host,field,gptCapabilityConnection(),gptCapabilities,{confirm:feedback.confirm,
+            refresh:{connection:gptCapabilityConnection,paint:syncGptCapabilityPanel}});
     }
     function saveOriginalStyleOption() {
         const enabled=checked('sendStyleOriginal'),selected=activeStyle();
@@ -1426,8 +2223,7 @@ export function installStudio(host, owner, kind, css) {
         const p = currentProtocol();
         const applied = {};
         if (p === 'nai') {
-            field('naiModel').value = cfg.format;
-            if (row.route === 'nai-compatible') applied.otherModel = row.model;
+            assertNaiParameterCapability({...cfg,route:row.route},readConnections());
             setDraw({...cfg.draw,count:Number(text('count')) || 1});
             field('naiReferenceEnabled').checked = cfg.precise.enabled;
             for (const [key,input] of Object.entries(naiRefInputs)) field(input).value = cfg.precise[key];
@@ -1459,11 +2255,6 @@ export function installStudio(host, owner, kind, css) {
         else save();
         syncImageFields();
         populateStyles();
-        if(p==='nai' && row.route==='nai-compatible' && cfg.naiRelayTransport) {
-            field('otherProtocol').value='openai';saved.otherProtocol='openai';
-            const key=openAIReferenceBindingKey(),mode=cfg.naiRelayTransport==='native'?'nai-native':cfg.naiRelayTransport==='stream'?'nai-stream':cfg.naiRelayPayload==='nai-extension'?'nai-envelope':'nai-json';
-            saved.otherReferenceBinding=key?{key,mode}:null;
-        }
         if(cfg.referenceSettings) {setNaiStyleOptions(cfg.referenceSettings.naiStyleReference,cfg.referenceSettings.sendOriginal);field('sendStyleOriginal').checked=cfg.referenceSettings.sendOriginal;if(p==='nai')saveNaiStyleOptions();else saveOriginalStyleOption();}
         setStatus('已应用「'+row.name+'」。','success');
     }
@@ -1525,14 +2316,16 @@ export function installStudio(host, owner, kind, css) {
 
     const sameFloor = (first, second) => first?.key === second?.key && first?.text === second?.text && first?.readingPolicy === second?.readingPolicy;
     function selectedFloor() {
-        if (text('mode') === 'manual') return {key:'manual', text:'', index:null};
-        return sourceAt(context(), text('floor') || 'latest');
+        if (activePage!=='comic'&&text('mode') === 'manual') return {key:'manual', text:'', index:null};
+        try{return sourceAt(context(), text('floor') || 'latest');}
+        catch(error){if(activePage==='comic'&&checked('comicManual')){const scope=archiveScope(context());if(scope)return{key:JSON.stringify([...JSON.parse(scope),'manual-comic',0]),scope,text:'手动漫画',visualText:'',index:null,manualComic:true};}throw error;}
     }
     function selectedSource() {
         const source = selectedFloor();
         return sameFloor(source,pickedPassage) ? withPassage(source,pickedPassage.passage) : source;
     }
     function matches(source) {
+        if(source?.manualComic)return source.scope===archiveScope(context())&&checked('comicManual');
         try {
             const current = source.index === null ? selectedFloor() : sourceAt(context(),source.index);
             return sameFloor(current,source);
@@ -1548,6 +2341,7 @@ export function installStudio(host, owner, kind, css) {
         return passageKey(passage) === passageKey(source.passage);
     }
     function showSource(source) {
+        const external=field('externalMemoryPreview');if(external)external.textContent='';
         const manual = source.index === null;
         const passage = source.passage;
         field('excerpt').textContent = manual ? '手写模式 · 在「提示词」填写画面。' :
@@ -1557,6 +2351,7 @@ export function installStudio(host, owner, kind, css) {
         field('make').textContent = manual ? '按手写提示词生成' : passage ? (passage.ranges ? '画已选片段' : '画这一段') :
             text('floor') === 'latest' ? '一键画当前回复' : '一键画所选楼层';
         syncRecovery();
+        renderCreativeMaterials();
     }
     function closePassagePicker() { passagePicker.close(); }
     function openPassagePicker() { passagePicker.open(selectedSource()); }
@@ -1595,12 +2390,12 @@ export function installStudio(host, owner, kind, css) {
     function readPosterArchive(id) {
         const bridge = host.__AVS_V4_BRIDGE__;
         if (typeof bridge?.fullInspector!=='function') throw Error('请先启用 AVS V4.2.1 角色视觉档案。');
-        return bridge.fullInspector(id);
+        return taskActivity.track('archive',()=>bridge.fullInspector(id));
     }
     async function refreshPoster(preferred) {
         const revision = ++posterRevision, scope = archiveScope(context());
         const select = field('posterPerson'), status = field('posterStatus');
-        const prior = preferred ?? (scope===posterScope ? select.value : '');
+        const prior = preferred ?? (scope===posterScope ? select.value : workspacePoster);
         if (scope!==posterScope) field('posterBrief').value = '';
         posterScope = scope;
         posterPeople = [];
@@ -1616,11 +2411,13 @@ export function installStudio(host, owner, kind, css) {
             const summary = await readPosterArchive();
             if (disposed || revision!==posterRevision || scope!==archiveScope(context())) return;
             posterPeople = posterCharacters(summary);
-            select.append(...posterPeople.map(person=>new Option(person.name,person.id)));
-            if (posterPeople.some(person=>person.id===prior)) select.value = prior;
+            select.append(...posterPeople.map(person=>new Option(posterPeople.some(other=>other.id!==person.id&&other.name===person.name)?person.name+' · '+person.id:person.name,person.id)));
+            if (posterPeople.some(person=>person.id===prior)) select.value = prior;else if(posterPeople.length===1)select.value=posterPeople[0].id;
             status.textContent = posterPeople.length ? '选择角色，读取可选衣橱，设计写真并预览提示词。' : '本聊天还没有可用的女性角色视觉档案。';
             syncPosterControls(); paintPoster();
             await portraitView.activate();
+            if(revision===posterRevision&&scope===archiveScope(context()))focusWorkspaceProject('poster',select.value);
+            renderCreativeMaterials();
         } catch(error) {
             if (!disposed && revision===posterRevision && scope===archiveScope(context())) status.textContent = error.message;
         }
@@ -1630,7 +2427,7 @@ export function installStudio(host, owner, kind, css) {
     function paintPreview(row, history = false) {
         const url = history ? historyUrl : previewUrl;
         if (url) URL.revokeObjectURL(url);
-        const next = row?.blob ? URL.createObjectURL(row.blob) : null;
+        const next = row?.blob instanceof Blob && row.blob.size ? URL.createObjectURL(row.blob) : null;
         if (history) historyUrl = next;
         else {
             previewUrl = next;
@@ -1647,9 +2444,11 @@ export function installStudio(host, owner, kind, css) {
         const holder = field(history ? 'historyDetail' : 'result');
         const image = field(history ? 'historyImage' : 'image');
         const link = field(history ? 'historyDownload' : 'download');
-        holder.hidden = !next;
+        holder.hidden = !next && !(history&&row?.id);
         if (!next) {
-            image.removeAttribute('src'); link.removeAttribute('href'); return;
+            image.removeAttribute('src'); link.removeAttribute('href');
+            if(history&&row?.id)field('historyMeta').textContent='本地原图缺失 · '+(row.title||row.id);
+            return;
         }
         image.src = next;
         link.href = next;
@@ -1666,13 +2465,18 @@ export function installStudio(host, owner, kind, css) {
     function clearThumbnails() {
         for (const url of thumbnailUrls.splice(0)) URL.revokeObjectURL(url);
     }
-    async function loadImageHistory(preferred=detail?.id) {
+    async function loadImageHistory(preferred=detail?.id,restore) {
         const version = ++historyVersion;
         field('historyLabel').textContent = '读取插图库…';
         try {
             const limit = 24;
             const filter=galleryFilter('image');
             const temporary = [...temporaryPictures.values()].flat().filter(row=>historyMatches(row,'image',filter)).sort((a,b)=>b.date-a.date);
+            if(restore?.anchor){
+                const index=await pictures.findHistoryIndex('image',restore.anchor,filter);
+                if(!field('imageLibrary').open||version!==historyVersion)return;
+                historyOffset=index<0?0:Math.floor((index+temporary.length)/limit)*limit;
+            }
             const local = temporary.slice(historyOffset,historyOffset+limit);
             const saved = await pictures.listHistory('image',Math.max(0,historyOffset-temporary.length),limit-local.length,filter);
             if (!field('imageLibrary').open || version!==historyVersion) return;
@@ -1685,6 +2489,7 @@ export function installStudio(host, owner, kind, css) {
             field('imageHistoryNext').hidden = !saved.more;
             if (temporary.length>historyOffset+limit) field('imageHistoryNext').hidden = false;
             renderHistory(preferred);
+            if(restore)imagePageMemory.restore(restore,[...field('history').children].find(card=>card.dataset.workId===restore.anchor));
         } catch(error) {
             if (!field('imageLibrary').open || version!==historyVersion) return;
             if (historyOffset) field('historyLabel').textContent = '无法读取插图库 · '+error.message;
@@ -1693,6 +2498,7 @@ export function installStudio(host, owner, kind, css) {
                 field('imageHistoryPrev').hidden = true;
                 field('imageHistoryNext').hidden = true;
                 renderHistory(preferred);
+                if(restore)imagePageMemory.restore(undefined);
                 field('historyLabel').textContent = '无法读取本机插图库 · '+error.message;
             }
         }
@@ -1704,9 +2510,11 @@ export function installStudio(host, owner, kind, css) {
         const cards = historyRows.map((row,index) => {
             const button = document.createElement('button');
             button.type = 'button';
+            if(row.id)button.dataset.workId=row.id;
             const thumb = document.createElement('img'), label = document.createElement('span');
             thumb.alt = ''; thumb.loading = 'lazy';
-            const url = URL.createObjectURL(row.blob); thumbnailUrls.push(url); thumb.src = url;
+            const url = row.blob instanceof Blob&&row.blob.size?URL.createObjectURL(row.blob):null;
+            thumbnailUrls.push(url);if(url)thumb.src=url;
             label.textContent = row.poster ? (row.title || row.poster.name) + ' · 角色海报' :
                 row.title || (row.date ? floorLabel(row.index) : '旧版预览');
             button.title = row.date ? new Date(row.date).toLocaleString() : '旧版预览';
@@ -1714,6 +2522,7 @@ export function installStudio(host, owner, kind, css) {
             button.onclick = () => {
                 if (historyManaging) return;
                 inspect(historyRows[index]);
+                imagePageMemory.selected(row.id);
                 field('historyDetail').scrollIntoView({block:'start'});
             };
             return button;
@@ -1721,6 +2530,19 @@ export function installStudio(host, owner, kind, css) {
         field('history').replaceChildren(...cards);
         inspect(historyRows.find(row=>row.id===preferred) ?? historyRows[0]);
         refreshComparison();
+    }
+    function openImageHistory(preferred){
+        historyOffset=0;
+        const saved=imagePageMemory.start()??{};
+        if(!field('imageLibrary').open)field('imageLibrary').showModal();
+        const restore=preferred?{anchor:preferred}:saved;
+        return loadImageHistory(preferred??saved.anchor,restore);
+    }
+    function openSingleImageHistory(row){
+        historyOffset=0;historyRows=[row];imagePageMemory.start();
+        if(!field('imageLibrary').open)field('imageLibrary').showModal();
+        field('imageHistoryPrev').hidden=field('imageHistoryNext').hidden=true;
+        renderHistory(row.id);imagePageMemory.restore({top:0});imagePageMemory.selected(row.id);
     }
     function refreshComparison() {
         const box = field('compareBox');
@@ -1776,7 +2598,12 @@ export function installStudio(host, owner, kind, css) {
         return source;
     }
     function inspect(row) {
+        if(typeof galleryReview!=='undefined'&&detail?.id!==row?.id){
+            galleryReview.invalidate();field('historyReviewStatus').textContent='';
+        }
         detail = row;
+        if(typeof repairDrafts!=='undefined')repairDrafts.refresh(row);
+        field('makeImageExcerpt').disabled=!row?.blob;
         field('imageFavorite').textContent=row?.favorite?'取消收藏':'收藏';
         paintPreview(row,true);
         const editable = !!row?.plan && !!originalHistorySource(row);
@@ -1838,6 +2665,13 @@ export function installStudio(host, owner, kind, css) {
         else if (row.model) params.push(['接口','NovelAI'],['请求尺寸',draw.width && draw.width+'×'+draw.height],
             ['采样器',SAMPLERS[draw.sampler] ?? draw.sampler],['步数',draw.steps],['引导强度',draw.scale],
             ['CFG Rescale',draw.rescale],['自动质量标签',draw.quality==null ? null : draw.quality?'开启':'关闭']);
+        if(row.gptReceipt){
+            const {model,operation,source,request,response}=row.gptReceipt;
+            params.push(['GPT 审阅型号',model],['GPT 路径',GPT_CAPABILITY_OPERATIONS[operation]],
+                ['GPT 接入类型',({local:'本地／环回',official:'OpenAI 原生',relay:'OpenAI 兼容中转'})[source]],
+                ['请求附原图',request?.referenceImages],['请求画质',request?.quality],['服务端回图画质',response?.quality],
+                ['服务端报告尺寸',response?.size],['回图文件格式',response?.mime],['服务端报告总 Token',response?.usage?.totalTokens]);
+        }
         if(row.styleTrace)params.push(['本次编译画风',({default:'默认画风',reference:'参考画风',artist:'画师串'})[row.styleTrace.mode] || row.styleTrace.mode],
             ['画风名称',row.styleTrace.name],['本轮要求画风原图',row.styleTrace.requestedImage?'是':'否'],
             ['客户端请求附画风原图',row.styleTrace.attachedImage?'是':'否'],['请求内参考图数量',row.styleTrace.imageCount],
@@ -1851,6 +2685,8 @@ export function installStudio(host, owner, kind, css) {
         if (row.naiReference && row.model===MODELS[0]) params.push(['精确参考保真度',row.naiReference.fidelity45]);
         if (row.requestPlan?.shot) params.push(...Object.entries(SHOT_FIELDS).map(([key,label])=>[label,row.requestPlan.shot[key]]));
         if (row.regionEdit) params.push(['局部修图模型',row.editModel],['修改要求',row.regionEdit.instruction],['改动强度',row.regionEdit.strength]);
+        if(row.repairFrom)params.push(['返工父作品',row.repairFrom.parentId],['返工草稿',row.repairFrom.draftId],
+            ['选中审图问题',row.repairFrom.issueCount],['应用区域遮罩',row.repairFrom.mask?'是':'否']);
         if (row.vibeReferences) params.push(['氛围参考数量',row.vibeReferences.ids?.length],
             ['氛围参考强度',row.vibeReferences.strengths?.join(' / ')],['氛围信息提取度',row.vibeReferences.informationExtracted?.join(' / ')]);
         values.replaceChildren(...params.filter(([,value])=>value!=null && value!=='').flatMap(([label,value])=>{
@@ -1873,7 +2709,8 @@ export function installStudio(host, owner, kind, css) {
         schedulePreparation();
         syncFandom(reset);
         const latestRequest = ++refreshVersion, select = field('floor');
-        const chat = context().chat || [], prior = reset ? 'latest' : (select.value || 'latest');
+        const chat = context().chat || [], prior = restoredWorkspaceFloor??(reset?'latest':select.value||'latest');
+        restoredWorkspaceFloor=undefined;
         const options = [new Option('最新 AI 回复','latest')];
         for (let i=chat.length-1; i>=0; i--) {
             const body = prose(chat[i],context());
@@ -1887,6 +2724,7 @@ export function installStudio(host, owner, kind, css) {
         field('floorGroup').hidden = manual;
         field('focusGroup').hidden = manual;
         field('plan').hidden = manual;
+        field('manualPolishOpen').hidden = !manual;
         field('passageActions').hidden = manual;
         let source;
         paintPreview(null); rows = [];
@@ -1919,8 +2757,146 @@ export function installStudio(host, owner, kind, css) {
         field('workBriefBox').hidden=lastCreationKind!=='draw';
         field('workAdd').textContent='将本次'+({draw:'插画',comic:'漫画',poster:'海报'}[lastCreationKind] || '插画')+'加入清单';
     }
+    function selectSettingsCategory(category,remember=true){
+        const allowed=['connections','preferences','theme','data'];if(!allowed.includes(category))return;
+        for(const node of dialog.querySelectorAll('[data-settings-category]'))node.hidden=node.dataset.settingsCategory!==category;
+        for(const node of dialog.querySelectorAll('[data-settings-tab]'))node.setAttribute('aria-pressed',String(node.dataset.settingsTab===category));
+        if(remember){workspaceCategory=category;rememberWorkspacePosition();}
+    }
+    let taskSettingsReturn;
+    function recoveryTask(taskId) {
+        const row=workQueue.list().find(item=>item.id===taskId);
+        if(!row||row.snapshot.scope!==archiveScope(context()))throw Error('请先回到任务所属的聊天。');
+        if(job||['queued','running','saving'].includes(row.state))throw Error('请先等当前任务结束。');
+        return row;
+    }
+    function liveWorkSource(locator) {
+        if(!locator?.replyFingerprint)return locator;
+        let actual;
+        if(locator.index!==null)try{actual=sourceAt(context(),locator.index);}catch{/* Missing source is handled by the caller. */}
+        return restoreWorkSource(locator,actual,withPassages);
+    }
+    async function executeStoredDrawingJob(snapshot,signal,task) {
+        if(snapshot.scope!==archiveScope(context()))throw Error('请先回到任务所属的聊天。');
+        if(!snapshot.taskDraftRef)return executeDrawingJob(snapshot,signal,task);
+        const restored=openPrivateWorkRecord(snapshot,task.checkpointData,workspaceMemory);
+        task.checkpointData=restored.checkpoint;
+        const draft=restored.snapshot;
+        let source=liveWorkSource(draft.source);
+        if(draft.drawingGroup&&(source||task.readOnlyRecovery))source=restoreGroupedSource(context(),draft.drawingGroup);
+        if(source)draft.source=source;
+        if(draft.focus&&draft.source)draft.source={...draft.source,focus:draft.focus};
+        if(draft.kind==='comic'){
+            draft.comicSource=await pictures.getComicProjectKey(draft.scope,draft.comicHistory);
+            const approved=task.checkpointData.approvedComicRecord?.historyId;
+            if(approved!==undefined&&approved!==draft.comicHistory)task.checkpointData.comicSource=await pictures.getComicProjectKey(draft.scope,approved);
+            if(!draft.comicSource)throw Error('原漫画项目目前不可用。');
+        }
+        if(!task.readOnlyRecovery){
+            if(draft.kind==='illustration'&&!source)throw Error('原楼层或回复版本已改变，请重新打开原草稿。');
+            const {onRequest,...connection}=readConnections();
+            draft.connection=connection;
+            if(task.checkpointData.approvedBatch)task.checkpointData.approvedBatch=task.checkpointData.approvedBatch.map(row=>row&&{seed:row.seed});
+            if(task.checkpointData.approvedComicPrompts)delete task.checkpointData.approvedComicPrompts;
+        }
+        return executeDrawingJob(draft,signal,task);
+    }
+    function openTaskSettings(taskId,route) {
+        const row=recoveryTask(taskId);
+        if(route!=='connections'||row.failure?.route!==route)throw Error('这项任务没有可用的设置入口。');
+        taskSettingsReturn={taskId,scope:row.snapshot.scope};
+        go('settings');
+        selectSettingsCategory(route,false);
+        field('setupBack').textContent=row.comfyTask?'返回原任务':'返回原草稿';
+    }
+    async function openTaskDraft(taskId) {
+        const row=recoveryTask(taskId),{snapshot:draft,checkpoint}=openPrivateWorkRecord(row.snapshot,row.checkpointData,workspaceMemory);
+        if(row.comfyTask||row.remoteTask||row.saveFailed||row.submissionUnknown)throw Error('此任务只能取回现有原图、补保存或核对服务端。');
+        if(draft.drawingGroup){go('draw');groupedDrawing.open();return;}
+        if(draft.kind==='comic'){
+            const key=draft.comicSource??await pictures.getComicProjectKey(draft.scope,draft.comicHistory);
+            if(!key)throw Error('找不到这份漫画草稿。');
+            go('comic');await comicView.openProject(key);
+            recoveryTask(taskId);
+        }else if(draft.kind==='poster'){
+            if(!draft.character?.id)throw Error('找不到海报草稿所属的角色。');
+            go('poster',draft.character.id);await refreshPoster(draft.character.id);
+            recoveryTask(taskId);
+            if(text('posterPerson')!==draft.character.id)throw Error('原海报角色目前不可用。');
+            await portraitView.restoreTaskDraft(draft);
+            recoveryTask(taskId);
+        }else{
+            const source=liveWorkSource(draft.source);
+            if(!source||source.index!==null&&!matches(source))throw Error('原楼层或回复版本已变更，请先切回原回复。');
+            go('draw');
+            field('mode').value=source.index===null?'manual':'scene';
+            if(source.index!==null)field('floor').value=String(source.index);
+            field('focus').value=draft.focus??source.focus??'';
+            pickedPassage=source.passage?source:null;
+            if(draft.brief){briefRetry={source,values:structuredClone(draft.brief)};}
+            const original=checkpoint?.plan??draft.plan;
+            if(original?.base!==undefined){
+                const {reviewedPromptOverrides,...plan}=original;
+                setDraft(plan,source.index===null?null:source,!!draft.style,draft.style);
+                go('prompts');
+            }
+            await refresh();
+            recoveryTask(taskId);
+        }
+        setStatus('已打开原草稿。下一次发送使用当前设置，并重新审阅。');
+        persistWorkspace();
+    }
+    async function returnFromTaskSettings() {
+        const target=taskSettingsReturn;
+        if(!target)return go(lastCreationKind);
+        taskSettingsReturn=undefined;
+        field('setupBack').textContent='返回创作';
+        if(target.scope!==archiveScope(context())){go(lastCreationKind);throw Error('已切换聊天，原草稿仍在任务清单中。');}
+        const row=recoveryTask(target.taskId);
+        if(row.comfyTask||row.remoteTask||row.saveFailed||row.submissionUnknown)return go('tasks');
+        return openTaskDraft(target.taskId);
+    }
+    function syncBaseImageNote(){
+        if(!dialog)return;
+        field('naiBaseImageNote').hidden=!naiBaseImage;field('clearNaiBaseImage').hidden=!naiBaseImage;
+        field('naiBaseImageNote').textContent=naiBaseImage?'已选底图 '+naiBaseImage.width+' × '+naiBaseImage.height+'；重绘强度 '+naiBaseImage.strength+'。生图前仍会展示提示词。':'';
+    }
+    async function openProjectLibrary(){
+        persistWorkspace();field('projectLibraryRows').replaceChildren();field('projectLibraryNote').textContent='正在读取项目…';field('projectLibrary').showModal();
+        const scope=archiveScope(context()),projects=await pictures.listProjects();
+        const drafts=workspaceMemory.list().filter(row=>row.illustration?.plan?.base||row.illustration?.focus).map(row=>({kind:'draw',scope:row.scope,title:row.illustration.focus||row.illustration.plan.base.slice(0,40),updatedAt:row.updatedAt}));
+        for(const project of [...drafts,...projects].sort((a,b)=>b.updatedAt-a.updatedAt)){
+            const button=document.createElement('button');button.type='button';button.className='studio-project-row';
+            const sameScope=project.scope===scope||!project.scope;button.disabled=!sameScope;
+            const sameTitle=project.kind==='poster'&&project.characterId&&projects.some(other=>other.key!==project.key&&other.kind==='poster'&&other.title===project.title);
+            button.textContent=({draw:'插画草稿',comic:'漫画',poster:'海报'}[project.kind]||'项目')+' · '+project.title+(sameTitle?' · '+project.characterId:'')+(sameScope?'':' · 请先打开所属聊天');
+            button.onclick=async()=>{try{field('projectLibrary').close();go(project.kind);if(project.kind==='comic')await comicView.openProject(project.key);else if(project.kind==='poster')await refreshPoster(project.characterId);else restoreWorkspace(scope,{page:false});}catch(error){notify(error.message,'warning');}};
+            field('projectLibraryRows').append(button);
+        }
+        field('projectLibraryNote').textContent=field('projectLibraryRows').children.length?'项目保留原聊天、原图和编辑内容。不同聊天的项目先切回对应聊天再打开。':'还没有创作项目。编辑插画、海报或漫画后会在这里出现。';
+    }
     function go(page, posterId) {
         if(!Object.hasOwn(STUDIO_PAGES,page))page='draw';
+        if(['tasks','prompts'].includes(page)){
+            if(page==='prompts')lastCreationKind='draw';
+            if(auxiliaryPage===page)return;
+            if(auxiliaryPage)go(auxiliaryReturn);
+            rememberWorkspacePosition();
+            auxiliaryReturn=['draw','comic','poster','styles','gallery','settings'].includes(activePage)?activePage:lastCreationKind;
+            auxiliaryPage=page;activePage=page;
+            const drawer=field(page==='tasks'?'taskDrawer':'promptDrawer');
+            drawer.querySelector('[data-page]').hidden=false;
+            if(page==='prompts'){
+                const slot=field('drawDraft').closest('.studio-dock-slot');if(slot)field('promptDrawerActions').append(slot);
+            }
+            field('taskSourceKind').value=lastCreationKind;syncTaskSource();workspaceLayout.refresh();drawer.showModal();
+            return;
+        }
+        if(auxiliaryPage){
+            const old=auxiliaryPage;auxiliaryPage=undefined;
+            field(old==='tasks'?'taskDrawer':'promptDrawer').close();
+            const slot=field('drawDraft').closest('.studio-dock-slot');if(slot)field('actionDock').append(slot);
+        }else if(dialog.open)rememberWorkspacePosition();
         dialog.dataset.activePage=page;
         if(page!==activePage&&!job)field('status').textContent='';
         const enteringComic = page === 'comic' && activePage !== 'comic';
@@ -1929,11 +2905,12 @@ export function installStudio(host, owner, kind, css) {
         if(group==='create')lastCreationPage=page;
         if(['draw','comic','poster'].includes(page))lastCreationKind=page;
         if(page==='prompts')lastCreationKind='draw';
-        if (page==='comic' && text('mode')==='manual') { field('mode').value='scene'; void refresh(); }
         for (const element of dialog.querySelectorAll('[data-page]')) element.hidden = element.dataset.page !== page;
         for (const button of dialog.querySelectorAll('[data-tab]')) button.setAttribute('aria-pressed', String(button.dataset.group ? button.dataset.group===group : button.dataset.tab===page));
-        const scroll = field('scroll'); scroll.scrollTop = 0;
+        if(page==='settings')selectSettingsCategory(workspaceCategory,false);
+        restoreWorkspacePosition(page);
         field('creationNav').hidden=group!=='create';
+        paintDraftTrace();
         field('creationContext').hidden=!['draw','comic','poster','prompts'].includes(page);
         field('archiveStatus').hidden=!['draw','comic','prompts'].includes(page)||!field('archiveStatus').textContent;
         field('artistManage').hidden=false;
@@ -1943,12 +2920,15 @@ export function installStudio(host, owner, kind, css) {
         field('make').hidden=page!=='draw';
         syncRecovery();
         if (page === 'comic') void comicView.refresh(enteringComic);
-        if (page === 'poster') void refreshPoster(posterId);
+        const posterReady=page==='poster'?refreshPoster(posterId):undefined;
+        renderCreativeMaterials();
         if (page !== 'gallery') {
             if (field('imageLibrary').open) field('imageLibrary').close();
             comicHistory.close();
         }
+        if(page==='styles'&&field('artistScheduleBox')?.open)void artistScheduleView?.refresh().catch(error=>setStatus(error.message,'warning'));
         schedulePreparation();
+        workspaceLayout.refresh();scheduleWorkspace();return posterReady;
     }
 
     const fandomSetup = () => settings().fandomByCard?.[fandomCardKey(context())];
@@ -1962,6 +2942,16 @@ export function installStudio(host, owner, kind, css) {
             field(key).textContent = message;
             field(key).hidden = !message;
         }
+    }
+    function scopeProjectFandom(plan,works,receipt) {
+        if(!receipt?.roles?.length)return scopeFandom(plan,works);
+        const choices=new Map(receipt.roles.map(role=>[role.characterId,role]));
+        return {...plan,characters:plan.characters.map(role=>{
+            if(!role.drawIdentity&&!role.identity&&!role.identityBase&&!role.fandomSource)return role;
+            const choice=choices.get(role.archiveId);
+            const selected=choice?.origin==='fan'&&choice.base==='fan-evidence'?[{title:choice.work}]:[];
+            return scopeFandom({characters:[role]},selected).characters[0];
+        })};
     }
     function showFandomSetup(config) {
         const enabled = config === true || config?.enabled === true;
@@ -2004,9 +2994,14 @@ export function installStudio(host, owner, kind, css) {
     }
     async function identityImages(plan, connection, scope, signal, styleReference) {
         const limit = identityImageLimit(connection,plan.characters.length,!!styleReference);
+        const imageSelection=(connection.characterReferenceSelection??[]).map(group=>({...group,references:(group.references??[]).filter(row=>['image','both'].includes(row.transfer))})).filter(group=>group.references.length);
+        const explicit=await selectedCharacterReferenceInputs({...connection,characterReferenceSelection:imageSelection},scope,signal);
+        if(explicit.length&&(!limit||explicit.length>limit))throw Error('当前线路本次最多接收 '+limit+' 张人物原图，请减少原图直传，或改为提示词API分析。');
+        if(connection.imageProtocol==='nai'&&explicit.some(row=>row.purpose!=='identity'))throw Error('NovelAI原图精确参考只接入身份用途，服装和姿势请交给提示词API分析。');
         if (!limit) return [];
         const chosen = plan.characters.map((role,index) => ({role,index})).filter(({role}) => role.imageToken).slice(0,limit);
-        return Promise.all(chosen.map(async ({role,index}) => {
+        if(explicit.length+chosen.length>limit)throw Error('本次人物参考超过当前线路容量。请在旧人物绑定或参考图组中明确减少勾选，不会自动丢图。');
+        const legacy=await Promise.all(chosen.map(async ({role,index}) => {
             const current = readBindings(scope)[role.archiveId];
             const image = await pictures.getIdentityImage(imageKey(scope,role.archiveId));
             if (current?.type !== 'fan' || current.imageToken !== role.imageToken || image?.token !== role.imageToken) {
@@ -2024,6 +3019,14 @@ export function installStudio(host, owner, kind, css) {
             }
             return reference;
         }));
+        const added=await Promise.all(explicit.map(async item=>{
+            const index=characterReferenceSubject(plan.characters,item,{allowEmptySubject:new Set(explicit.map(row=>row.characterId)).size===1});
+            const image={...await characterReferencePayload(item.blob,{raster,signal}),token:item.id+':'+item.revision,name:item.name};
+            const reference={subject:index+1,name:item.characterName,image,purpose:item.purpose,description:item.description,assetId:item.assetId,referenceId:item.id};
+            if(connection.imageProtocol==='nai'){const v5=(knownNaiModel(connection.imageModel)??connection.naiModel)===MODELS[1];reference.naiData=await prepareNaiPortrait(host,item.blob,v5);}
+            return reference;
+        }));
+        return [...legacy,...added];
     }
     function addShotControl(container,label,key,value,options) {
         const wrapper = document.createElement('label');
@@ -2120,7 +3123,7 @@ export function installStudio(host, owner, kind, css) {
         field('roles').replaceChildren();
         for (const role of plan.characters) addRole(role);
         showShot(plan);
-        draftSceneStructureKey=scenePlanKey(getDraft());
+        draftSceneStructureKey=scenePlanKey(getDraft({allowIncomplete:true}));
         draftSceneStructure=plan.sceneStructure ? structuredClone(plan.sceneStructure) : undefined;
         field('sceneStructureBox').hidden=!draftSceneStructure;
         field('sceneStructureSummary').textContent=sceneStructureSummary(plan);
@@ -2133,7 +3136,7 @@ export function installStudio(host, owner, kind, css) {
             + (source.passage ? ' · 指定片段' : '') + (plan.sourceQuote ? ' · ' + plan.sourceQuote.slice(0,100) : '') : '可直接填写，或从所选 AI 楼层提取再编辑。';
         syncArtistChoice();
     }
-    function getDraft() {
+    function getDraft({allowIncomplete=false}={}) {
         const characters = Array.from(field('roles').children, card => {
             const role = roleBindings.get(card);
             return {positive:card.querySelector('[data-role="positive"]').value.trim(),
@@ -2143,7 +3146,7 @@ export function installStudio(host, owner, kind, css) {
                 identity:role?.identity,identityBase:role?.identityBase,fandomSource:role?.fandomSource,
                 imageToken:card.querySelector('[data-role="image"]')?.checked ? role?.identity?.imageToken : undefined};
         }).filter(role => role.positive || role.negative);
-        if (characters.some(role => !role.positive)) throw Error('有人物分栏只填了负面词，请补上人物正面词。');
+        if (!allowIncomplete&&characters.some(role => !role.positive)) throw Error('有人物分栏只填了负面词，请补上人物正面词。');
         const draft = {base:text('positive'),negative:text('negative'),characters,...(draftUserDirected && {userDirected:true})};
         if (field('shotDetails').hidden) return draft;
         const ids = new Set(characters.map(role => role.id).filter(Boolean));
@@ -2167,7 +3170,8 @@ export function installStudio(host, owner, kind, css) {
     async function copyPrompt(signal) {
         const connection=applyDraftReference(readConnections(),chosenArtStyle());
         const scope=archiveScope(context());
-        const draft=scopeFandom(getDraft(),configuredFandomWorks(fandomSetup()).works);
+        let creationIdentity;try{creationIdentity=draftCreationIdentity('draw');}catch{/* Draft preview is also used before a floor is chosen. */}
+        const draft=scopeProjectFandom(getDraft(),configuredFandomWorks(fandomSetup()).works,creationIdentity);
         await prepareArtist(connection,signal);
         signal.throwIfAborted();
         if (disposed || scope!==archiveScope(context())) throw Error('角色聊天已切换，请重新复制。');
@@ -2248,6 +3252,11 @@ export function installStudio(host, owner, kind, css) {
         if(referenceState?.referenceSettings)field('sendStyleOriginal').checked=referenceState.referenceSettings.sendOriginal;
         setDraft(editable,source.index === null ? null : source,!!detail.requestStyle,detail.requestStyle,{...referenceState,history:true});
         go('prompts');
+        const targetKey=creationSourceKey();
+        characterReferenceSelection=replaceCharacterReferenceSelections(characterReferenceSelection,targetKey,detail.characterReferenceSelection??[]);
+        creativeMaterialSelections[targetKey]=structuredClone(detail.creativeMaterialSelection??[]);renderCreativeMaterials();
+        naiBaseImage=detail.naiBaseImage?structuredClone(detail.naiBaseImage):undefined;syncBaseImageNote();
+        poseStudy=detail.poseObservation?{targetKey,data:structuredClone(detail.poseObservation)}:undefined;persistWorkspace();
         setStatus('已载入当时的提示词、参数与种子。'+(referenceState?.inferred ? '此旧图未完整记录原图设置，已依据旧记录恢复开关；缺失强度采用当前值，可在画风中调整。' : ''));
     }
     async function removeHistory() {
@@ -2285,7 +3294,8 @@ export function installStudio(host, owner, kind, css) {
         } finally { URL.revokeObjectURL(url); }
     }
     function showRequestPreview() {
-        field('requestPreview').textContent = requestLog[text('requestStage')] || '还没有发送这一步的请求。';
+        const record=requestLog[text('requestStage')];
+        field('requestPreview').textContent = record?JSON.stringify(record,null,2):'还没有发送这一步的请求。';
     }
     function showTaskPreset() {
         field('taskPresetText').value = taskPresetText(settings().taskPresets,text('taskPreset'));
@@ -2317,6 +3327,7 @@ export function installStudio(host, owner, kind, css) {
         field('cancel').hidden = !value;
         if (!value) {
             field('comfyDelete').disabled = !settings().comfyWorkflow;
+            if(settings().comfyWorkflow?.simpleFamily)for(const name of Object.values(comfyFields))field(name).disabled=true;
             field('styleRemove').disabled = !activeStyle();
             field('styleUpdate').disabled = !activeStyle();
             field('styleReanalyze').disabled = !activeStyle()?.imageId;
@@ -2334,9 +3345,11 @@ export function installStudio(host, owner, kind, css) {
     }
     async function run(action, rethrow=false, parentSignal, fromQueue=false) {
         if (storageView?.busy) { if(rethrow) throw Error('正在迁移或清理，请等待完成。');return; }
+        if(!fromQueue&&workQueue?.state().running){const error=Error('任务清单正在绘制。当前输入已保留，可以继续加入清单，或等运行中的任务完成。');if(rethrow)throw error;notify(error.message,'warning');return;}
         if (job) { if (rethrow) throw Error('已有任务正在运行，请等待它完成。'); return; }
         const resumeQueue=workQueue && !fromQueue && !workQueue.state().paused;
         if (resumeQueue) workQueue.pause();
+        directDrawing=false;
         job = new AbortController();
         const controller=job, cancelParent=()=>controller.abort(parentSignal?.reason);
         if (parentSignal?.aborted) cancelParent();
@@ -2346,10 +3359,16 @@ export function installStudio(host, owner, kind, css) {
         try {
             stage('读取设置');
             job.signal.throwIfAborted();
-            return await action(job.signal);
+            const result=await action(job.signal);
+            if(directDrawing)taskActivity.announce(job.signal.aborted?'cancelled':'completed');
+            return result;
         } catch(error) {
             if (!disposed) {
-                if (error.comfySubmissionUnknown) notify(error.message, 'warning');
+                if(directDrawing||error.code==='PROMPT_REVIEW_CANCELLED'){
+                    taskActivity.announce(job.signal.aborted||error.code==='PROMPT_REVIEW_CANCELLED'?'cancelled':'failed');
+                }
+                if(error.code==='PROMPT_REVIEW_CANCELLED')setStatus(error.message,'info');
+                else if (error.comfySubmissionUnknown || error.code==='AVS_COMFY_MANUAL_ACCEPTED') notify(error.message, 'warning');
                 else if (job.signal.aborted) setStatus('已取消等待。此前已完成的图片保留。', 'warning');
                 else notify(phase + '失败 · ' + error.message, 'error');
             }
@@ -2357,6 +3376,7 @@ export function installStudio(host, owner, kind, css) {
         } finally {
             parentSignal?.removeEventListener('abort',cancelParent);
             job = null;
+            directDrawing=false;
             if (!disposed) {
                 lock(false); field('progressBox').hidden = true;
                 styleProfiles?.refresh(); void styleProfiles?.syncCard(); comfyProfiles?.refresh();vibeView?.describe();
@@ -2366,6 +3386,7 @@ export function installStudio(host, owner, kind, css) {
     }
     async function rewriteSelected(target,fields,directions,signal) {
         const connection=readConnections({vision:true});
+        connection.approvedPromptReview=target.row?.promptReview??target.promptReview;
         if (!connection.visionKey || !connection.visionModel) throw Error('请在「设置」中填写视觉提示词 API 的模型与密钥。');
         if (target.useOriginalStyle) {
             connection.artistString=target.artistString;
@@ -2405,19 +3426,27 @@ export function installStudio(host, owner, kind, css) {
         if(!qualityTouched && !Object.hasOwn(settings().draw ?? {},'quality')) {
             field('quality').checked=true;saveDraw();
         }
-        const attached=naiOptions?.enabled?' NAI 出图将附精确画风原图，可能额外消耗 Anlas。':canUsePixels?' 出图会同时发送参考原图。':'';
+        const attached=connection.imageProtocol==='nai'?' 当前NovelAI仍按画师串出图；预览已存画风库，不会自动替换原串。':canUsePixels?' 出图会同时发送参考原图。':'';
         notify(result.ready?'已由视觉模型看图提炼并保存画风。'+attached:
             '参考原图已保存，视觉画风提炼尚未完成。'+(result.style.visualAnalysis.status==='unconfigured'?'请配置视觉提示词 API 后重新提炼。':'详情见参考图片下方的分析状态。'),result.ready?'success':'warning');
     }
-    async function referenceBlob(blob) {
-        if (!blob || blob.size>16*1024*1024) throw Error('参考图不存在或超过 16 MB。');
-        const bytes=new Uint8Array(await blob.slice(0,16).arrayBuffer());
+    async function referenceBlob(blob,{allowAvif=false}={}) {
+        if (!(blob instanceof Blob)||!blob.size||blob.size>16*1024*1024) throw Error('参考图不存在或超过 16 MB。');
+        const bytes=new Uint8Array(await blob.slice(0,allowAvif?64:16).arrayBuffer());
         const png=[137,80,78,71,13,10,26,10];
+        const decoder=new TextDecoder('ascii'),ascii=(start,end)=>decoder.decode(bytes.subarray(start,end));
+        const isAvif=()=>{
+            if(!allowAvif||bytes.length<16||ascii(4,8)!=='ftyp')return false;
+            const end=Math.min(bytes.length,new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(0));
+            if(['avif','avis'].includes(ascii(8,12)))return true;
+            for(let offset=16;offset+4<=end;offset+=4)if(['avif','avis'].includes(ascii(offset,offset+4)))return true;
+            return false;
+        };
         const type=bytes.length>=8 && png.every((value,index)=>bytes[index]===value) ? 'image/png' :
             bytes.length>=3 && bytes[0]===255 && bytes[1]===216 && bytes[2]===255 ? 'image/jpeg' :
-            bytes.length>=12 && new TextDecoder('ascii').decode(bytes.subarray(0,4))==='RIFF' &&
-                new TextDecoder('ascii').decode(bytes.subarray(8,12))==='WEBP' ? 'image/webp' : '';
-        if (!type) throw Error('无法识别参考图，请上传 PNG、JPEG 或 WebP 原图。');
+            bytes.length>=12 && ascii(0,4)==='RIFF' && ascii(8,12)==='WEBP' ? 'image/webp' :
+            isAvif()?'image/avif':'';
+        if (!type) throw Error(allowAvif?'无法识别参考图，请选 PNG、JPEG、WebP 或 AVIF 原图。':'无法识别参考图，请上传 PNG、JPEG 或 WebP 原图。');
         return blob.type===type ? blob : new Blob([blob],{type});
     }
     async function decodeReferencePixels(bytes,mime) {
@@ -2497,12 +3526,25 @@ export function installStudio(host, owner, kind, css) {
             throw Error('画风原图未能读取或处理，本轮未发送生图请求。请重新上传，或明确关闭原图参考后只用文字画风。'+error.message);
         }
     }
+    function modelReadScope(kind) {
+        return JSON.stringify([archiveScope(context()),text(kind+'Base'),text(kind+'Key'),
+            kind==='vision'?'/chat/completions':IMAGE_PATHS[currentProtocol()]]);
+    }
     async function listModels(signal, kind = 'vision') {
+        field('connectionEvidence').hidden=true;
         const modelField = kind + 'Model';
         const url = text(kind + 'Base'), key = text(kind + 'Key');
         const suffix = kind === 'vision' ? '/chat/completions' : IMAGE_PATHS[currentProtocol()];
         stage('等待接口返回模型列表');
-        const models = await availableModels(url,key,signal,suffix);
+        const scope=modelReadScope(kind);
+        let models;
+        try {
+            models=await availableModels(url,key,signal,suffix);
+            if(!signal.aborted&&scope===modelReadScope(kind))modelReadEvidence[kind]={scope,state:models.length?'ready':'empty'};
+        }catch(error){
+            if(!signal.aborted&&scope===modelReadScope(kind))modelReadEvidence[kind]={scope,state:'failed'};
+            throw error;
+        }
         if (!models.length) {
             setStatus('接口返回空列表，可手填模型名。');
             return;
@@ -2527,7 +3569,8 @@ export function installStudio(host, owner, kind, css) {
         syncImageFields();
         setStatus('已使用模型：' + model);
     }
-    async function compile(source, connection, signal, brief, style=selectedDrawingStyle(),planningDraw=readDraw()) {
+    async function compile(source, connection, signal, brief, style=selectedDrawingStyle(),planningDraw=readDraw(),creationIdentity=draftCreationIdentity('draw',source)) {
+        if(creationIdentity?.roles?.length)source={...source,creationIdentity};
         requireCreationArtist(connection,style);
         if (source.index === null) throw Error('请选择 AI 回复作为画面来源。');
         if (!connection.visionModel || !connection.visionKey) throw Error('请在「设置」中填写视觉模型与密钥。');
@@ -2544,25 +3587,47 @@ export function installStudio(host, owner, kind, css) {
     }
     async function drawingLooks(source,connection,signal,brief) {
         const ctx = context();
+        const timeEvidence=checked('useArchive')?await readTemporalEvidence(host.__AVS_V4_BRIDGE__,source,{signal}):null;
+        let confirmedRoleTimeline;
+        if(source.rawReplyFingerprint&&Number.isInteger(source.index)&&roleTemporalStore.exists(ctx)){
+            let roles=[];
+            try{roles=temporalRoleRoster(await archiveSummary());}
+            catch{ /* A missing roster supplies no verified role IDs. */ }
+            signal.throwIfAborted();
+            if(!matches(source))throw Error('原楼层已变更，请重新选择。');
+            confirmedRoleTimeline=roleTemporalStore.forPrompt(ctx,source,roles);
+        }
+        if(timeEvidence||confirmedRoleTimeline)source.temporalEvidence={...temporalPromptPacket(timeEvidence),
+            ...(confirmedRoleTimeline&&{confirmedRoleTimeline})};
         const reportArchive = result => {
             if (disposed || signal.aborted || !matches(source)) return;
             const messages = {
                 read:'已读取 '+result.count+' 位角色的外貌与穿搭',
                 empty:'本轮没有匹配到可用的角色档案，继续按正文和角色卡绘制',
-                unavailable:'未连接到角色视觉档案，继续按正文和角色卡绘制',
+                unavailable:'未连接到已启用的角色档案参考，本轮未提交生图',
                 disabled:'本轮未启用角色档案参考',
-                timeout:'档案读取超时，本轮继续按正文和角色卡绘制',
-                error:'档案读取失败，本轮继续按正文和角色卡绘制'
+                timeout:'档案读取超时，本轮未提交生图',
+                error:'档案读取失败，本轮未提交生图'
             };
             const status = field('archiveStatus');
             status.textContent = '角色档案 · '+(messages[result.status] || '未获得可用资料');
             status.hidden = false;
         };
-        const [canon,looks] = await Promise.all([readDrawingCanon(ctx,owner,source,signal),
-            optionalLooks(host.__AVS_V4_BRIDGE__,source,{},checked('useArchive'),undefined,brief,reportArchive)]);
+        const readSource=timeEvidence&&!timeEvidence.baseline?.characters?.length?{...source,passage:undefined}:source;
+        const [canon,archiveLooks] = await Promise.all([loadDrawingCanon(ctx,source,signal,{consumeOnce:!connection.automaticPreparation}),
+            optionalLooks(host.__AVS_V4_BRIDGE__,readSource,{},checked('useArchive'),undefined,brief,reportArchive)]);
+        const temporalLooks=applyTemporalLooks(archiveLooks,timeEvidence,source);
+        const looks=await identities.looksForSource(temporalLooks,source,{scope:archiveScope(ctx),selectedIds:selectedDrawingPeople()});
+        await prepareCharacterPromptImages(connection,archiveScope(ctx),signal);
+        await prepareCreativeMaterialInputs(connection,{library:pictures,raster,signal});
+        if(canon?.referenceEvidence?.length)source.referenceModules=[...(source.referenceModules??[]),...canon.referenceEvidence];
         source.cardCanon = canon;
         if (!matches(source)) throw Error('原楼层已变更，请重新选择。');
         signal.throwIfAborted();
+        if(source.creationIdentity?.roles?.length){
+            fandomStatus('使用本项目确认的人物来源。非同人角色沿用档案，原作证据只采用本项目已核对的内容。');
+            return applyCreationIdentity(looks,source.creationIdentity);
+        }
         const {works,issue} = configuredFandomWorks(fandomSetup());
         const adapted = adaptedDrawingCard(canon);
         if (!works.length || adapted) {
@@ -2594,12 +3659,12 @@ export function installStudio(host, owner, kind, css) {
             '未核实到原作角色，已按角色卡出图。');
         return people;
     }
-    function sceneSelection() {
+    function sceneSelection(focusField = 'focus') {
         if (passagePicker.source) throw Error('请先点击“确认使用”，或取消本次选段。');
         const source = selectedSource();
         if (source.index !== null) {
             source.background = priorContext(context(), source.index, Number(text('contextCount')));
-            source.focus = text('focus');
+            source.focus = text(focusField);
         }
         return source;
     }
@@ -2643,6 +3708,10 @@ export function installStudio(host, owner, kind, css) {
     }
     function redrawConnection(record) {
         const connection = readConnections();
+        connection.creativeMaterialSelection=structuredClone(record.creativeMaterialSelection??[]);
+        connection.characterReferenceSelection=structuredClone(record.characterReferenceSelection??[]);
+        connection.naiBaseImage=record.naiBaseImage?structuredClone(record.naiBaseImage):undefined;
+        connection.poseObservation=record.poseObservation?structuredClone(record.poseObservation):undefined;
         const referenceState=historyDraftReference(record);
         connection.artistString=record.requestStyle?.artist ?? record.artistString ?? undefined;
         connection.referenceImageHash=referenceState?.referenceImageHash;
@@ -2659,16 +3728,22 @@ export function installStudio(host, owner, kind, css) {
         const historyCategory=generationCategory({imageProtocol,imageProvider,imageModel:record.model});
         const useCurrentGeneric=typeof generationCategories!=='undefined' && generationCategories &&
             (historyCategory==='other' && generationCategories.active==='other' || historyCategory==='nai' && generationCategories.active==='nai' && connection.imageProvider==='other');
-        const bank=typeof generationCategories!=='undefined' && generationCategories && kind==='other' && !useCurrentGeneric?
+        const station=imageProtocol==='nai'&&record.naiEndpointId?checkSavedNaiEndpoint(record):undefined;
+        const bank=station?.service==='relay'?naiEndpointFields(station):typeof generationCategories!=='undefined' && generationCategories && kind==='other' && !useCurrentGeneric?
             historyCategory==='nai'?generationCategories.categories.nai.relay:generationCategories.categories.other.generic:null;
-        const sourceImageBase = bank?.otherBase ?? connection[kind + 'Base'];
-        const historyKey=bank?readKey('other',sourceImageBase,historyCategory):connection[kind+'Key'];
+        const sourceImageBase = station?.base ?? bank?.otherBase ?? connection[kind + 'Base'];
+        const historyKey=station?readKey(kind,sourceImageBase,'nai'):bank?readKey('other',sourceImageBase,historyCategory):connection[kind+'Key'];
         const restoredNai=resolveNaiConnection({imageProtocol,imageProvider,imageBase:sourceImageBase,imageModel:record.model,
             naiRelayTransport:record.naiRelayTransport,naiRelayPayload:record.naiRelayPayload});
         const imageBase=restoredNai.imageBase;
         endpoint(imageProtocol==='minimax'?imageBase?.replace(/\/(?:image_generation|images\/(?:generations|edits))\/*$/,''):imageBase,
             imageProtocol==='minimax' && ['image-01','image-01-live'].includes(record.model)?'/image_generation':IMAGE_PATHS[imageProtocol]);
         const openaiReferenceMode=bank?readOpenAIReferenceMode(sourceImageBase,record.model,bank.otherReferenceBinding):readOpenAIReferenceMode(sourceImageBase,record.model);
+        if(record.gptReceipt){
+            const route=gptCapabilityRoute({imageProtocol,imageBase,imageModel:record.model,openaiReferenceMode});
+            if(!route||route.endpoint!==record.gptReceipt.endpoint||route.mode!==record.gptReceipt.mode||route.model!==record.gptReceipt.model)
+                throw Error('已审阅作品使用的 GPT 接入点、协议或型号已改变。可载入原提示词，按当前接入点重新审阅新任务。');
+        }
         const usage=record.referenceUsage;
         const savedReferenceMode=record.openaiCompatibilityMode || ({'openai-multipart':'edits','qwen-compatible-json':'qwen-json','grok-compatible-json':'grok-json','seedream-compatible-json':'seedream-json','minimax-compatible-json':'minimax-json'})[usage?.method];
         if(imageProtocol==='openai' && savedReferenceMode && savedReferenceMode!=='auto' && (record.openaiCompatibilityMode || usage?.style===true || Number(usage?.characters)>0)) {
@@ -2676,6 +3751,7 @@ export function installStudio(host, owner, kind, css) {
             if(effectiveMode!==savedReferenceMode) throw Error('历史附图传输方式已改变，或当前地址尚未确认该方式。请在连接中重新选择原来的参考图传输方式，或载入提示词后按当前设置开始新任务；本次未提交。');
         }
         return {...connection,imageProtocol,imageProvider,generationCategory:historyCategory,imageBase,imageKey:historyKey,[kind+'Base']:sourceImageBase,[kind+'Key']:historyKey,imageModel:record.model,
+            naiEndpointPending:false,naiEndpointId:station?.id,naiEndpointLabel:station?.name,naiEndpointRevision:station?naiEndpointRevision(station):undefined,
             naiModel:record.naiModel || knownNaiModel(record.model) || bank?.naiModel || connection.naiModel,
             naiAdvanced:record.naiAdvanced ? structuredClone(record.naiAdvanced) : undefined,
             naiImportedQuality:record.naiImportedQuality ? structuredClone(record.naiImportedQuality) : undefined,
@@ -2695,13 +3771,33 @@ export function installStudio(host, owner, kind, css) {
             ...(imageProtocol === 'grok' ? {grokQuality:record.nativeOptions?.quality ?? 'auto'} : {})};
     }
     function validateImageConnection(connection) {
-        if (connection.imageProtocol==='comfy') return validateComfyWorkflow(connection.comfyWorkflow);
+        if(connection.naiEndpointPending)throw Error('接入点的地址、型号或协议尚未保存，请在连接设置保存后再审阅。');
+        if(connection.naiEndpointId)checkSavedNaiEndpoint(connection);
+        if (connection.imageProtocol==='comfy') {
+            validateComfyWorkflow(connection.comfyWorkflow);
+            if(connection.comfyWorkflow.simpleFamily)comfyProfiles.assertFamilyReady(connection.comfyWorkflow,connection.imageBase,connection.imageKey);
+            return;
+        }
         if (connection.imageProvider === 'official' && !connection.imageKey) throw Error('请在「设置」中填写 NovelAI Token。');
         const provider = NATIVE_IMAGE_PROVIDERS[connection.imageProtocol];
         if (provider && !connection.imageKey) throw Error('请在「设置」中填写 ' + provider.label + ' 的 API Key。');
         if (!connection.imageModel) throw Error('请在「设置」选择或填写生图模型。');
     }
+    function syncComicManual(){
+        if(!field('comicManual'))return;field('comicManualBox').hidden=!checked('comicManual');
+        if(!checked('comicManual'))return;
+        const saved=[...field('comicManualInputs').querySelectorAll('textarea')].map(n=>n.value);
+        let spec;try{spec=comicSpec(text('comicLayout'),text('comicPages'));}catch{return;}
+        field('comicManualInputs').replaceChildren(...Array.from({length:spec.count},(_,i)=>{const label=document.createElement('label'),input=document.createElement('textarea');label.textContent='第 '+(i+1)+' 格 · 手动提示词';input.rows=3;input.value=saved[i]??'';input.dataset.comicManual=String(i);input.dataset.lock='';input.setAttribute('aria-label','第 '+(i+1)+' 格手动提示词');label.append(input);return label;}));
+    }
     async function compileComic(source,spec,signal) {
+        const creationIdentity=draftCreationIdentity('comic',source);
+        if(creationIdentity?.roles?.length)source={...source,creationIdentity};
+        if(checked('comicManual')){
+            const values=[...field('comicManualInputs').querySelectorAll('textarea')].map(n=>n.value.trim());
+            if(values.length!==spec.count||values.some(v=>!v))throw Error('请填写当前 '+spec.count+' 格各自的手动提示词。');
+            return {layout:spec.layout,pages:spec.pages,title:'手动漫画',documentVersion:2,readingDirection:spec.readingDirection,letteringStyle:spec.letteringStyle,letterFlow:spec.letterFlow,cast:[],adaptation:'用户手动编写，各格提示词在生图前整批审阅。',panels:values.map((base,i)=>({id:'panel-'+(i+1),scene:{base,negative:'',characters:[],shot:{framing:'as specified in the prompt',focus:'as specified in the prompt',camera:'',layout:'',lighting:''},interactions:[],userDirected:true},letters:[],beat:'手动分镜 '+(i+1),continuity:''}))};
+        }
         const connection = readConnections({vision:true});
         if (!connection.visionModel || !connection.visionKey) throw Error('请在「设置」中填写视觉模型与密钥。');
         const style = selectedDrawingStyle();
@@ -2716,14 +3812,26 @@ export function installStudio(host, owner, kind, css) {
         if (!matches(source)) throw Error('原楼层已变更。');
         return plan;
     }
-    async function comicGenerationOptions(original,signal,source=sceneSelection(),parameterOptions={}) {
+    async function comicGenerationOptions(original,signal,source=sceneSelection('comicFocus'),parameterOptions={}) {
         if (!matches(source)) throw Error('原楼层已变更，请重新选择。');
         const connection = original ? redrawConnection(original) : readConnections({image:true});
+        if(parameterOptions.parameterReplay===false){
+            const targetKey=JSON.stringify(['comic',source.key,passageKey(source.passage)]);
+            connection.characterReferenceSelection=Object.values(characterReferenceSelection).filter(row=>row.targetKey===targetKey&&row.references?.length).map(row=>structuredClone(row));
+            delete connection.poseObservation;if(poseStudy?.targetKey===targetKey)connection.poseObservation=structuredClone(poseStudy.data);
+            connection.creativeMaterialSelection=materialsForTarget(creativeMaterialSelections,targetKey);
+        }
+        if(parameterOptions.route==='whole-page'){
+            if(connection.imageProtocol==='nai')throw Error('NovelAI 使用逐格绘制。整页生成请选择 GPT 图片模型，或接好整页漫画的 ComfyUI 工作流。');
+            if(connection.imageProtocol!=='comfy'&&!(connection.imageProtocol==='openai'&&isGptImageModel(connection.imageModel)))throw Error('整页生成当前接入 GPT 与 ComfyUI，其它线路可继续逐格或导入整页图片。');
+            if(connection.imageProtocol==='comfy'&&connection.comfyPromptMode==='tags')throw Error('整页漫画需要接收自然语言的工作流，请先在 ComfyUI 连接中调整提示词格式。');
+        }
         validateImageConnection(connection);
         const selectedStyle=original ? original.requestStyle : selectedDrawingStyle();
-        requireCreationArtist(connection,selectedStyle);
-        const reference=await styleImage(selectedStyle,connection,signal);
-        if (!original) await prepareArtist(connection,signal,selectedStyle);
+        const scheduled=parameterOptions.scheduleArtist===true;
+        if(!scheduled)requireCreationArtist(connection,selectedStyle);
+        const reference=scheduled?undefined:await styleImage(selectedStyle,connection,signal);
+        if (!original&&!scheduled) await prepareArtist(connection,signal,selectedStyle);
         signal.throwIfAborted();
         if (!matches(source)) throw Error('原楼层已变更，请重新选择。');
         const parameterReplay=parameterOptions.parameterReplay!==false && !!original?.naiParameterDecision;
@@ -2731,7 +3839,8 @@ export function installStudio(host, owner, kind, css) {
         const draw=original ? {...(parameterReplay?original.draw:original.naiParameterBaseDraw ?? original.draw),seed:null,count:1} : readDraw();
         const style=original ? original.requestStyle : connection.artistString ?
             {name:connection.artistString.name,artist:connection.artistString} : selectedStyle;
-        return {connection,draw,style,reference,parameterReplay,scope:archiveScope(context()),cardKey:fandomCardKey(context()),
+        const creationIdentity=original?.creationIdentity??draftCreationIdentity('comic');
+        return {connection,draw,style,...(!scheduled&&{reference}),parameterReplay,scope:archiveScope(context()),cardKey:fandomCardKey(context()),creationIdentity,
             fandomWorks:configuredFandomWorks(fandomSetup()).works,source};
     }
     async function scanComicPageArt(blobs,signal,contexts=[],override) {
@@ -2745,6 +3854,87 @@ export function installStudio(host, owner, kind, css) {
         signal.throwIfAborted();
         return scanComicArt(connection,images,signal,contexts);
     }
+    async function checkMossComic(canvasNode,signal) {
+        const connection=readConnections({image:true});
+        if(connection.imageProtocol!=='comfy')throw Error('请明确选择当前 ComfyUI 接入点。MOSS 不会切到其它线路。');
+        if(!connection.comfyWorkflow?.graph)throw Error('请先在当前连接中选择已经核实的 MOSS API 工作流。');
+        const workflow=structuredClone(connection.comfyWorkflow),bindingText=mossWorkflowText(workflow),scope=archiveScope(context());
+        const valid=()=>{
+            if(!scope||scope!==archiveScope(context()))return false;
+            try{
+                const active=readConnections();
+                return active.imageProtocol==='comfy'&&active.imageBase===connection.imageBase&&active.imageKey===connection.imageKey&&
+                    mossWorkflowText(active.comfyWorkflow)===bindingText;
+            }catch{return false;}
+        };
+        mossWorkflowBinding(workflow,canvasNode);
+        stage('只读检查当前 MOSS 工作流的服务端节点说明');
+        const {objectInfo,issues,version}=await checkComfyWorkflow(connection.imageBase,connection.imageKey,workflow,signal);
+        signal.throwIfAborted();
+        if(!valid())throw Error('接入点或工作流已改变，请重新检查。');
+        if(issues.length)throw Error('MOSS 工作流未就绪：'+issues.map(issue=>[issue.node&&'节点 #'+issue.node,issue.message].filter(Boolean).join(' · ')).join('；'));
+        const binding=mossWorkflowBinding(workflow,canvasNode,objectInfo);
+        if(!host.crypto?.subtle)throw Error('当前页面无法核对工作流 SHA-256。请使用受信任的本地酒馆入口。');
+        const digest=await host.crypto.subtle.digest('SHA-256',new TextEncoder().encode(bindingText));
+        const workflowSha256=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+        if(!valid())throw Error('接入点或工作流已改变，请重新检查。');
+        return {connection,workflow,binding,workflowSha256,address:comfyRecoveryBase(connection.imageBase),version:version||'ComfyUI',valid};
+    }
+    async function drawMossComic(checked,layout,{record,page,panel,pageSource,lettering,paths,valid},signal) {
+        if(!valid())throw Error('原分镜或工作流已改变，请重新检查与审阅。');
+        const {connection,workflow,binding,workflowSha256}=checked,draw=readDraw(),scope=archiveScope(context());
+        const request=makeMossComfyRequest(workflow,binding,layout,draw);
+        request.reviewValid=valid;
+        await reviewRequests([{request,connection,label:'MOSS 整页 · 第 '+(page+1)+' 页 · 1 张',
+            note:'画布 '+binding.canvas.width+' × '+binding.canvas.height+' · 正向 #'+binding.positive.node+'.'+binding.positive.key+
+                ' · 工作流 SHA-256 '+workflowSha256+'\n裁切页按模型宽高分别缩放。印刷出血、源图裁切和跨格叠层仅本地使用。\n'+paths}],
+        signal,'审阅 MOSS 整页布局',valid);
+        signal.throwIfAborted();
+        if(!valid())throw Error('原分镜或工作流已改变，未提交。');
+        if(!workQueue.canTrackAccepted())throw Error('待画清单已满，本次未提交。');
+        const taskId=uniqueId(),projectId=mossComicProjectId(taskId),historyId=uniqueId(),panelId=uniqueId();
+        const pending=mossComicDerivative(record,page,panel,pageSource,layout,{historyId,panelId,scope,
+            cardKey:fandomCardKey(context()),workflowSha256,canvas:binding.canvas,positive:binding.positive,lettering});
+        await pictures.commitComic(projectId,pending,0,[]);
+        const snapshot={kind:'comfy-manual-recovery',scope,mossLayout:true,output:binding.output,
+            connection:{imageProtocol:'comfy',connectionFingerprint:workConnectionFingerprint('comfy',comfyRecoveryBase(connection.imageBase)),
+                authenticated:!!connection.imageKey}};
+        let accepted=false,saved=false,failure;
+        try{
+            stage('等待原 MOSS 整页任务');
+            const supplied={...connection,onTaskAccepted:async remoteId=>{
+                const durable=await workQueue.rememberAccepted(taskId,snapshot,remoteId);
+                accepted=true;
+                if(!durable)notify('原 MOSS 任务已受理，但恢复记录未能写入。请保持当前页面。','warning');
+            }};
+            const blob=await generate(supplied,connection.imageKey,request,signal,()=>stage('读取原 MOSS 整页回图'));
+            const result=await storeMossComicResult(taskId,scope,blob,{...request.comfy,workflowSha256},signal);
+            saved=true;notify('MOSS 原图已保存到派生漫画。');return result;
+        }catch(error){
+            failure=error;
+            if(accepted)throw Object.assign(Error('原 MOSS 任务已受理。请在任务清单取回原任务。'+(error.message?' '+error.message:''),{cause:error}),{code:'AVS_COMFY_MANUAL_ACCEPTED'});
+            throw error;
+        }finally{
+            if(accepted)workQueue.finishAccepted(taskId,saved,failure);
+        }
+    }
+    async function storeMossComicResult(taskId,scope,blob,details,signal) {
+        try{
+            signal.throwIfAborted();
+            if(scope!==archiveScope(context()))throw Error('请先切回原 MOSS 任务所属聊天。');
+            const source=host.URL.createObjectURL(blob);
+            let dimensions;
+            try{
+                const image=new host.Image();image.src=source;await image.decode();
+                dimensions={width:image.naturalWidth,height:image.naturalHeight};
+            }finally{host.URL.revokeObjectURL(source);}
+            if(scope!==archiveScope(context()))throw Error('请先切回原 MOSS 任务所属聊天。');
+            signal.throwIfAborted();
+            return await saveMossComicResult(pictures,taskId,scope,blob,dimensions,{model:'MOSS · ComfyUI',imageProtocol:'comfy',
+                resultSize:dimensions,date:Date.now(),...(details?.workflowSha256&&{workflowSha256:details.workflowSha256}),
+                ...(details?.seed!==undefined&&{seed:details.seed})});
+        }catch(error){downloadBlob(blob,'AVS-MOSS-'+taskId+'.png');throw error;}
+    }
     async function generationDetails(blob,request,connection,draw,plan,style,references) {
         const url = URL.createObjectURL(blob);
         const img = new Image();
@@ -2752,6 +3942,13 @@ export function installStudio(host, owner, kind, css) {
         finally { URL.revokeObjectURL(url); }
         const {body,model} = request;
         const protocol = connection.imageProtocol;
+        const gpt=typeof gptImageRecord==='function'?gptImageRecord(blob):undefined;
+        if(gpt){
+            const receipt=gpt.gptReceipt;
+            receipt.response.width=img.naturalWidth;receipt.response.height=img.naturalHeight;
+            try{gptCapabilities.observe(receipt,receipt.operation);if(dialog?.open)syncGptCapabilityPanel();}
+            catch{/* An unavailable notebook never discards the received image. */}
+        }
         const native = NATIVE_IMAGE_PROVIDERS[protocol];
         const nativeOptions = native ? {
             ...(protocol==='gemini'?{transport:geminiImageTransport(connection)}:{}),
@@ -2763,7 +3960,18 @@ export function installStudio(host, owner, kind, css) {
             ...(protocol==='minimax'?{promptEnhancement:body.images?.length?'required':'disabled'}:{})
         } : undefined;
         const form = body instanceof FormData;
+        const creationIdentity=creationIdentityWithInline(request.creationIdentity??plan.creationIdentity,request.promptReview?.outfitReferences);
+        const repairRequest=typeof captureArtRepairRequest==='function'?captureArtRepairRequest(request,connection):undefined;
         const result = {date:Date.now(),model,naiModel:connection.naiModel,styleName:style?.name,
+            ...(connection.naiEndpointId&&{naiEndpointId:connection.naiEndpointId,naiEndpointRevision:connection.naiEndpointRevision}),
+            ...(request.promptReview?{promptReview:structuredClone(request.promptReview)}:{}),
+            ...(gpt&&{gptReceipt:structuredClone(gpt.gptReceipt)}),
+            ...(repairRequest&&{repairRequest}),
+            ...(creationIdentity&&{creationIdentity}),
+            ...(connection.creativeMaterialSelection?.length?{creativeMaterialSelection:structuredClone(connection.creativeMaterialSelection)}:{}),
+            ...(connection.characterReferenceSelection?.length?{characterReferenceSelection:structuredClone(connection.characterReferenceSelection)}:{}),
+            ...(connection.poseObservation?{poseObservation:structuredClone(connection.poseObservation)}:{}),
+            ...(request.baseImage&&connection.naiBaseImage?{naiBaseImage:structuredClone(connection.naiBaseImage)}:{}),
             ...(protocol==='nai' && request.naiImportedQuality?{naiImportedQuality:structuredClone(request.naiImportedQuality)}:{}),
             ...(protocol==='nai' && request.naiImportedQualityText!==undefined?{naiImportedQualityText:request.naiImportedQualityText}:{}),
             ...(protocol==='nai' && (request.naiAdvanced ?? connection.naiAdvanced) ? {naiAdvanced:structuredClone(request.naiAdvanced ?? connection.naiAdvanced)}:{}),
@@ -2805,31 +4013,46 @@ export function installStudio(host, owner, kind, css) {
             Object.assign(result,{comfyWorkflow:workflow,comfyPromptMode:mode,plan:{base:positive,negative,characters:[]}});
         }
         if (plan.shot) result.requestPlan={shot:plan.shot};
+        if(connection.artistExperiment)result.artistExperiment=structuredClone(connection.artistExperiment);
         return result;
     }
-    async function drawComicPanel(panel,cell,index,options,signal,pending) {
+    async function prepareComicPanel(panel,cell,index,options,signal,pending) {
         if (!pending.prepared) {
             const {connection,draw,style} = pending.original || options.parameterReplay ? options : {...options,...comicPanelOptions(options.connection,options.draw,cell,index)};
+            if(options.prepareUnscheduledArtist)await prepareArtist(connection,signal,style);
             const space = panel.letters.some(letter=>letter.text.trim()) ? ', natural areas of uncluttered background where composition allows' : '';
-            if (options.fandomWorks.length && !options.canon) options.canon = await readDrawingCanon(context(),owner,options.source,signal);
-            const scene = scopeFandom(panel.scene,adaptedDrawingCard(options.canon) ? [] : options.fandomWorks);
-            const plan = {...scene,base:scene.base+', single text-free comic panel, artwork to the edges'+space+(panel.continuity?'\nCurrent-frame continuity: '+panel.continuity:''),
-                negative:[scene.negative,'text, lettering, speech bubbles, panel borders, caption bands, letterbox bars'].filter(Boolean).join(', ')};
-            const reference = Object.hasOwn(options,'reference') ? options.reference : await styleImage(style,connection,signal);
-            const references = await identityImages(plan,connection,options.scope,signal,reference);
+            const creationIdentity=comicContinuityIdentity(panel,options.creationIdentity);
+            const continuity=comicContinuityPromptState(panel);
+            const retrieving=options.queueTask?.readOnlyRecovery;
+            if (!retrieving&&!creationIdentity?.roles?.length&&options.fandomWorks.length && !options.canon) options.canon = await loadDrawingCanon(context(),options.source,signal);
+            const scene = scopeProjectFandom(panel.scene,adaptedDrawingCard(options.canon) ? [] : options.fandomWorks,creationIdentity);
+            const plan = {...scene,base:scene.base+(panel.wholePage?', complete manga page, coherent panel borders and gutters, artwork aligned to the specified page layout'+(panel.textBaked?', render the exact requested lettering inside this page':', no printed lettering'):', single text-free comic panel, artwork to the edges')+space+(panel.continuity?'\nCurrent-frame continuity: '+panel.continuity:'')+
+                (continuity?'\nConfirmed frame state: '+continuity:''),
+                negative:[scene.negative,panel.wholePage?(panel.textBaked?'duplicate panels, illegible lettering':'text, lettering, duplicate panels, printed speech bubbles'):'text, lettering, speech bubbles, panel borders, caption bands, letterbox bars'].filter(Boolean).join(', ')};
+            const reference = retrieving?undefined:Object.hasOwn(options,'reference') ? options.reference : await styleImage(style,connection,signal);
+            const references = retrieving?[]:await identityImages(plan,connection,options.scope,signal,reference);
             signal.throwIfAborted();
-            const request = await prepareImageRequest(connection,plan,style,draw,references,reference,signal);
-            pending.prepared={connection,draw,style,scene,plan,references,request};
+            const request = retrieving?queuedReadRequest(connection):await prepareImageRequest(connection,plan,style,draw,references,reference,signal);
+            request.creationIdentity=creationIdentity;
+            if(options.artistDecision)request.artistSchedule=options.artistDecision;
+            if(!retrieving&&pending.nativePromptReview?.fields)applyReviewedPrompts(request,pending.nativePromptReview.fields,connection,style,pending.nativePromptReview);pending.prepared={connection,draw,style,scene,plan,references,request};
         }
+        return pending.prepared;
+    }
+    async function drawComicPanel(panel,cell,index,options,signal,pending){
+        await prepareComicPanel(panel,cell,index,options,signal,pending);
         const {connection,draw,style,scene,plan,references,request}=pending.prepared;
         if(options.beforeGenerate)await options.beforeGenerate(request);
-        const blob = await generate(connection,connection.imageKey,request,signal,()=>stage('读取第 '+(index+1)+' 格回图'),pending.task);
+        if(connection.imageProtocol!=='comfy'&&options.queueTask&&options.stageReturned)request.stageReturnedImage=options.stageReturned;
+        const blob = await generate(connection,connection.imageKey,request,signal,()=>stage('读取第 '+(index+1)+' 格回图'),pending.task,options.queueTask);
+        if(connection.imageProtocol!=='comfy'&&!options.queueTask&&options.stageReturned)await options.stageReturned(blob);
         const generation = await generationDetails(blob,request,connection,draw,plan,style,references);
         return {blob,generation:{...generation,scope:options.scope,cardKey:options.cardKey,requestPlan:scene,requestStyle:style}};
     }
     function portraitEnvironmentKey(){return JSON.stringify([archiveScope(context()),text('posterPerson'),readConnections(),readDraw(),selectedDrawingStyle()]);}
     async function analyzePortraitProject(design,refs,assets,signal,onProgress) {
         const scope=archiveScope(context()),id=text('posterPerson'),connection=readConnections({vision:true});
+        const creationIdentity=draftCreationIdentity('poster');
         if(!connection.visionKey||!connection.visionModel)throw Error('请配置支持图片像素分析的视觉提示词 API。');
         const isCurrent=()=>scope===archiveScope(context())&&id===text('posterPerson');
         const observations=refs.filter(ref=>ref.analysis?.signature===referenceSignature(ref)).map(ref=>ref.analysis);
@@ -2846,7 +4069,7 @@ export function installStudio(host, owner, kind, css) {
                     const detail=await referenceRegionDetails(host,blob,ref.regions);if(detail)images.push({id:ref.id,detail:true,url:detail});
                 }
             }
-            const result=await extractPortraitReferences(connection,batch,images,signal);signal.throwIfAborted();
+            const result=await extractPortraitReferences({...connection,portraitBrief:design.brief},batch,images,signal);signal.throwIfAborted();
             if(!isCurrent())throw Error('角色聊天已切换，旧分析未写入新角色。');observations.push(...result);await onProgress(result);
         }
         stage('统一人物、造型、镜头、空间与光影');
@@ -2854,83 +4077,114 @@ export function installStudio(host, owner, kind, css) {
         character=design.outfitId==='design'?{...character,worn:[],wardrobe:{shootOnly:true,source:'user-and-references'}}:portraitCharacter(character,design.outfit);
         signal.throwIfAborted();if(!isCurrent())throw Error('角色聊天已切换。');
         const style=selectedDrawingStyle();if(style?.artist)connection.artistString=style.artist;
-        const result=await planPortrait({...connection,referenceDrawing:style},character,design,observations.map(o=>({...o,type:refs.find(r=>r.id===o.id)?.type})),signal);
+        await prepareCharacterPromptImages(connection,scope,signal);
+        await prepareCreativeMaterialInputs(connection,{library:pictures,raster,signal});
+        const result=await planPortrait({...connection,referenceDrawing:style,creationIdentity},character,design,observations.map(o=>({...o,type:refs.find(r=>r.id===o.id)?.type})),signal);
         if(!isCurrent())throw Error('角色聊天已切换。');return result;
     }
     async function preparePortraitProject(plan,design,signal) {
         const scope=archiveScope(context()),id=text('posterPerson'),archiveCharacter=portraitArchiveCharacter(await readPosterArchive(id),id);
+        const creationIdentity=draftCreationIdentity('poster');
+        plan={...plan,characters:plan.characters.map((role,index)=>index===0?{...role,archiveId:id,label:role.label||archiveCharacter.name}:role)};
         const selected=selectedDrawingStyle(),selectedStyle=design.borrowedStyle&&!selected?.artist?{...selected,...design.borrowedStyle}:selected,
-            {connection,draw}=posterOptions(readConnections({vision:true,image:true}),readDraw(),design);
-        if(design.borrowedStyle&&!selectedStyle?.imageId)connection.referenceSettings={...connection.referenceSettings,sendOriginal:false};
-        validateImageConnection(connection);requireCreationArtist(connection,selectedStyle);await prepareArtist(connection,signal,selectedStyle);
-        const reference=await styleImage(selectedStyle,connection,signal),style=connection.artistString?{name:connection.artistString.name,artist:connection.artistString}:selectedStyle;
-        const request=await prepareImageRequest(connection,plan,style,draw,[],reference,signal);signal.throwIfAborted();
-        if(scope!==archiveScope(context())||id!==text('posterPerson'))throw Error('角色聊天已切换。');
-        const body=request.body,parameters=body?.parameters;
-        const prompt=typeof body?.get==='function'?body.get('prompt'):parameters?body.input:typeof body?.prompt==='string'?body.prompt:request.prompt;
-        const characters=parameters?.characterPrompts??[];
-        const preview=['正向提示词',prompt,'',...(characters.length?characters.flatMap((c,i)=>['人物 '+(i+1),c.prompt,'人物负向',c.uc??'','']):[]),
-            '负向提示词',parameters?.negative_prompt??body?.negative_prompt??'本路径未单独发送负向字段',
-            '', '实际模型：'+request.model,'画幅：'+(parameters?parameters.width+'×'+parameters.height:body?.size??body?.aspect_ratio??'按当前模型／工作流'),
-            '本轮画风：'+(style?.name??'默认二次元画风'),
-            '参考图用于分析；生图直传：'+(request.styleImage?'已选画风原图':'未发送画风原图')].join('\n');
-        return {plan,design,archiveCharacter,scope,id,connection,draw,style,reference,request,preview};
+            base=posterOptions(readConnections({vision:true,image:true}),readDraw(),design);
+        if(design.borrowedStyle&&!selectedStyle?.imageId)base.connection.referenceSettings={...base.connection.referenceSettings,sendOriginal:false};
+        const schedule=await reserveArtistSchedule('poster',id,base.connection,1,signal);
+        try {
+            const picked=await schedule?.pick(0,base.connection,base.draw,selectedStyle,signal);
+            const usedStyle=picked?.style??selectedStyle,connection={...(picked?.connection??base.connection)},draw=picked?.draw??base.draw;
+            validateImageConnection(connection);
+            if(!picked?.decision)await prepareArtist(connection,signal,usedStyle);
+            const reference=await styleImage(usedStyle,connection,signal),style=connection.artistString?{name:connection.artistString.name,artist:connection.artistString}:usedStyle;
+            const references=await identityImages(plan,connection,scope,signal,reference);
+            const request=await prepareImageRequest(connection,plan,style,draw,references,reference,signal);signal.throwIfAborted();
+            request.creationIdentity=creationIdentity;
+            if(scope!==archiveScope(context())||id!==text('posterPerson'))throw Error('角色聊天已切换。');
+            const body=request.body,parameters=body?.parameters;
+            const prompt=typeof body?.get==='function'?body.get('prompt'):parameters?body.input:typeof body?.prompt==='string'?body.prompt:request.prompt;
+            const characters=parameters?.characterPrompts??[];
+            const preview=['正向提示词',prompt,'',...(characters.length?characters.flatMap((c,i)=>['人物 '+(i+1),c.prompt,'人物负向',c.uc??'','']):[]),
+                '负向提示词',parameters?.negative_prompt??body?.negative_prompt??'本路径未单独发送负向字段',
+                '', '实际模型：'+request.model,'画幅：'+(parameters?parameters.width+'×'+parameters.height:body?.size??body?.aspect_ratio??'按当前模型／工作流'),
+                '本轮画风：'+(style?.name??'默认二次元画风'),
+                '人物原图直传：'+references.length+'张；画风原图：'+(request.styleImage?'已附图':'未附图')].join('\n');
+            return {plan,design,archiveCharacter,scope,id,connection,draw,style,reference,references,request,preview,
+                base:{...base,style:selectedStyle},scheduledPreview:!!picked?.decision};
+        }finally{await schedule?.release();}
     }
     async function drawPoster(signal, previous, revision, approved) {
         const scope = archiveScope(context()), id = previous?.poster.id ?? text('posterPerson');
         const cardKey=fandomCardKey(context());
-        const brief = text('posterBrief');
+        const brief = text('posterBrief'),draftId=previous?undefined:draftTrace('poster',scope);
         const selectedStyle=approved?.style ?? (previous ? previous.requestStyle : selectedDrawingStyle());
         const valid=()=>scope===archiveScope(context()) && (!!previous || id===text('posterPerson'));
         if (!scope || !id || previous && previous.poster.scope!==scope) throw Error('请在该档案所属聊天中选择女性角色。');
         stage('读取所选角色的视觉档案');
-        const character = approved?portraitArchiveCharacter(await readPosterArchive(id),id):posterCharacter(await readPosterArchive(id),id);
+        const character = portraitArchiveCharacter(await readPosterArchive(id),id);
         if(approved&&(approved.scope!==scope||approved.id!==id||JSON.stringify(character)!==JSON.stringify(approved.archiveCharacter)))throw Error('角色档案已改变，请更新海报预览。');
         signal.throwIfAborted();
         if (scope!==archiveScope(context())) throw Error('角色聊天已切换，请重新选择。');
-        const options = approved ?? (previous ? {connection:redrawConnection(previous),draw:{...previous.draw,seed:null,count:1}} :
+        const options = approved?.base ?? approved ?? (previous ? {connection:redrawConnection(previous),draw:{...previous.draw,seed:null,count:1}} :
             posterOptions(readConnections({vision:true,image:true}),readDraw()));
-        const {connection,draw} = options;
-        validateImageConnection(connection);
-        requireCreationArtist(connection,selectedStyle);
-        const reference = approved?.reference ?? await styleImage(selectedStyle,connection,signal);
-        if (!previous&&!approved) await prepareArtist(connection,signal,selectedStyle);
-        const style = approved?.style ?? (previous ? previous.requestStyle : connection.artistString ?
-            {name:connection.artistString.name,artist:connection.artistString} : selectedStyle);
-        let plan = revision ?? previous?.requestPlan;
-        if (!plan) {
-            if (!connection.visionKey || !connection.visionModel) throw Error('请在「设置」中填写视觉提示词 API 的模型与密钥。');
-            stage('按档案编写立绘提示词');
-            const makePlan=async next=>recoverPhase(next,{attempt:()=>planPoster({...connection,referenceDrawing:style},connection.visionKey,character,brief,next),
-                retry:async retrySignal=>drawPoster(retrySignal,previous,await makePlan(retrySignal)),valid,label:'重试提取海报提示词'});
-            plan = await makePlan(signal);
-        }
-        signal.throwIfAborted();
-        if (scope!==archiveScope(context())) throw Error('角色聊天已切换，请重新选择。');
-        const request = approved?.request ?? await prepareImageRequest(connection,plan,style,draw,[],reference,signal);
-        const finish=async (next,task)=>{
-            if (!valid()) throw Error('角色聊天已切换，请重新选择。');
-            stage(task ? '等待原 ComfyUI 海报' : '等待 '+modelLabel(request.model)+' 生成角色海报');
-            const blob=await recoverPhase(next,{attempt:()=>generate(connection,connection.imageKey,request,next,()=>stage('读取角色海报回图'),task),
-                retry:finish,valid,label:'按原设置重试 · '+modelLabel(request.model),originalModel:request.model});
-            const details = await generationDetails(blob,request,connection,draw,plan,style,[]);
-            const pictureId = uniqueId(), source = JSON.stringify(['poster',scope,id]);
-            const row = {...details,id:pictureId,scope,cardKey,seriesId:previous?.seriesId || previous?.id || pictureId,
-                title:previous?.title || character.name,poster:{scope,id,name:character.name},source,text:'',index:null,
-                blob,requestPlan:plan,requestStyle:style,...(approved?{posterDesign:structuredClone(approved.design)}:{})};
-            let saved = true;
-            try { await pictures.add(row); }
-            catch { saved = false; temporaryPictures.set(source,[row,...(temporaryPictures.get(source) || [])]); }
-            if (disposed) return;
-            if (valid()) {
-                posterPreview = row;
-                paintPoster();
-                if (activePage==='poster' && !field('posterResult').hidden) field('posterResult').scrollIntoView({block:'nearest'});
-            }
-            notify('已生成' + character.name + '的角色海报。'+(saved ? '可在插图库查看。' : '本机保存失败，可下载原图。'));
-            return row;
-        };
-        return finish(signal);
+        const schedule=previous?undefined:await reserveArtistSchedule('poster',id,options.connection,1,signal);
+        try {
+            const picked=await schedule?.pick(0,options.connection,options.draw,options.style??selectedStyle,signal);
+            const decision=picked?.decision,kept=approved&&!approved.scheduledPreview&&!decision?approved:undefined;
+            const connection=kept?.connection??picked?.connection??options.connection,draw=kept?.draw??picked?.draw??options.draw;
+            const currentStyle=picked?.style??options.style??selectedStyle;
+            validateImageConnection(connection);
+            requireCreationArtist(connection,kept?.style??currentStyle);
+            const reference = kept?.reference ?? await styleImage(currentStyle,connection,signal);
+            if (!previous&&!kept&&!decision) await prepareArtist(connection,signal,currentStyle);
+            const style = kept?.style ?? (previous ? previous.requestStyle : connection.artistString ?
+                {name:connection.artistString.name,artist:connection.artistString} : currentStyle);
+            const plan = revision ?? previous?.requestPlan;
+            if(!plan)throw Error('请在海报创作区填写需求并编写、审阅本次提示词。旧成图可先载入草稿再编辑。');
+            signal.throwIfAborted();
+            if (scope!==archiveScope(context())) throw Error('角色聊天已切换，请重新选择。');
+            const references=kept?.references??await identityImages(plan,connection,scope,signal,reference);
+            const request = kept?.request ?? await prepareImageRequest(connection,plan,style,draw,references,reference,signal);
+            request.creationIdentity=approved?.request?.creationIdentity??(previous?previous.creationIdentity:draftCreationIdentity('poster'));
+            if(decision)request.artistSchedule=decision;
+            if(previous?.promptReview?.fields&&!revision&&!approved)applyReviewedPrompts(request,previous.promptReview.fields,connection,style,previous.promptReview);
+            const note=['本轮需求：'+(approved?.design?.brief??brief),approved?.design?.outfit?.name?'本次已有服装：'+approved.design.outfit.name:'角色完整档案已读取；造型按本次需求。',
+                decision?artistScheduleNote(decision):''].filter(Boolean).join('\n');
+            await reviewRequests([{request,connection,style,label:'海报 · '+character.name,note}],signal,'审阅海报提示词',valid);
+            if(approved&&JSON.stringify(portraitArchiveCharacter(await readPosterArchive(id),id))!==JSON.stringify(approved.archiveCharacter))throw Error('角色档案在审阅期间发生变化，请更新海报草稿。');
+            if(field('portraitWirePreview'))field('portraitWirePreview').value=requestPromptSummary(request);
+            const plannedPictureId=decision?uniqueId():undefined;
+            if(decision){recovery=undefined;syncRecovery();}
+            const finish=async (next,task)=>{
+                if (!valid()) throw Error('角色聊天已切换，请重新选择。');
+                stage(task ? '等待原 ComfyUI 海报' : '等待 '+modelLabel(request.model)+' 生成角色海报');
+                const attempt=()=>generate(connection,connection.imageKey,request,next,()=>stage('读取角色海报回图'),task);
+                const blob=decision?await attempt():await recoverPhase(next,{attempt,retry:finish,valid,
+                    label:'按原设置重试 · '+modelLabel(request.model),originalModel:request.model});
+                const pictureId = plannedPictureId??uniqueId(), source = JSON.stringify(['poster',scope,id]);
+                const artistSchedule=decision?artistSettlement(decision,pictureId):undefined;
+                const staged=connection.imageProtocol!=='comfy'&&typeof workQueue!=='undefined'&&
+                    await workQueue?.trackReturnedImage?.(pictureId,scope,blob,{artistSchedule});
+                const details = await generationDetails(blob,request,connection,draw,plan,style,references);
+                const row = {...details,id:pictureId,scope,cardKey,draftId,seriesId:previous?.seriesId || previous?.id || pictureId,
+                    title:previous?.title || character.name,poster:{scope,id,name:character.name},source,text:'',index:null,
+                    blob,requestPlan:plan,requestStyle:style,archiveSnapshot:structuredClone(approved?.archiveCharacter??character),
+                    ...(approved?{posterDesign:structuredClone(approved.design)}:{}),...(artistSchedule&&{artistSchedule})};
+                let saved = true;
+                try { if(staged)saved=await workQueue.saveTrackedImage(pictureId,row);else await pictures.add(row); }
+                catch { saved = false; }
+                if(!saved)temporaryPictures.set(source,[row,...(temporaryPictures.get(source) || [])]);
+                if (disposed) return;
+                if (valid()) {
+                    posterPreview = row;
+                    paintPoster();
+                    if (activePage==='poster' && !field('posterResult').hidden) field('posterResult').scrollIntoView({block:'nearest'});
+                }
+                notify('已生成' + character.name + '的角色海报。'+(saved ? '可在插图库查看。' :
+                    staged?'请在待画清单补保存或下载原图。':'本机保存失败，可下载原图。'));
+                return row;
+            };
+            return await finish(signal);
+        }finally{await schedule?.release();}
     }
     function historyDraftReference(record) {
         let referenceSettings=record.referenceSettings ?? (typeof record.styleReferenceMode==='string' ?
@@ -2963,6 +4217,7 @@ export function installStudio(host, owner, kind, css) {
         return connection;
     }
     async function illustrate(signal, {edited = false, previous = null, recipeComparison = false, source = sceneSelection(), brief, revision} = {}) {
+        const draftId=previous?undefined:draftTrace('draw');
         if (previous) {
             if (previous.source !== source.key || previous.text !== source.text) throw Error('原回复已切换，请从原楼层的历史重画。');
             if (previous.identityImages?.length && !previous.requestPlan) {
@@ -2970,6 +4225,7 @@ export function installStudio(host, owner, kind, css) {
             }
             source = previous.passage ? withPassage(source,previous.passage) : selectedFloor();
         }
+        const creationIdentity=previous?previous.creationIdentity:draftCreationIdentity('draw',source);
         const useDraft = edited || !!previous || source.index === null;
         const selectedStyle=previous && !recipeComparison ? previous.requestStyle :
             useDraft && !recipeComparison ? chosenArtStyle() : selectedDrawingStyle();
@@ -2979,14 +4235,18 @@ export function installStudio(host, owner, kind, css) {
         let draw = previous && !recipeComparison ? {...previous.draw,seed:null,count:1} : readDraw();
         if (recipeComparison) draw = {...draw,seed:previous.seed ?? null,count:1};
         validateImageConnection(connection);
-        requireCreationArtist(connection,selectedStyle);
-        const reference = await styleImage(selectedStyle,connection,signal);
-        if (!previous || recipeComparison) await prepareArtist(connection,signal,selectedStyle);
+        const rotation=!previous&&!recipeComparison&&typeof reserveArtistSchedule==='function'?
+            await reserveArtistSchedule('illustration',illustrationArtistTarget(source,draftId),connection,draw.count,signal):undefined;
+        try{
+        const first=await rotation?.pick(0,connection,draw,selectedStyle,signal);
+        requireCreationArtist(first?.connection??connection,first?.style??selectedStyle);
+        const reference = await styleImage(first?.style??selectedStyle,first?.connection??connection,signal);
+        if ((!previous || recipeComparison)&&!first) await prepareArtist(connection,signal,selectedStyle);
         if (edited && draftAnchor && !isSelected(draftAnchor)) {
             throw Error('草稿来自另一条回复。请选择原楼层，或从当前楼层重新提取草稿。');
         }
         if (!useDraft) {
-            const planned=await recoverPhase(signal,{attempt:()=>compile(source,connection,signal,brief,selectedStyle,draw),
+            const planned=await recoverPhase(signal,{attempt:()=>compile(source,first?.connection??connection,signal,brief,first?.style??selectedStyle,first?.draw??draw,creationIdentity),
                 retry:next=>illustrate(next,{source,brief}),valid:()=>matches(source),label:'重试提取提示词'});
             setDraft(planned,source,checked('applyStyle'));
             if (brief) briefRetry = undefined;
@@ -2995,11 +4255,11 @@ export function installStudio(host, owner, kind, css) {
         const style = previous && !recipeComparison ? previous.requestStyle : jobArtist ?? selectedStyle;
         const initial = revision ?? (previous ? historyArtistPlan(previous) : getDraft());
         const {works} = configuredFandomWorks(fandomSetup());
-        if (useDraft && source.index!==null && works.length && !source.cardCanon) {
-            source.cardCanon = await readDrawingCanon(context(),owner,source,signal);
+        if (!creationIdentity?.roles?.length&&useDraft && source.index!==null && works.length && !source.cardCanon) {
+            source.cardCanon = await loadDrawingCanon(context(),source,signal);
             if (!matches(source)) throw Error('原楼层已变更，请重新选择。');
         }
-        const plan = scopeFandom(initial,adaptedDrawingCard(source.cardCanon) ? [] : works);
+        const plan = scopeProjectFandom(initial,adaptedDrawingCard(source.cardCanon) ? [] : works,creationIdentity);
         if(typeof showArtistCompatibility==='function')showArtistCompatibility(style,plan);
 
         if (!previous) saveDraw();
@@ -3007,26 +4267,77 @@ export function installStudio(host, owner, kind, css) {
         const scope = archiveScope(context());
         const cardKey=fandomCardKey(context());
         const valid = () => scope===archiveScope(context()) && matches(source);
-        const references = await identityImages(plan,connection,scope,signal,reference);
-        let completed = 0, storedCount = 0, pending;
+        const references = await identityImages(plan,first?.connection??connection,scope,signal,reference);
+        const preparedRequests=[];
+        for(let i=0;i<draw.count;i++){
+            const seed=draw.seed==null?'':(draw.seed+i)%4294967296;
+            const picked=i===0?first:await rotation?.pick(i,connection,draw,style,signal);
+            const finalConnection=picked?.connection??connection,finalStyle=picked?.style??style,finalDraw=picked?.draw??draw;
+            if(rotation&&!picked?.decision)await prepareArtist(finalConnection,signal,finalStyle);
+            const finalReference=rotation&&i>0?await styleImage(finalStyle,finalConnection,signal):reference;
+            const finalReferences=rotation&&i>0?await identityImages(plan,finalConnection,scope,signal,finalReference):references;
+            const request=await prepareImageRequest(finalConnection,plan,finalStyle,{...finalDraw,seed},finalReferences,finalReference,signal);
+            request.creationIdentity=creationIdentity;
+            if(previous?.promptReview?.fields&&!revision)applyReviewedPrompts(request,previous.promptReview.fields,finalConnection,finalStyle,previous.promptReview);
+            const decision=picked?.decision;
+            preparedRequests.push({request,connection:finalConnection,style:finalStyle,draw:finalDraw,references:finalReferences,
+                ...(rotation&&{note:decision?artistScheduleNote(decision):'画师方案 · 保持本项目平时的画师串'}),...(decision&&{decision,pictureId:uniqueId()})});
+        }
+        await reviewRequests(preparedRequests.map((entry,i)=>({...entry,label:'插画 '+(i+1)+' / '+preparedRequests.length})),signal,'审阅插画提示词',valid);
+        const recoverManual=edited && !previous && source.key==='manual' && !!scope && connection.imageProtocol==='comfy';
+        if(recoverManual){recovery=undefined;syncRecovery();}
+        let completed = 0, storedCount = 0, needsSave = false, pending;
         const finish=async (nextSignal,task)=>{
+            const retrieving=!!task;
             while (completed<draw.count) {
                 const i=completed;
                 nextSignal.throwIfAborted();
                 if (!valid()) throw Error('原楼层已变更，剩余图片已停止。');
                 const seed = draw.seed == null ? '' : (draw.seed + i) % 4294967296;
-                const request = pending ??= await prepareImageRequest(connection,plan,style,{...draw,seed},references,reference,nextSignal);
+                const entry=preparedRequests[completed],request = pending ??= entry.request;
                 const {model} = request;
                 stage('等待 ' + modelLabel(model) + ' 返回第 ' + (i+1) + '/' + draw.count + ' 张', i, draw.count);
-                const blob = await recoverPhase(nextSignal,{label:'按原设置重试 · '+modelLabel(model),originalModel:model,valid,retry:finish,
-                    attempt:()=>generate(connection,connection.imageKey,request,nextSignal,()=>stage('读取第 '+(i+1)+' 张回图',i,draw.count),task)});
-                const details = await generationDetails(blob,request,connection,draw,plan,style,references);
-                const pictureId = uniqueId();
-                const row = {...details,id:pictureId,scope,cardKey,seriesId:previous?.seriesId || previous?.id || pictureId,title:previous?.title,
-                    source:source.key,text:source.text,index:source.index,passage:source.passage,blob,recipeComparison,
-                    requestPlan:plan,requestStyle:style};
-                try { await pictures.add(row); storedCount++; }
-                catch { temporaryPictures.set(source.key, [row,...(temporaryPictures.get(source.key)||[])]); }
+                if(recoverManual&&!workQueue.canTrackAccepted())throw Error('待画清单已满，请先处理现有任务；本次未提交。');
+                const pictureId=entry.pictureId??uniqueId();
+                const artistSchedule=entry.decision&&artistSettlement(entry.decision,pictureId);
+                let tracked=false,saved=false,readFailure;
+                const onReceiving=()=>stage('读取第 '+(i+1)+' 张回图',i,draw.count);
+                const submit=(c)=>generate(c,c.imageKey,request,nextSignal,onReceiving,task);
+                let row;
+                try {
+                    const blob=recoverManual?await submit({...connection,onTaskAccepted:async remoteId=>{
+                        const snapshot={kind:'comfy-manual-recovery',scope,
+                            connection:{imageProtocol:'comfy',imageBase:comfyRecoveryBase(connection.imageBase),authenticated:!!connection.imageKey},
+                            output:request.comfy.workflow.output || '',
+                            creationIdentity:creationIdentityWithInline(request.creationIdentity,request.promptReview?.outfitReferences)};
+                        const durable=await workQueue.rememberAccepted(pictureId,snapshot,remoteId);
+                        tracked=true;
+                        if(!durable)notify('原 ComfyUI 任务已受理，但恢复记录未能写入。请保持当前页面。','warning');
+                    }}):rotation?await submit(entry.connection):await recoverPhase(nextSignal,{label:'按原设置重试 · '+modelLabel(model),originalModel:model,valid,retry:finish,
+                        attempt:()=>submit(entry.connection)});
+                    if(recoverManual&&!valid())throw Error('已切换聊天，原任务可在原聊天取回。');
+                    const staged=connection.imageProtocol!=='comfy'&&typeof workQueue!=='undefined'&&
+                        await workQueue?.trackReturnedImage?.(pictureId,scope,blob,artistSchedule?{artistSchedule}:undefined);
+                    const details=await generationDetails(blob,request,entry.connection,entry.draw,plan,entry.style,entry.references);
+                    row={...details,id:pictureId,scope,cardKey,draftId,seriesId:previous?.seriesId || previous?.id || pictureId,title:previous?.title,
+                        source:source.key,text:source.text,index:source.index,passage:source.passage,blob,recipeComparison,
+                        requestPlan:plan,requestStyle:entry.style,...(artistSchedule&&{artistSchedule})};
+                    try {
+                        if(staged)saved=await workQueue.saveTrackedImage(pictureId,row);
+                        else {await pictures.add(row,{ifAbsent:tracked});saved=true;}
+                        if(saved)storedCount++;
+                    }catch{/* Keep the page's copy below. */}
+                    if(!saved){
+                        needsSave=needsSave||staged;
+                        temporaryPictures.set(source.key,[row,...(temporaryPictures.get(source.key)||[])]);
+                    }
+                } catch(error) {
+                    readFailure=error;
+                    if(tracked)throw Object.assign(Error('原 ComfyUI 任务已受理，请在任务清单点“取回原任务”。',{cause:error}),{code:'AVS_COMFY_MANUAL_ACCEPTED'});
+                    throw error;
+                } finally {
+                    if(tracked)workQueue.finishAccepted(pictureId,saved,readFailure);
+                }
                 completed++;
                 pending=undefined;
                 task=undefined;
@@ -3039,18 +4350,29 @@ export function installStudio(host, owner, kind, css) {
                         field('result').scrollIntoView({block:'nearest'});
                     }
                 }
+                if(retrieving)break;
+                if(artistSchedule&&!saved)break;
             }
             const target = !isSelectedFloor(source) && source.index !== null ? '，见' + floorLabel(source.index) + '的历史' : '';
-            notify('已生成 ' + completed + ' 张插画' + target + '。' + (storedCount < completed ? '部分图片仅保留在本页，请下载原图。' : ''));
+            notify('已生成 ' + completed + ' 张插画' + target + '。' + (needsSave?'请在待画清单补保存或下载原图。':
+                storedCount < completed ? '部分图片仅保留在本页，请下载原图。' : ''));
         };
-        return finish(signal);
+        return await finish(signal);
+        }finally{await rotation?.release();}
     }
 
     async function prepareImageRequest(connection,plan,style,draw,references,reference,signal) {
         requireCreationArtist(connection,style);
+        const reviewed=request=>plan.reviewedPromptOverrides?applyReviewedPrompts(request,plan.reviewedPromptOverrides,connection,style):request;
         let request=makeImageRequest(connection,plan,style,draw,references,reference);
+        if(connection.naiBaseImage&&connection.imageProtocol==='nai'){
+            const base=connection.naiBaseImage,binding=imageConnectionBindingKey(connection.imageBase||connection.naiBase,connection.naiModel||connection.imageModel);
+            if(base.connectionBinding!==binding)throw Error('底图使用的连接或型号已改变，请重新打开底图窗口确认。原图仍保留。');
+            const image=await pictures.getStyleImage(base.imageId);if(!image)throw Error('底图原图没有读出来，请重新选择。');
+            request=await makeNaiBaseImageRequest({...connection,naiBaseImageSupported:base.relayConfirmed===true},{baseRequest:request,image,width:base.width,height:base.height,strength:base.strength,noise:base.noise});
+        }
         if(request.naiParameterDecision && typeof syncNaiAdjustmentUI==='function') {lastNaiParameterDecision=request.naiParameterDecision;syncNaiAdjustmentUI();}
-        if (style?.artist) return request;
+        if (style?.artist) return reviewed(request);
         connection.naiPreciseReferenceActive=!!(request.body?.parameters?.director_reference_images?.length || request.body?.parameters?.director_reference_images_cached?.length);
         if(connection.preparedVibes?.images?.length)assertNaiVibeCompatible(connection,request);
         if (!Object.hasOwn(connection,'preparedVibes')) {
@@ -3067,32 +4389,44 @@ export function installStudio(host, owner, kind, css) {
             } else connection.preparedVibes=vibeView ? await vibeView.prepare({...connection,artistString:undefined},signal) : null;
         }
         signal?.throwIfAborted();
-        return applyNaiVibes(request,connection.preparedVibes);
+        return reviewed(applyNaiVibes(request,connection.preparedVibes));
     }
     function sameJobSource(snapshot) {
         if (snapshot.scope!==archiveScope(context())) return false;
         if (snapshot.kind==='poster') return true;
+        if(snapshot.drawingGroup){
+            try{
+                const current=sourceAt(context(),snapshot.source.index);
+                return current.key===snapshot.source.key&&groupSourceVersion(context(),current)===snapshot.drawingGroup.source.version;
+            }catch{return false;}
+        }
         return matches(snapshot.source);
     }
     function jobConnection(snapshot) {
         const connection=structuredClone(snapshot.connection), p=connection.imageProtocol;
+        if(connection.naiEndpointId)checkSavedNaiEndpoint(connection);
         for (const kind of keyKinds) if (!connection[kind+'Key']) connection[kind+'Key']=readKey(kind,connection[kind+'Base'] || '',generationCategory(connection)==='nai'?'nai':'other');
         const keyKind=p==='comfy'||nativeProtocols.includes(p)?p:connection.imageProvider==='other'?'other':'nai';
         connection.imageKey=connection.imageKey || connection[keyKind+'Key'];
         return connection;
     }
-    async function captureDrawingJob(sourceOverride) {
+    async function captureDrawingJob(sourceOverride,overrides={}) {
         const sourcePage=activePage==='tasks'?text('taskSourceKind'):activePage;
         const kind=sourceOverride?'illustration':sourcePage==='poster'?'poster':sourcePage==='comic'?'comic':'illustration';
         const scope=archiveScope(context()), card=fandomCardKey(context()), person=kind==='poster'?text('posterPerson'):undefined;
         const comicInfo=kind==='comic'?comicView.queueSnapshot():null;
         if(kind==='comic' && !comicInfo)throw Error('请先为所选楼层生成漫画分镜。');
         const source=sourceOverride ?? (kind==='poster'?{index:null,text:'',key:'poster',visualText:''}:comicInfo?comicInfo.source:sceneSelection());
-        if (kind!=='poster' && source.index===null) throw Error('请先选择一条 AI 回复，手写草稿可直接从提示词页出图。');
-        const connection=readConnections({vision:checked('useVisionPreset')}), style=selectedDrawingStyle(), raw={...connection};delete raw.onRequest;
+        if (kind!=='poster' && source.index===null && !source.manualComic) throw Error('请先选择一条 AI 回复，手写草稿可直接从提示词页出图。');
+        const connection=readConnections({vision:checked('useVisionPreset')}), style=overrides.style??selectedDrawingStyle(), raw={...connection};delete raw.onRequest;
+        const jobTargetKey=kind==='poster'?JSON.stringify(['poster',scope,person]):JSON.stringify([kind==='comic'?'comic':'draw',source.key,passageKey(source.passage)]);
+        raw.characterReferenceSelection=Object.values(characterReferenceSelection).filter(row=>row.targetKey===jobTargetKey&&row.references?.length).map(row=>structuredClone(row));
+        raw.creativeMaterialSelection=materialsForTarget(creativeMaterialSelections,jobTargetKey);
+        delete raw.poseObservation;if(poseStudy?.targetKey===jobTargetKey)raw.poseObservation=structuredClone(poseStudy.data);
         requireCreationArtist(connection,style);
         raw.referenceSettings=referenceSnapshot(style,connection);
-        const snapshot={kind,scope,card,source:structuredClone(source),connection:structuredClone(raw),style:structuredClone(style),draw:readDraw(),
+        const snapshot={kind,scope,card,draftId:kind==='comic'?comicInfo?.draftId:sourceOverride?undefined:draftTrace(kind==='poster'?'poster':'draw',scope),source:structuredClone(source),connection:structuredClone(raw),style:structuredClone(style),draw:readDraw(),
+            creationIdentity:draftCreationIdentity(kind,kind==='draw'?source:undefined),
             brief:briefRetry && sameFloor(source,briefRetry.source)?structuredClone(briefRetry.values):readDrawBrief(settings().workBrief),
             comicAutoScan:kind==='comic'&&checked('comicAutoScan'),posterBrief:kind==='poster'?text('posterBrief'):undefined,fandomWorks:configuredFandomWorks(fandomSetup()).works};
         if (vibeStore) {
@@ -3104,7 +4438,7 @@ export function installStudio(host, owner, kind, css) {
             const approved=portraitView.snapshot();snapshot.plan=approved.result.plan;snapshot.posterDesign=approved.design;
             if(approved.style)snapshot.style=structuredClone(approved.style);if(approved.draw)snapshot.draw=structuredClone(approved.draw);
             if(approved.referenceSettings)snapshot.connection.referenceSettings=structuredClone(approved.referenceSettings);
-            snapshot.character=posterCharacter(await readPosterArchive(person),person);
+            snapshot.character=portraitArchiveCharacter(await readPosterArchive(person),person);
             label=snapshot.character.name+' · 角色海报';
         } else if (kind==='comic') {
             const info=comicInfo;
@@ -3112,8 +4446,12 @@ export function installStudio(host, owner, kind, css) {
             Object.assign(snapshot,info);label='第 '+source.index+' 楼 · '+info.title;
             const baseline=info.generationBaseline;
             if (baseline) {
+                const referenceSelection=snapshot.connection.characterReferenceSelection,selectedPose=snapshot.connection.poseObservation,selectedMaterials=snapshot.connection.creativeMaterialSelection;
                 const old=redrawConnection(baseline);delete old.onRequest;
                 snapshot.connection=structuredClone(old);snapshot.style=structuredClone(baseline.requestStyle);
+                snapshot.connection.characterReferenceSelection=referenceSelection??[];
+                snapshot.connection.creativeMaterialSelection=selectedMaterials??[];
+                delete snapshot.connection.poseObservation;if(selectedPose)snapshot.connection.poseObservation=selectedPose;
                 delete snapshot.connection.naiParameterDecision;delete snapshot.connection.naiParameterBaseDraw;
                 snapshot.draw={...(baseline.naiParameterBaseDraw ?? baseline.draw),count:1,seed:null};
             }
@@ -3122,49 +4460,218 @@ export function installStudio(host, owner, kind, css) {
         if (!sameJobSource(snapshot)) throw Error('来源已变更，请重新加入待画清单。');
         return {snapshot,label};
     }
+    async function queueArtistExperiment(plan){
+        if(job)throw Error('请先完成当前操作，实验方案仍保留。');
+        if(currentProtocol()!=='nai')throw Error('画师串组合实验请先选择NovelAI连接。');
+        validateArtistExperimentSources(plan,savedArtists());
+        if(!Array.isArray(plan.schedule)||plan.schedule.length!==plan.total||plan.total<1||plan.total>8)throw Error('本次实验排程不完整或超过8张。');
+        const source=sceneSelection(),scope=archiveScope(context());if(source.index===null)throw Error('请先选择一条已保存聊天的AI回复作为同题来源；实验要求会作为本次画面要求。');
+        const experimentId=uniqueId(),pending=[];
+        for(const step of plan.schedule){
+            const variant=plan.variants.find(row=>row.id===step.variantId);if(!variant)throw Error('实验方案已经改变，请重新预览。');
+            const captured=await captureDrawingJob(source,{style:{name:variant.label,artist:variant.artist}});
+            captured.snapshot.brief={};captured.snapshot.source.focus=plan.scene;captured.snapshot.draw={...captured.snapshot.draw,count:1,seed:step.seed};
+            delete captured.snapshot.connection.naiParameterBinding;
+            captured.snapshot.connection.artistExperiment={id:experimentId,sequence:step.sequence,variantId:variant.id,sourceIds:variant.sourceIds,weightLabel:variant.weightLabel,scene:plan.scene,seed:step.seed};
+            captured.label='画师实验 '+step.sequence+'/'+plan.total+' · '+variant.label;pending.push(captured);
+        }
+        if(scope!==archiveScope(context())||!matches(source))throw Error('实验来源已改变，请重新预览；清单没有加入。');
+        validateArtistExperimentSources(plan,savedArtists());let added=0;
+        try{for(const row of pending){workQueue.enqueue(row.snapshot,{label:row.label,held:true});added++;}}
+        catch(error){throw Error('已加入 '+added+'/'+pending.length+' 项待审阅实验，未提交生图。请先查看清单，避免重复加入。'+error.message);}
+        setStatus('已加入 '+added+' 项待审阅画师实验。原串、当前画风与参数没有改写，开始前仍需审阅。');return {queued:added};
+    }
+    async function enqueueGroupedDrawings({scope,draftId,rows,validate,freeze}){
+        if(job||!workQueue)throw Error('请先完成当前操作，分组草稿仍保留。');
+        const items=[];
+        for(const {group,index,source} of rows){
+            const {snapshot}=await captureDrawingJob(source);
+            if(snapshot.scope!==scope)throw Error('聊天已切换，本次没有冻结分组。');
+            snapshot.draftId=draftId;
+            snapshot.draw={...snapshot.draw,count:group.count};
+            snapshot.brief=readDrawBrief({focus:group.requirement});
+            snapshot.drawingGroup={version:1,groupId:group.id,draftId,taskId:group.taskId,count:group.count,
+                source:structuredClone(group.source),ranges:structuredClone(group.ranges)};
+            if(group.manual.trim())snapshot.plan={base:[group.manual.trim(),group.requirement.trim()].filter(Boolean).join('\n\n'),negative:'',characters:[],userDirected:true,
+                sourceQuote:source.selectedText};
+            items.push({id:group.taskId,label:'第'+(index+1)+'组 · '+floorLabel(source.index)+' · '+group.count+' 张',snapshot});
+        }
+        if(job)throw Error('请先完成当前操作，分组草稿仍保留。');
+        validate();
+        workQueue.enqueueHeldBatch(items,freeze);
+        await workQueue.whenPersisted();
+        if(workQueue.state().persistenceError)throw Error('分组原任务尚未写入本机，请保留本页检查存储。未提交生图。');
+    }
     async function prepareJobPlan(snapshot,connection,signal) {
         let style=snapshot.style;
         connection.artistString=style?.artist;
         await prepareArtist(connection,signal,style);
         if (connection.artistString) style={name:connection.artistString.name,artist:connection.artistString};
-        if (!sameJobSource(snapshot)) throw Error('请先打开本任务所属的原聊天和回复版本。');
-        const plan=snapshot.plan ?? (snapshot.kind==='poster'?
-            await planPoster({...connection,referenceDrawing:style},connection.visionKey,snapshot.character,snapshot.posterBrief,signal):
-            await compile(snapshot.source,connection,signal,snapshot.brief,style,snapshot.draw));
+        if (!snapshot.confirmed&&!sameJobSource(snapshot)) throw Error('请先打开本任务所属的原聊天和回复版本。');
+        if(snapshot.kind==='poster'&&!snapshot.plan)throw Error('旧清单缺少已编写的海报方案，请在海报页重新编写并审阅。');
+        let plan=snapshot.plan??await compile(snapshot.source,connection,signal,snapshot.brief,style,snapshot.draw,snapshot.creationIdentity??null);
+        if(snapshot.drawingGroup&&!snapshot.plan){
+            const quote=plan.sourceQuote;
+            if(typeof quote!=='string'||!quote||!(snapshot.source.passage?.ranges??[snapshot.source.passage]).some(range=>range?.text?.includes(quote)))
+                throw Error('编写结果没有引用本组已确认的正文，未提交生图。可保留草稿，改用完整手写提示词。');
+        }
+        if(snapshot.creationIdentity?.roles?.length)plan=scopeProjectFandom(plan,[],snapshot.creationIdentity);
         signal.throwIfAborted();
-        if (!sameJobSource(snapshot)) throw Error('任务来源已变更，本次未提交生图。');
+        if (!snapshot.confirmed&&!sameJobSource(snapshot)) throw Error('任务来源已变更，本次未提交生图。');
         return {plan,style};
     }
+    function comfyRecoveryBase(value) {
+        const url=new URL(comfyConnectionInfo(value).base);
+        url.pathname=url.pathname.replace(/\/+$/,'').replace(/\/prompt$/,'');
+        return url.href;
+    }
+    function queuedReadRequest(connection,receipt) {
+        const workflow=connection.comfyWorkflow??{output:''};
+        const values=Object.entries(receipt?.fields??{});
+        const join=kind=>values.filter(([key])=>(receipt?.fieldKinds?.[key]??key)===kind)
+            .map(([,value])=>value).join('\n');
+        return {body:{},model:'ComfyUI',comfy:{workflow,mode:connection.comfyPromptMode,positive:join('positive'),negative:join('negative')},
+            ...(receipt?.fields&&{promptReview:structuredClone(receipt)})};
+    }
+    function queuedReadConnection(snapshot,connection) {
+        const expected=connection.connectionFingerprint??workConnectionFingerprint(connection.imageProtocol,connection.imageBase);
+        const current=()=>{
+            if(snapshot.scope!==archiveScope(context()))throw Error('请先切回原任务所属的聊天。');
+            let settings;
+            try{
+                settings=readConnections();
+                if(settings.imageProtocol==='comfy'&&expected&&workConnectionFingerprint(settings.imageProtocol,settings.imageBase)===expected)return settings;
+            }catch{/* Connection details may be private. */}
+            throw Object.assign(Error('请恢复原 ComfyUI 连接与认证设置后再取回。'),{code:'AVS_TASK_CONNECTION_CHANGED'});
+        };
+        const live=current(),imageKey=live.imageKey;
+        return {...connection,imageBase:live.imageBase,imageKey,recoveryOnly:true,assertRecoveryCurrent:()=>{
+            if(current().imageKey!==imageKey)throw Object.assign(Error('原连接的授权已改变，请重新取回。'),{code:'AVS_TASK_CONNECTION_CHANGED'});
+        }};
+    }
+    async function recoverManualComfy(snapshot,signal,task) {
+        const currentConnection=()=>{
+            if(snapshot.scope!==archiveScope(context()))throw Error('请先切回原任务所属的聊天。');
+            const current=readConnections();
+            let base;
+            try {base=comfyRecoveryBase(current.imageBase);}catch { /* A missing address cannot match the original. */ }
+            const original=snapshot.connection.connectionFingerprint?
+                workConnectionFingerprint(current.imageProtocol,base)===snapshot.connection.connectionFingerprint:base===snapshot.connection.imageBase;
+            if(current.imageProtocol!=='comfy' || !original ||
+                !!current.imageKey!==snapshot.connection.authenticated)throw Error('请恢复原 ComfyUI 连接与认证设置后再取回。');
+            return current;
+        };
+        const current=currentConnection();
+        if(!task.comfyTask)throw Error('没有已受理的任务 ID，无法取回。');
+        let project;
+        if(snapshot.mossLayout===true){
+            project=await pictures.getComic(mossComicProjectId(task.id));
+            if(project?.scope!==snapshot.scope||!project.mossLayout)throw Error('原 MOSS 分镜的恢复记录不可用，未重新提交。');
+            if(project.panels[0]?.imageId===task.id&&await pictures.getComicArt(task.id))return {comicId:project.historyId};
+        }else if(await pictures.getImage(task.id))return {imageId:task.id};
+        const connection={imageProtocol:'comfy',imageBase:current.imageBase,recoveryOnly:true,
+            assertRecoveryCurrent:currentConnection,onTaskWaiting:message=>stage(message)};
+        const request={comfy:{workflow:{output:snapshot.output}}};
+        const blob=await generateImage(connection,current.imageKey,request,signal,()=>stage('读取原 ComfyUI 回图'),task.comfyTask);
+        if(snapshot.mossLayout===true){
+            currentConnection();
+            const result=await storeMossComicResult(task.id,snapshot.scope,blob,{workflowSha256:project.mossLayout.workflowSha256},signal);
+            notify('原 MOSS 图像已保存，可在漫画库查看。');return result;
+        }
+        const details=await generationDetails(blob,{body:{},model:'ComfyUI',creationIdentity:snapshot.creationIdentity},connection,{}, {},undefined,[]);
+        signal.throwIfAborted();
+        currentConnection();
+        const row={...details,id:task.id,seriesId:task.id,scope:snapshot.scope,cardKey:fandomCardKey(context()),
+            title:'手写插画 · ComfyUI 取回',source:'manual',text:'',index:null,blob};
+        await pictures.add(row,{ifAbsent:true});
+        notify('原 ComfyUI 图片已保存，可在插图库查看。');
+        return {imageId:task.id};
+    }
     async function executeDrawingJob(snapshot,signal,task={}) {
-        if (!sameJobSource(snapshot)) throw Error('请先打开本任务所属的原聊天和回复版本。');
-        const connection=jobConnection(snapshot);
+        if(snapshot.kind==='comfy-manual-recovery')return recoverManualComfy(snapshot,signal,task);
+        const retrieving=task.readOnlyRecovery===true;
+        if(retrieving&&(!task.comfyTask||snapshot.connection?.imageProtocol!=='comfy'))throw Error('没有已受理的原任务编号。');
+        const confirmedBatch=task.checkpointData?.approvedBatch||task.checkpointData?.approvedComicRecord;
+        if (!retrieving&&!confirmedBatch&&!sameJobSource(snapshot)) throw Error('请先打开本任务所属的原聊天和回复版本。');
+        if(snapshot.drawingGroup&&!retrieving&&!sameJobSource(snapshot))throw Error('所选分组的楼层或回复版本已改变。原草稿和已保存的作品均保留。');
+        task.setStep?.(retrieving?'retrieve':'configuration');
+        const connection=retrieving?queuedReadConnection(snapshot,snapshot.connection):jobConnection(snapshot);
+        if(!retrieving&&!confirmedBatch&&snapshot.kind==='poster'&&JSON.stringify(portraitArchiveCharacter(await readPosterArchive(snapshot.character.id),snapshot.character.id))!==JSON.stringify(snapshot.character))throw Error('本任务角色档案已更新，请重新编写并加入清单。');
         if(task.checkpointData?.referenceImageHash)connection.referenceImageHash=task.checkpointData.referenceImageHash;
         if (snapshot.kind!=='comic' && (Number(task.checkpointData?.completed)||0)>=snapshot.draw.count) return {imageId:task.checkpointData.lastImageId};
-        validateImageConnection(connection);
+        if(!retrieving)validateImageConnection(connection);
+        task.setStep?.(retrieving?'retrieve':'compile');
         if (snapshot.kind==='comic') return executeComicJob(snapshot,connection,signal,task);
         let draw={...snapshot.draw}, config=connection;
         if (snapshot.kind==='poster') ({connection:config,draw}=posterOptions(connection,draw,snapshot.posterDesign));
-        const reference=await styleImage(task.checkpointData?.style ?? snapshot.style,config,signal);
-        const {plan,style}=await prepareJobPlan({...snapshot,plan:task.checkpointData?.plan ?? snapshot.plan,
-            style:task.checkpointData?.style ?? snapshot.style},config,signal);
+        if(snapshot.drawingGroup&&!retrieving){
+            if(task.id!==snapshot.drawingGroup.taskId||draw.count!==snapshot.drawingGroup.count||!Number.isInteger(draw.count)||draw.count<1||draw.count>4)
+                throw Error('原分组的稳定任务或张数不匹配，未提交生图。');
+            const prior=Number(task.checkpointData?.completed)||0;
+            let completed=prior,lastImageId=task.checkpointData?.lastImageId;
+            while(completed<draw.count){
+                const imageId=groupedDrawingOutputId(task.id,completed),saved=await pictures.getImage(imageId);
+                if(!saved)break;
+                if(saved.scope!==snapshot.scope||saved.groupedDrawing?.taskId!==task.id||!saved.blob?.size)
+                    throw Error('图库已有不同来源的同号作品，未提交生图。');
+                completed++;lastImageId=imageId;
+            }
+            if(completed!==prior){
+                task.checkpointData={...task.checkpointData,completed,lastImageId};await task.checkpoint?.(task.checkpointData);
+                if(completed===draw.count)return {imageId:lastImageId};
+            }
+        }
+        const rotation=!retrieving&&typeof reserveArtistSchedule==='function'?
+            await reserveArtistSchedule(snapshot.kind,snapshot.kind==='poster'?snapshot.character.id:illustrationArtistTarget(snapshot.source,snapshot.draftId),config,draw.count,signal):undefined;
+        try{
+        const first=await rotation?.pick(0,config,draw,snapshot.style,signal);
+        const reference=retrieving?undefined:await styleImage(task.checkpointData?.style ?? snapshot.style,config,signal);
+        const {plan,style}=retrieving?{plan:task.checkpointData?.plan??snapshot.plan??{},style:task.checkpointData?.style??snapshot.style}:await prepareJobPlan({...snapshot,confirmed:!!confirmedBatch,plan:task.checkpointData?.plan ?? snapshot.plan,
+            style:first?.style??task.checkpointData?.style??snapshot.style},first?.connection??config,signal);
         let checkpoint={...task.checkpointData,plan,style};
         await task.checkpoint?.(checkpoint);
         const referenceImageHash=config.preparedNaiStyleImageHash || config.preparedStyleImageHash || reference?.sourceHash || config.referenceImageHash;
         if(referenceImageHash) {checkpoint={...checkpoint,referenceImageHash};await task.checkpoint?.(checkpoint);}
-        const references=snapshot.kind==='poster'?[]:await identityImages(plan,config,snapshot.scope,signal,reference);
+        const references=retrieving?[]:await identityImages(plan,config,snapshot.scope,signal,reference);
         let last, completed=Number(task.checkpointData?.completed)||0;
-        for (let i=completed;i<draw.count;i++) {
-            signal.throwIfAborted();if (!sameJobSource(snapshot)) throw Error('任务来源已变更，其余图片已停止。');
-            const seed=draw.seed==null?(i===completed && Number.isInteger(checkpoint.nextSeed)?checkpoint.nextSeed:
-                host.crypto.getRandomValues(new Uint32Array(1))[0]):(draw.seed+i)%4294967296;
-            checkpoint={...checkpoint,completed:i,nextSeed:seed};await task.checkpoint?.(checkpoint);
-            const frozen=checkpoint.naiParameters;
-            const requestConnection=frozen?{...config,naiParameterDecision:structuredClone(frozen.decision),
+        const preparedBatch=[];
+        for (let i=completed;i<(retrieving?Math.min(draw.count,completed+1):draw.count);i++) {
+            signal.throwIfAborted();if (!retrieving&&!confirmedBatch&&!sameJobSource(snapshot)) throw Error('任务来源已变更，本批尚未确认。');
+            const picked=i===completed?first:await rotation?.pick(i-completed,config,draw,snapshot.style,signal);
+            const decision=picked?.decision,candidate=confirmedBatch?.[i];
+            const approvalMatches=!candidate?.artistSchedule&&!decision||decision&&['policyId','profileId','position'].every(key=>candidate?.artistSchedule?.[key]===decision[key]);
+            const savedApproval=approvalMatches?candidate:undefined;
+            const seed=savedApproval?.seed??(draw.seed==null?(i===completed && Number.isInteger(checkpoint.nextSeed)?checkpoint.nextSeed:
+                host.crypto.getRandomValues(new Uint32Array(1))[0]):(draw.seed+i)%4294967296);
+            const entryConnection=picked?.connection??config,entryDraw=picked?.draw??draw,entryStyle=picked?picked.style:style;
+            if(rotation&&!decision)await prepareArtist(entryConnection,signal,entryStyle);
+            const frozen=savedApproval?.naiParameters??(!rotation&&i===completed?checkpoint.naiParameters:undefined);
+            const requestConnection=frozen?{...entryConnection,naiParameterDecision:structuredClone(frozen.decision),
                 naiParameterBaseDraw:structuredClone(frozen.baseDraw),
                 ...(frozen.advanced?{naiAdvanced:structuredClone(frozen.advanced)}:{}),
-                naiImportedQuality:frozen.quality?structuredClone(frozen.quality):undefined,naiImportedQualityText:frozen.qualityText}:config;
-            const requestDraw=frozen?{...draw,...frozen.decision.effective,seed}:{...draw,seed};
-            const request=await prepareImageRequest(requestConnection,plan,style,requestDraw,references,reference,signal);
+                naiImportedQuality:frozen.quality?structuredClone(frozen.quality):undefined,naiImportedQualityText:frozen.qualityText}:entryConnection;
+            const requestDraw=frozen?{...entryDraw,...frozen.decision.effective,seed}:{...entryDraw,seed};
+            if(snapshot.drawingGroup)requestDraw.count=1;
+            const request=retrieving?queuedReadRequest(requestConnection,savedApproval):await prepareImageRequest(requestConnection,plan,entryStyle,requestDraw,references,decision?undefined:reference,signal);
+            request.creationIdentity=snapshot.creationIdentity;
+            if(!retrieving&&savedApproval?.fields)applyReviewedPrompts(request,savedApproval.fields,requestConnection,entryStyle,savedApproval);
+            preparedBatch.push({i,seed,request,connection:requestConnection,style:entryStyle,draw:entryDraw,decision,
+                ...(rotation&&{note:decision?artistScheduleNote(decision):'画师方案 · 保持本项目平时的画师串'}),
+                label:'清单第 '+(i+1)+' / '+draw.count+' 张',draftId:JSON.stringify(snapshot.drawingGroup?[snapshot.scope,snapshot.drawingGroup.taskId,i]:[snapshot.scope,snapshot.kind,snapshot.source?.index,snapshot.character?.id,i])});
+        }
+        if(!task.comfyTask&&!task.submissionUnknown)await reviewRequests(preparedBatch,signal,'审阅清单 · 整批图片',()=>!snapshot.drawingGroup&&!!confirmedBatch||sameJobSource(snapshot));
+        if(!retrieving&&!confirmedBatch&&snapshot.kind==='poster'&&JSON.stringify(portraitArchiveCharacter(await readPosterArchive(snapshot.character.id),snapshot.character.id))!==JSON.stringify(snapshot.character))throw Error('审阅期间角色档案已更新，本轮未提交生图。请重新编写海报。');
+        const approvals=[...(confirmedBatch??[])];
+        for(const entry of retrieving?[]:preparedBatch){const r=entry.request;approvals[entry.i]={seed:entry.seed,fields:r.promptReview?.fields,
+            ...(entry.decision&&{artistSchedule:{policyId:entry.decision.policyId,profileId:entry.decision.profileId,position:entry.decision.position}}),
+            ...(r.promptReview?.characterReferences?.length?{characterReferences:r.promptReview.characterReferences}:{}),
+            ...(r.promptReview?.outfitReferences?.length?{outfitReferences:r.promptReview.outfitReferences}:{}),
+            ...(r.naiParameterDecision?{naiParameters:{decision:r.naiParameterDecision,baseDraw:r.naiParameterBaseDraw,advanced:r.naiAdvanced,quality:r.naiImportedQuality,qualityText:r.naiImportedQualityText}}:{})};}
+        checkpoint={...checkpoint,approvedBatch:approvals};await task.checkpoint?.(checkpoint);
+        for(const entry of preparedBatch){
+            const {i,seed,request}=entry;signal.throwIfAborted();
+            request.reviewValid=()=>!disposed&&(!snapshot.drawingGroup||retrieving||sameJobSource(snapshot));
+            checkpoint={...checkpoint,completed:i,nextSeed:seed};await task.checkpoint?.(checkpoint);
             if(request.naiParameterDecision) {
                 checkpoint={...checkpoint,naiParameters:{decision:structuredClone(request.naiParameterDecision),baseDraw:structuredClone(request.naiParameterBaseDraw),
                     ...(request.naiAdvanced?{advanced:structuredClone(request.naiAdvanced)}:{}),
@@ -3173,47 +4680,126 @@ export function installStudio(host, owner, kind, css) {
                 await task.checkpoint?.(checkpoint);
             }
             stage('绘制清单任务 · 第 '+(i+1)+' / '+draw.count+' 张');
-            const blob=await generate(config,config.imageKey,request,signal,()=>stage('读取清单回图'),i===completed?task.comfyTask:undefined);
-            const details=await generationDetails(blob,request,config,draw,plan,style,references), pictureId=uniqueId();
+            const pictureId=snapshot.drawingGroup?groupedDrawingOutputId(task.id,i):entry.decision&&task.id?task.id+'-image-'+i:uniqueId();
+            const groupedDrawing=snapshot.drawingGroup&&{...snapshot.drawingGroup,outputIndex:i};
+            const artistSchedule=entry.decision&&artistSettlement(entry.decision,pictureId);
+            let staged=false;
+            if(config.imageProtocol!=='comfy'&&task.stageReturnedImage)request.stageReturnedImage=async blob=>{
+                staged=await task.stageReturnedImage(blob,{imageId:pictureId,completed:i+1,remaining:i+1<draw.count,artistSchedule,groupedDrawing});
+            };
+            const blob=await generate(entry.connection,entry.connection.imageKey,request,signal,()=>stage('读取清单回图'),i===completed?task.comfyTask:undefined,task);
+            if(retrieving)config.assertRecoveryCurrent();
+            const details=await generationDetails(blob,request,entry.connection,entry.draw,plan,entry.style,references);
             const poster=snapshot.kind==='poster'?{scope:snapshot.scope,id:snapshot.character.id,name:snapshot.character.name}:undefined;
             const source=poster?JSON.stringify(['poster',snapshot.scope,poster.id]):snapshot.source.key;
-            last={...details,id:pictureId,seriesId:pictureId,scope:snapshot.scope,cardKey:snapshot.card,
-                title:poster?.name,poster,source,text:poster?'':snapshot.source.text,index:poster?null:snapshot.source.index,
-                passage:snapshot.source.passage,blob,requestPlan:plan,requestStyle:style};
-            try {await pictures.add(last);} catch(error) {temporaryPictures.set(source,[last,...(temporaryPictures.get(source)||[])]);throw Error('已回图但本机保存失败，请在当前图库下载原图。'+error.message);}
-            checkpoint={completed:i+1,lastImageId:last.id,plan,style,...(referenceImageHash?{referenceImageHash}:{})};await task.checkpoint?.(checkpoint);
+            last={...details,id:pictureId,seriesId:pictureId,scope:snapshot.scope,cardKey:snapshot.card,draftId:snapshot.draftId,
+                title:poster?.name??(groupedDrawing?'分组插画 · 第 '+(i+1)+' 张':undefined),poster,source,text:poster?'':snapshot.source.text,index:poster?null:snapshot.source.index,
+                passage:snapshot.source.passage,blob,requestPlan:plan,requestStyle:entry.style,...(artistSchedule&&{artistSchedule}),...(groupedDrawing&&{groupedDrawing}),
+                ...(poster?{archiveSnapshot:structuredClone(snapshot.character),posterDesign:structuredClone(snapshot.posterDesign)}:{})};
+            const savedCheckpoint={...checkpoint,completed:i+1,lastImageId:last.id,plan,style,...(referenceImageHash?{referenceImageHash}:{})};
+            const saveResult=async record=>{
+                if(!staged){if(groupedDrawing)await pictures.add(record,{ifAbsent:true});else await pictures.add(record);}
+                await task.checkpoint?.(savedCheckpoint);
+            };
+            try {if(task.persistResult)await task.persistResult(last,saveResult,{remaining:i+1<draw.count});else await saveResult(last);}
+            catch(error) {temporaryPictures.set(source,[last,...(temporaryPictures.get(source)||[])]);throw error;}
+            checkpoint=savedCheckpoint;
         }
         if (!last) {notify('这项任务的图片已全部保存，请在图库查看。');return {imageId:task.checkpointData?.lastImageId};}
         if (snapshot.kind==='poster' && snapshot.scope===archiveScope(context())) {posterPreview=last;paintPoster();}
         else if (sameJobSource(snapshot) && isSelectedFloor(snapshot.source)) {rows=[last,...rows].slice(0,30);paintPreview(last);}
         notify('清单图片已保存，可查看后确认插入正文。');
-        return {imageId:last.id};
+        return {imageId:last.id,...(retrieving&&{recoveryRemaining:(Number(checkpoint.completed)||0)<draw.count})};
+        }finally{await rotation?.release();}
     }
     async function executeComicJob(snapshot,connection,signal,task) {
-        let record=await pictures.getComic(snapshot.comicSource);
-        const fingerprint=comicFingerprint;
-        if (!record || record.historyId!==snapshot.comicHistory || fingerprint(record)!==snapshot.comicFingerprint) throw Error('分镜已变更，请把最新版重新加入清单。');
-        if (record.panels.every(panel=>panel.imageId&&!panel.artNeedsUpdate)) return {comicId:record.historyId};
+        const retrieving=task.readOnlyRecovery===true;
+        const wasConfirmed=!!task.checkpointData?.approvedComicRecord;
+        let comicSource=task.checkpointData?.comicSource??snapshot.comicSource;
+        let record=wasConfirmed?structuredClone(task.checkpointData.approvedComicRecord):await pictures.getComic(comicSource);
+        const fingerprint=record=>snapshot.comicCheck?workComicFingerprint(comicFingerprint(record)):comicFingerprint(record);
+        if (!record || (!wasConfirmed&&(record.historyId!==snapshot.comicHistory || fingerprint(record)!==(snapshot.comicCheck??snapshot.comicFingerprint)))) throw Error('分镜已变更，请把最新版重新加入清单。');
+        const pendingPanel=task.checkpointData;
+        if(wasConfirmed && connection.imageProtocol==='comfy' && pendingPanel.panelImageId) {
+            const current=await pictures.getComic(comicSource);
+            const saved=current?.panels.find(panel=>panel.id===pendingPanel.panelId);
+            // Comic pixels and metadata commit together. The queue checkpoint
+            // is separate, so a reload may leave the previous receipt on disk.
+            if(current && current.historyId===record.historyId && current.revision===record.revision+1 &&
+                saved?.imageId===pendingPanel.panelImageId && !saved.artNeedsUpdate) {
+                record=current;
+                const {panelImageId,naiParameters,...savedProgress}=pendingPanel;
+                const done=record.panels.filter(panel=>panel.imageId&&!panel.artNeedsUpdate).length;
+                await task.checkpoint?.({...savedProgress,completed:done,lastPanelId:saved.id,approvedComicRecord:structuredClone(record)});
+            }
+        }
+        const selectedPanels=selectedComicPanelIds(record,snapshot);
+        if (record.panels.filter(panel=>selectedPanels.has(panel.id)).every(panel=>panel.imageId&&!panel.artNeedsUpdate)) return {comicId:record.historyId};
+        const rotation=!retrieving&&typeof reserveArtistSchedule==='function'?await reserveArtistSchedule('comic',snapshot.comicHistory,
+            connection,selectedPanels.size,signal):undefined;
+        try{
+        const firstStyle=await rotation?.pick(0,connection,snapshot.draw,snapshot.style,signal);
         const baseline=record.generationBaseline ?? record.panels.find(panel=>panel.imageId && panel.generation)?.generation;
         if (baseline) connection.preparedVibes=baseline.preparedVibes ?? baseline.vibeSnapshot ?? null;
-        const reference=await styleImage(snapshot.style,connection,signal);
-        connection.artistString=snapshot.style?.artist;await prepareArtist(connection,signal,snapshot.style);
+        const reference=retrieving?undefined:await styleImage(snapshot.style,connection,signal);
+        connection.artistString=snapshot.style?.artist;if(!retrieving&&!firstStyle?.decision)await prepareArtist(connection,signal,snapshot.style);
         const style=connection.artistString?{name:connection.artistString.name,artist:connection.artistString}:snapshot.style;
         delete connection.naiParameterDecision;delete connection.naiParameterBaseDraw;
-        const options={connection,draw:snapshot.draw,style,reference,parameterReplay:false,scope:snapshot.scope,cardKey:snapshot.card,fandomWorks:snapshot.fandomWorks,source:snapshot.source};
-        const spec=comicSpec(record.layout,record.pages,record);
+        const options={connection,draw:snapshot.draw,style,reference,parameterReplay:false,scope:snapshot.scope,cardKey:snapshot.card,
+            fandomWorks:snapshot.fandomWorks,creationIdentity:snapshot.creationIdentity,source:snapshot.source,queueTask:task};
+        const spec=comicSpec(record.layout,record.pages,record),reviewedPanels=new Map(),entries=[];
+        if(!task.comfyTask&&!task.submissionUnknown){
+            for(let i=0;i<record.panels.length;i++){
+                const panel=record.panels[i];if(!selectedPanels.has(panel.id)||panel.imageId&&!panel.artNeedsUpdate)continue;
+                if(panel.sourceSnapshot&&!wasConfirmed&&!matches(panel.sourceSnapshot))throw Error('本批次某格的正文版本已改变，请先核对该格来源。');
+                const progress=task.checkpointData??{},frozen=!rotation&&progress.panelId===panel.id?progress.naiParameters:undefined;
+                const seed=snapshot.draw.seed??(progress.panelId===panel.id&&Number.isInteger(progress.panelSeed)?progress.panelSeed:host.crypto.getRandomValues(new Uint32Array(1))[0]);
+                const picked=entries.length===0?firstStyle:await rotation?.pick(entries.length,connection,snapshot.draw,style,signal);
+                if(rotation&&picked&&!picked.decision)await prepareArtist(picked.connection,signal,picked.style);
+                const replay=frozen?{...connection,naiParameterDecision:structuredClone(frozen.decision),naiParameterBaseDraw:structuredClone(frozen.baseDraw),
+                    ...(frozen.advanced?{naiAdvanced:structuredClone(frozen.advanced)}:{}),naiImportedQuality:frozen.quality?structuredClone(frozen.quality):undefined,naiImportedQualityText:frozen.qualityText}:connection;
+                const decision=picked?.decision,approval=task.checkpointData?.approvedComicPrompts?.[panel.id];
+                const approvalMatches=!approval?.artistSchedule&&!decision||decision&&['policyId','profileId','position'].every(key=>approval?.artistSchedule?.[key]===decision[key]);
+                const local={...options,source:panel.sourceSnapshot??snapshot.source,canon:undefined,connection:picked?.connection??replay,
+                    style:picked?.style??style,reference:decision?undefined:reference,parameterReplay:!!frozen,draw:{...(picked?.draw??snapshot.draw),...(frozen?frozen.decision.effective:{}),seed}};
+                const pending={nativePromptReview:approvalMatches?approval:undefined,decision};
+                const prepared=await prepareComicPanel(panel,spec.cells[i%spec.cells.length],i,local,signal,pending);reviewedPanels.set(i,pending);
+                entries.push({...prepared,label:'清单漫画第 '+(i+1)+' 格',...(rotation&&{note:decision?artistScheduleNote(decision):'画师方案 · 保持本项目平时的画师串'})});
+            }
+            await reviewRequests(entries,signal,'审阅清单漫画 · 整批画格',()=>wasConfirmed||(sameJobSource(snapshot)&&record.panels.filter(panel=>selectedPanels.has(panel.id)&&panel.sourceSnapshot).every(panel=>matches(panel.sourceSnapshot))));
+        }
+        const approvedComicPrompts={...(task.checkpointData?.approvedComicPrompts??{})};
+        for(const [index,pending] of reviewedPanels){
+            const approved=pending.prepared?.request?.promptReview,decision=pending.decision;
+            approvedComicPrompts[record.panels[index].id]=decision?{...approved,artistSchedule:{policyId:decision.policyId,profileId:decision.profileId,position:decision.position}}:approved;
+        }
+        await task.checkpoint?.({...task.checkpointData,approvedComicRecord:structuredClone(record),approvedComicPrompts,comicSource});
+        async function forkConfirmedComic(){
+            const derivedFrom=record.historyId;comicSource=snapshot.comicSource+':confirmed:'+uniqueId();
+            record=await pictures.commitComic(comicSource,{...record,historyId:uniqueId(),title:record.title+' · 已确认版本',derivedFrom},0,[]);
+        }
         let first=true;
         for (let i=0;i<record.panels.length;i++) {
-            const panel=record.panels[i];if (panel.imageId&&!panel.artNeedsUpdate) continue;
-            signal.throwIfAborted();if (!sameJobSource(snapshot)) throw Error('漫画来源已变更，其余画格已停止。');
+            const panel=record.panels[i];if (!selectedPanels.has(panel.id)||panel.imageId&&!panel.artNeedsUpdate) continue;
+            if(retrieving&&(!first||!task.comfyTask))return {comicId:record.historyId,recoveryRemaining:true};
+            signal.throwIfAborted();
+            const currentRecord=await pictures.getComic(comicSource);
+            if(!currentRecord||currentRecord.revision!==record.revision){
+                // A later edit belongs to a new draft. Keep drawing the confirmed
+                // storyboard in a separate project instead of overwriting it.
+                await forkConfirmedComic();
+            }
             const progress=task.checkpointData ?? {}, done=record.panels.filter(row=>row.imageId&&!row.artNeedsUpdate).length;
             if (first && (task.comfyTask || task.submissionUnknown) && progress.panelId && progress.panelId!==panel.id) {
                 throw Error('原待取回画格已变更，请先核对服务端结果，再把当前分镜重新加入清单。');
             }
-            const baseSeed=snapshot.draw.seed==null?(progress.panelId===panel.id && Number.isInteger(progress.panelSeed)?progress.panelSeed:
-                host.crypto.getRandomValues(new Uint32Array(1))[0]):snapshot.draw.seed;
+            const baseSeed=reviewedPanels.get(i)?.prepared?.draw?.seed??(snapshot.draw.seed==null?(progress.panelId===panel.id && Number.isInteger(progress.panelSeed)?progress.panelSeed:
+                host.crypto.getRandomValues(new Uint32Array(1))[0]):snapshot.draw.seed);
             const frozen=progress.panelId===panel.id?progress.naiParameters:undefined;
-            const panelCheckpoint={completed:done,panelId:panel.id,panelSeed:baseSeed,...(frozen?{naiParameters:frozen}:{})};
+            const {naiParameters:previousPanelParameters,panelImageId:previousImageId,...otherProgress}=task.checkpointData??{};
+            const panelImageId=connection.imageProtocol==='comfy'?(progress.panelId===panel.id && previousImageId || uniqueId()):undefined;
+            let panelCheckpoint={...otherProgress,approvedComicRecord:structuredClone(record),approvedComicPrompts,comicSource,completed:done,panelId:panel.id,panelSeed:baseSeed,
+                ...(panelImageId?{panelImageId}:{}),...(frozen?{naiParameters:frozen}:{})};
             await task.checkpoint?.(panelCheckpoint);
             options.connection=frozen?{...connection,naiParameterDecision:structuredClone(frozen.decision),naiParameterBaseDraw:structuredClone(frozen.baseDraw),
                 ...(frozen.advanced?{naiAdvanced:structuredClone(frozen.advanced)}:{}),
@@ -3225,39 +4811,69 @@ export function installStudio(host, owner, kind, css) {
                     ...(request.naiImportedQuality?{quality:structuredClone(request.naiImportedQuality)}:{}),
                     ...(request.naiImportedQualityText!==undefined?{qualityText:request.naiImportedQualityText}:{})}});
             };
-            const pending={task:first?task.comfyTask:undefined};first=false;
-            const result=await drawComicPanel(panel,spec.cells[i%spec.cells.length],i,options,signal,pending);
-            const imageId=uniqueId();
+            const pending=reviewedPanels.get(i)??{};pending.task=first?task.comfyTask:undefined;first=false;
+            const imageId=panelImageId??(pending.decision&&task.id?task.id+'-panel-'+i:uniqueId());
+            const artistSchedule=pending.decision&&artistSettlement(pending.decision,imageId);
+            const remaining=record.panels.some((row,index)=>index>i&&selectedPanels.has(row.id)&&(!row.imageId||row.artNeedsUpdate));
+            const stageReturned=task.stageReturnedImage&&record.historyId?blob=>task.stageReturnedImage(blob,{imageId,completed:done+1,remaining,
+                comic:{historyId:record.historyId,panelId:panel.id,revision:record.revision},artistSchedule}):undefined;
+            const result=await drawComicPanel(panel,spec.cells[i%spec.cells.length],i,{...options,source:panel.sourceSnapshot??snapshot.source,canon:undefined,stageReturned},signal,pending);
+            if(artistSchedule)result.generation.artistSchedule=artistSchedule;
+            if(retrieving)connection.assertRecoveryCurrent();
             const next={...record,scope:snapshot.scope,cardKey:snapshot.card,retentionManaged:true,
                 generationBaseline:record.generationBaseline ?? result.generation,
                 panels:record.panels.map((row,index)=>index===i?{...row,imageId,artNeedsUpdate:false,previousImageId:row.imageId,
                     previousGeneration:row.generation,previousLetterAreas:row.letterAreas,letterAreas:undefined,generation:result.generation}:row)};
-            try {record=await pictures.commitComic(snapshot.comicSource,next,record.revision,[[imageId,result.blob]]);}
+            let panelCommitted=false;
+            const savePanel=async()=>{
+                if(!panelCommitted){
+                    try{record=await pictures.commitComic(comicSource,{...next,historyId:record.historyId,title:record.title,...(record.derivedFrom?{derivedFrom:record.derivedFrom}:{})},record.revision,[[imageId,result.blob]]);}
+                    catch(error){
+                        if(!error.comicConflict)throw error;
+                        await forkConfirmedComic();
+                        if(panelImageId){
+                            panelCheckpoint={...panelCheckpoint,comicSource,approvedComicRecord:structuredClone(record)};
+                            await task.checkpoint?.(panelCheckpoint);
+                        }
+                        record=await pictures.commitComic(comicSource,{...next,historyId:record.historyId,title:record.title,derivedFrom:record.derivedFrom},record.revision,[[imageId,result.blob]]);
+                    }
+                    panelCommitted=true;
+                }
+                const {naiParameters:completedParameters,panelImageId:completedImageId,...savedProgress}=panelCheckpoint;
+                await task.checkpoint?.({...savedProgress,comicSource,completed:done+1,lastPanelId:panel.id,approvedComicRecord:structuredClone(record)});
+            };
+            try {if(task.persistResult)await task.persistResult({id:imageId,blob:result.blob},savePanel,{remaining});else await savePanel();}
             catch(error) {
+                if(panelCommitted) {
+                    error.message='画格已在漫画库保存，但任务进度未写入。请重试保存进度。';
+                    throw error;
+                }
+                if(artistSchedule)throw error;
                 const recovered={...result.generation,id:imageId,seriesId:imageId,scope:snapshot.scope,cardKey:snapshot.card,
                     source:snapshot.source.key,text:snapshot.source.text,index:snapshot.source.index,passage:snapshot.source.passage,
                     title:'漫画第 '+(i+1)+' 格 · 保存恢复',blob:result.blob,date:Date.now(),retentionManaged:false,
                     comicRecovery:{historyId:record.historyId,panelId:panel.id}};
                 try {await pictures.add(recovered);} catch {temporaryPictures.set(recovered.source,[recovered,...(temporaryPictures.get(recovered.source)||[])]);}
-                throw Error('画格已回图，但漫画保存失败；原图已保留在插图库，请核对分镜后再处理。'+error.message);
+                if(error.code==='AVS_RESULT_SAVE_FAILED'){error.message+=' 原图已保留在插图库，可先下载，再重试保存。';throw error;}
+                throw Object.assign(Error('画格已回图，但漫画保存失败；原图已保留在插图库，请核对分镜后再处理。'+error.message),{cause:error});
             }
-            await task.checkpoint?.({completed:done+1,lastPanelId:panel.id});
+            if(retrieving){comicView.invalidate();if(activePage==='comic')await comicView.refresh(true);return {comicId:record.historyId,recoveryRemaining:remaining};}
             if(snapshot.comicAutoScan && panel.letters.some(letter=>letter.text.trim())) {
                 try {
                     const [letterAreas]=await scanComicPageArt([result.blob],signal,[{characters:panel.scene.characters.map(role=>({id:role.id,name:role.label,appearance:role.positive,pose:role.pose})),letters:panel.letters}],connection);
-                    if(!sameJobSource(snapshot))throw Error('漫画来源已改变。');
-                    record=await pictures.commitComic(snapshot.comicSource,{...record,panels:record.panels.map(row=>row.id===panel.id?{...row,letterAreas}:row)},record.revision,[]);
+                    record=await pictures.commitComic(comicSource,{...record,panels:record.panels.map(row=>row.id===panel.id?{...row,letterAreas}:row)},record.revision,[]);
                 } catch(error) {signal.throwIfAborted();setStatus('画格已保存，自动落字识别未完成：'+error.message,'warning');}
             }
         }
         comicView.invalidate();if (activePage==='comic') await comicView.refresh(true);
         notify('清单漫画已保存，可在漫画库确认插入正文。');return {comicId:record.historyId};
+        }finally{await rotation?.release();}
     }
     async function prepareAutomaticDrawing(source,signal) {
         const prepared=await captureDrawingJob(source);
         prepared.snapshot.automatic=true;
         await run(async next=>{
-            const connection=jobConnection(prepared.snapshot);
+            const connection={...jobConnection(prepared.snapshot),automaticPreparation:true};
             if (settings().automaticDrawing?.generate) await styleImage(prepared.snapshot.style,connection,next);
             const result=await prepareJobPlan(prepared.snapshot,connection,next);
             prepared.snapshot.plan=result.plan;prepared.snapshot.style=result.style;
@@ -3279,8 +4895,8 @@ export function installStudio(host, owner, kind, css) {
     async function handleInlineImage({action,entry,messageIndex}) {
         if (job) throw Error('请等待当前绘图任务完成。');
         const result=open();if (!result.ok) throw Error(result.error);
-        if (action==='remove') return chatArt.open({label:entry.label || '正文配图',asset:entry.asset,floor:messageIndex,
-            load:()=>{throw Error('请从图库选择原图后再插入。');}});
+        if (action==='remove'||action==='move') return chatArt.open({label:entry.label || '正文配图',asset:entry.asset,
+            floor:messageIndex,entry,mode:action});
         if (!entry.asset?.startsWith('image:')) {go('gallery');field('openComicLibrary').click();return;}
         const row=await pictures.getImage(entry.asset.slice(6));
         if (!row?.blob) throw Error('这张图的本机原图已不存在，可从正文查看服务器图片。');
@@ -3290,27 +4906,122 @@ export function installStudio(host, owner, kind, css) {
             if (row.poster) {go('poster',row.poster.id);return run(signal=>drawPoster(signal,row));}
             openHistorySource(row);return run(signal=>illustrate(signal,{previous:row}));
         }
-        go('gallery');field('imageLibrary').showModal();await loadImageHistory(row.id);inspect(row);
+        go('gallery');await openImageHistory(row.id);inspect(row);
         if (action==='edit') {if(row.regionEdit)return imageEditor.open(row);openHistoryRevision(false);}
     }
     async function generateRegionEdit(args,signal) {
+        const scope=archiveScope(context());
+        const target=args.row.comicTarget,origin=target?.scope||args.row.scope;
+        if(origin&&origin!==scope)throw Error('请回到原图所属的聊天再修图。');
         const connection=redrawConnection(args.row);
         const instruction=await prepareEditInstruction(connection,args.instruction,signal);
         const request=await makeInpaintRequest(connection,{...args,instruction});
         stage('等待局部修图回图');
         const blob=await generate(connection,connection.imageKey,request,signal,()=>stage('读取局部修图回图'));
-        return {blob,request,connection};
+        const pictureId=uniqueId();
+        // Only the open editor has the original panel target and edit data.
+        // Recovery can recognize that commit, or save independent raw bytes.
+        const comic=target?.historyId&&target.panelId?{historyId:target.historyId,panelId:target.panelId,recognizeOnly:true}:undefined;
+        const staged=typeof workQueue!=='undefined'&&await workQueue?.trackReturnedImage?.(pictureId,scope,blob,{comic});
+        return {blob,request,connection,pictureId,scope,staged};
+    }
+    function checkArtRepair(row,draft,existingConnection){
+        if(!row?.repairRequest)inspectArtRepairRequest(row,{});
+        const connection=existingConnection??redrawConnection(row),snapshot=inspectArtRepairRequest(row,connection);
+        if(!draft.mode)return {text:'已找到所选版本的原请求。请选择是否应用遮罩。'};
+        if(draft.mode==='plain'){
+            if(snapshot.operation==='mask')return {reason:'所选父版本的原请求使用了遮罩。请明确选择应用新遮罩；工坊不会自动发送旧遮罩，也不会改用另一种接口。'};
+            return {text:'不应用遮罩。沿用原线路、原参数与 '+snapshot.attachmentCount+' 张已审阅参考。'};
+        }
+        const original=openArtRepairRequest(row,connection);
+        return artRepairMaskCapability(connection,gptCapabilities.inspect(connection),original,draft.issues);
+    }
+    async function submitArtRepair(parent,draft,signal,{valid,update}){
+        const scope=archiveScope(context());
+        if(!valid()||parent.scope!==scope)throw Error('请回到父作品所属聊天。');
+        const connection=redrawConnection(parent),capability=checkArtRepair(parent,draft,connection);
+        if(capability.reason)throw Error(capability.reason);
+        validateImageConnection(connection);
+        const original=openArtRepairRequest(parent,connection,draft.instruction);
+        const request=draft.mode==='mask'?await compileArtRepairMask(host,parent,draft,original,signal):original;
+        request.creationIdentity=parent.creationIdentity;
+        request.promptCharacterLimits=connection.promptCharacterLimits;
+        request.reviewValid=valid;
+        const childId=uniqueId(),repairFrom={version:1,parentId:parent.id,draftId:draft.id,mask:draft.mode==='mask',issueCount:draft.issues.length,
+            seriesId:parent.seriesId||parent.id};
+        let dispatched=false,returned=false;
+        request.beforeReviewedSubmit=async()=>{
+            const currentParent=await pictures.getImage(parent.id);
+            if(!valid()||currentParent?.scope!==scope)throw Error('父图已移除或切换，未提交子版本。');
+            const currentConnection=redrawConnection(currentParent),check=checkArtRepair(currentParent,draft,currentConnection);
+            if(check.reason)throw Error(check.reason);
+            signal.throwIfAborted();
+            if(currentConnection.imageKey!==connection.imageKey)throw Error('原线路凭据已变化，请重新审阅子版本。');
+            if(connection.imageProtocol==='openai'&&(request.body instanceof FormData?request.body.get('prompt'):request.body.prompt).length>32000)
+                throw Error('当前 GPT 请求超过 32000 字符，原稿已保留。');
+            update({phase:'requesting',childId});dispatched=true;
+        };
+        try{
+            await reviewRequests([{request,connection,style:parent.requestStyle,label:'所选作品的返工子版本',draftId:draft.id,
+                note:'父版本 '+parent.id+' · '+(draft.mode==='mask'?'应用已预览遮罩，附选定父图':'不应用遮罩')+' · '+draft.issues.length+' 项问题'}],
+            signal,'审阅返工子版本',valid);
+            stage('等待返工子版本回图');
+            const blob=await generate(connection,connection.imageKey,request,signal,()=>stage('读取返工子版本回图'));
+            returned=true;
+            const staged=await workQueue?.trackReturnedImage(childId,scope,blob,{repair:repairFrom,repairRequest:captureArtRepairRequest(request,connection)});
+            signal.throwIfAborted();
+            const plan=parent.requestPlan??{characters:[]},style=parent.requestStyle;
+            const details=await generationDetails(blob,request,connection,parent.draw,plan,style,[]);
+            const row={...details,id:childId,seriesId:repairFrom.seriesId,source:parent.source,index:parent.index,
+                text:parent.text,passage:parent.passage,pipeline:'art-repair',poster:parent.poster,
+                title:(parent.title||parent.poster?.name||'所选作品')+' · 修订',blob,scope,cardKey:parent.cardKey,repairFrom,requestPlan:plan,requestStyle:style,
+                ...(parent.archiveSnapshot&&{archiveSnapshot:parent.archiveSnapshot})};
+            if(staged){
+                if(!await workQueue.saveTrackedImage(childId,row))throw Error('子版本已回图，请按待画清单的原编号补保存。父图保留。');
+            }else await pictures.add(row,{ifAbsent:true});
+            update({phase:'completed'});
+            notify('返工子版本已保存。父图保留，可在图库重新打开。','success');
+        }catch(error){
+            if(dispatched){
+                const rejected=Number(error.status)>=400&&Number(error.status)<500;
+                try{update({phase:returned?'save-pending':rejected?'rejected':'unknown'});}catch{/* The in-flight marker still prevents automatic resubmission. */}
+            }
+            throw error;
+        }
     }
     async function storeRegionEdit(result,args) {
         const previous=args.row;
+        if(result.scope&&result.scope!==archiveScope(context()))throw Error('已切换聊天，请回到原聊天补保存局部修图。');
         const details=await generationDetails(result.blob,result.request,result.connection,previous.draw || readDraw(),previous.requestPlan || {characters:[]},previous.requestStyle,[]);
-        const row={...previous,...details,id:uniqueId(),seriesId:previous.seriesId || previous.id,model:previous.model,editModel:result.request.model,
-            scope:previous.scope,cardKey:previous.cardKey,
+        if(result.scope&&result.scope!==archiveScope(context()))throw Error('已切换聊天，请回到原聊天补保存局部修图。');
+        const {repairRequest,repairFrom,...previousFields}=previous;
+        const row={...previousFields,...details,id:result.pictureId??uniqueId(),seriesId:previous.seriesId || previous.id,model:previous.model,editModel:result.request.model,
+            scope:result.scope??previous.scope,cardKey:previous.cardKey,
             blob:result.blob,requestPlan:previous.requestPlan,requestStyle:previous.requestStyle,
             regionEdit:{instruction:args.instruction,strength:args.strength,originalId:previous.id},date:Date.now()};
-        if (previous.comicTarget) await comicView.saveImageEdit(previous.comicTarget,row);
-        else {await pictures.add(row);if (row.poster) {posterPreview=row;paintPoster();}else {rows=[row,...rows];paintPreview(row);}}
+        if(previous.comicTarget) {
+            await comicView.saveImageEdit(previous.comicTarget,row);
+            if(result.staged)await workQueue.finishTrackedComic(row.id);
+        }else {
+            if(result.staged){
+                if(!await workQueue.saveTrackedImage(row.id,row))throw Error('原图待保存，请在待画清单补保存或下载。');
+            }else await pictures.add(row);
+            if(result.scope&&result.scope!==archiveScope(context()))return;
+            if(row.poster){posterPreview=row;paintPoster();}else{rows=[row,...rows];paintPreview(row);}
+        }
         notify('局部修图已另存新版本，原图保留。');
+    }
+    async function storeLocalComposition(previous,{blob,layers}) {
+        const scope=archiveScope(context());
+        const {regionEdit,localComposition,repairRequest,repairFrom,...record}=previous;
+        const id=uniqueId();
+        const row={...record,id,seriesId:previous.seriesId||previous.id||id,title:localComposition?previous.title:
+            (previous.title||'所选作品')+' · 本地合成',blob,date:Date.now(),favorite:false,inserted:false,
+            localComposition:{...layers,originalId:localComposition?.originalId??previous.id}};
+        await pictures.add(row);
+        if(scope!==archiveScope(context()))return;
+        if(previous===previewRow){rows=[row,...rows];paintPreview(row);}
+        if(field('imageLibrary').open)void loadImageHistory(row.id);
     }
     function captureStyleProfile() {
         const connection=readConnections(), style=selectedDrawingStyle();
@@ -3334,25 +5045,15 @@ export function installStudio(host, owner, kind, css) {
         applyingProfile=true;
         try {
             const {connection,style,draw}=snapshot, p=connection.imageProtocol, saved=settings();
-            if(generationCategories) {
+            if(p==='nai'){if(typeof assertNaiParameterCapability==='function')assertNaiParameterCapability(connection,readConnections());}
+            else if(generationCategories) {
                 captureCurrentCategory();
                 const target=generationCategory(connection);
-                restoreGenerationCategory(selectGenerationCategory(generationCategories,target,defaults,
-                    target==='nai'?{naiService:connection.imageProvider==='official'?'official':'relay'}:{}));
+                restoreGenerationCategory(selectGenerationCategory(generationCategories,target,defaults));
             }
-            field('imageProvider').value=p==='comfy'?'comfy':p==='nai' && connection.imageProvider==='official'?'official':'other';
-            if (p!=='comfy') field('otherProtocol').value=p;
-            if (p==='nai') {
-                field('naiModel').value=connection.naiModel || connection.imageModel;
-                if (connection.imageProvider!=='official') {
-                    field('otherModel').value=connection.imageModel;
-                    if(connection.naiRelayTransport) {
-                        field('otherProtocol').value='openai';
-                        const key=openAIReferenceBindingKey(),mode=connection.naiRelayTransport==='native'?'nai-native':connection.naiRelayTransport==='stream'?'nai-stream':connection.naiRelayPayload==='nai-extension'?'nai-envelope':'nai-json';
-                        saved.otherReferenceBinding=key?{key,mode}:null;
-                    } else if(saved.otherReferenceBinding?.key===openAIReferenceBindingKey() && saved.otherReferenceBinding.mode?.startsWith('nai-'))saved.otherReferenceBinding=null;
-                }
-            } else if (nativeProtocols.includes(p)) {
+            if(p!=='nai')field('imageProvider').value=p==='comfy'?'comfy':'other';
+            if (p!=='comfy'&&p!=='nai') field('otherProtocol').value=p;
+            if (nativeProtocols.includes(p)) {
                 if(p==='gemini')field('geminiTransport').value=connection.geminiTransport ?? 'interactions';
                 field(p+'Model').value=connection.imageModel;
                 syncImageFields();
@@ -3427,16 +5128,40 @@ export function installStudio(host, owner, kind, css) {
         inlineTools.bind();
     }
     function initializeWorkbench() {
+        listeners.push(pictures.registerAssetReferenceProvider(roleAlbums.owner,roleAlbums.protection));
         styleProfiles=createStyleProfilesView({host,field,settings,save,capture:captureStyleProfile,onApply:applyStyleProfile,
             cardKey:()=>fandomCardKey(context()),uniqueId,confirm:feedback.confirm,status:setStatus,busy:()=>!!job});
         let initial= settings().workQueueTasks ?? [];
         try {const local=JSON.parse(host.localStorage.getItem(id+'-work-queue') || 'null');if (Array.isArray(local)) initial=local;} catch { /* Report writes if storage remains unavailable. */ }
-        workQueue=createWorkQueue({execute:(snapshot,signal,task)=>run(next=>executeDrawingJob(snapshot,next,task),true,signal,true),
-            initial,uniqueId,persist:tasks=>{host.localStorage.setItem(id+'-work-queue',JSON.stringify(tasks));settings().workQueueTasks=tasks;save();}});
+        taskCoordinator=createQueueCoordinator(host,{namespace:id});
+        const resultRecovery=createReturnedImageRecovery(host,{namespace:id,library:pictures,resolveGroupSource:(scope,origin)=>
+            scope===archiveScope(context())?restoreGroupedSource(context(),origin):undefined});
+        artistResultRecovery=resultRecovery;
+        artistScheduleView=createArtistScheduleView({field,target:artistScheduleTarget,profiles:artistProfiles,
+            load:key=>pictures.readArtistSchedule(key),report:setStatus,save:async(key,mode,profiles)=>{
+                if(job)throw Error('请等待当前生图任务结束。');
+                const release=await lockArtistSchedule(key);
+                try{await pictures.writeArtistSchedule(key,artistSchedulePolicy({id:uniqueId(),mode,profiles}));}
+                finally{await release();}
+            }});
+        listeners.push(pictures.registerAssetReferenceProvider('本地待保存原图',resultRecovery.protection));
+        workQueue=createWorkQueue({execute:executeStoredDrawingJob,
+            concurrency:4,endpointConcurrency:1,coordinator:taskCoordinator,endpointGroups:()=>settings().endpointQueueGroups??{},
+            initial,uniqueId,activeScope:()=>archiveScope(context()),
+            resultRecovery,
+            persist:tasks=>{let missingDraft=false;
+                const records=privateWorkRecords(tasks,workspaceMemory,{onDraftFailure:()=>{missingDraft=true;}});
+                host.localStorage.setItem(id+'-work-queue',JSON.stringify(records));settings().workQueueTasks=records;save();
+                if(missingDraft)throw Error('原草稿未能存好。');}});
+        void workQueue.restoreReturnedResults();
+        const unsubscribeQueueCount=workQueue.subscribe(state=>{field('taskCount').textContent=state.running+state.queued+state.held;field('taskCount').hidden=!(state.running+state.queued+state.held);taskActivity.queue(state);});listeners.push(unsubscribeQueueCount);
         automatic=createAutomaticDrawing({host,context,settings,isBusy:()=>!!job,
-            onPrepare:prepareAutomaticDrawing,onGenerate:prepared=>workQueue.enqueue(prepared.snapshot,{label:prepared.label,held:false}),
+            onPrepare:prepareAutomaticDrawing,onGenerate:prepared=>{workQueue.enqueue(prepared.snapshot,{label:prepared.label,held:true});notify('自动草稿已加入待审阅清单，确认后才会生图。');},
             onError:error=>notify('自动画面 · '+error.message,'warning')});
         queueView=createWorkQueueView({host,field,queue:workQueue,capture:()=>captureDrawingJob(),settings,saveSettings:save,
+            activeScope:()=>archiveScope(context()),openRecoverySettings:openTaskSettings,openRecoveryDraft:openTaskDraft,
+            openGallery:()=>{go('gallery');return galleryBrowser.open();},
+            currentConnection:()=>readConnections({vision:false}),
             onAutomaticChange:()=>{
                 automatic.settingsChanged();
                 if (!settings().automaticDrawing?.generate) for (const row of workQueue.list()) {
@@ -3444,31 +5169,105 @@ export function installStudio(host, owner, kind, css) {
                 }
             },onError:error=>notify(error.message,'warning'),confirm:feedback.confirm});
         comfyParameters=createComfyParametersView({host,field,workflow:()=>settings().comfyWorkflow,scope:comfyParameterScope,onLoadMetadata:()=>run(checkCurrentComfy),busy:()=>!!job,status:setStatus,onApply:next=>{
+            if(settings().comfyWorkflow?.simpleFamily)throw Error('简易家族使用固定节点和绑定。请在相应家族界面重新选取参数和审阅。');
             settings().comfyWorkflow=next;captureCurrentComfyProfile(settings(),uniqueId);save();
             showComfyWorkflow(settings().comfyWorkflow);comfyProfiles?.refresh();syncImageFields();
         }});
         comfyProfiles=createComfyProfilesView({host,field,settings,save,run,status:setStatus,uniqueId,confirm:feedback.confirm,
-            connection:()=>({base:text('comfyBase'),key:text('comfyKey')}),onApply:({workflow,promptMode})=>{
+            connection:()=>({base:text('comfyBase'),key:text('comfyKey'),scope:archiveScope(context())}),onApply:({workflow,promptMode})=>{
                 field('comfyPromptMode').value=promptMode;showComfyWorkflow(workflow);syncImageFields();}});
         vibeStore=createNaiVibeStore(host);
         vibeView=createVibeView({host,field,store:vibeStore,connection:()=>applyDraftReference(readConnections(),chosenArtStyle()),run,busy:()=>!!job,
             confirm:feedback.confirm,status:setStatus,download:downloadBlob,referenceGuard:guardVibeReference,onChange:syncArtistChoice});
+        const extraBackup=createExtraResourceBackup({identities,wardrobe,vibeStore,memory:workspaceMemory,promptStore:promptSettingsView.store,references:characterReferences,candidates:archiveCandidates,sourceSelection:sourceSelectionStore,roleAlbums});
+        const formalArchiveBackup=createFormalArchiveBackup({bridge:()=>host.__AVS_V4_BRIDGE__,scope:()=>archiveScope(context())});
         storageView=createStorageView({host,field,library:pictures,settings,save,
+            formalArchiveBackup,
+            beforeRestore:()=>{const pending=workQueue.list().filter(row=>!['completed','cancelled'].includes(row.state)||row.submissionUnknown||row.saveFailed);if(pending.length)throw Error('还有 '+pending.length+' 项待画、待保存或待核对任务。请先完成或移出任务清单，再替换备份；原图和任务都已保留。');},
+            exportExtraResources:()=>{persistWorkspace();return extraBackup.snapshot();},validateExtraResources:extraBackup.validate,restoreExtraResources:extraBackup.restore,rollbackExtraResources:extraBackup.rollback,
             replaceSettings:next=>{context().extensionSettings[id]=next;save();},download:downloadBlob,
             confirm:feedback.confirm,changed:change=>{
                 if (change?.settings) restoreWorkbenchSettings();
                 else {comicView.invalidate();if (field('imageLibrary').open) void loadImageHistory();}
             },context,busy:()=>!!job});
+        providerTools=createProviderToolsView({host,workflow:()=>settings().comfyWorkflow,connection:()=>readConnections(),
+            setWorkflow:async next=>{
+                if(settings().comfyWorkflow?.simpleFamily)throw Error('固定的简易家族绑定在其模板中确认；如需自定义，请显式导入另一套专家工作流。');
+                settings().comfyWorkflow=next;save();showComfyWorkflow(next);comfyParameters?.refresh();
+            },
+            requestMappingSuggestions:(workflow,signal)=>{const c=readConnections({vision:true});return proposeComfyMappings(c,c.visionKey,{workflow,objectInfo:currentComfyObjectInfo()},signal);},
+            onComfyImageApplied:async({file,receipt,workflow,target})=>{
+                const digest=new Uint8Array(await host.crypto.subtle.digest('SHA-256',await file.arrayBuffer())),sha256=Array.from(digest,value=>value.toString(16).padStart(2,'0')).join(''),assetId='material-pixel:'+sha256;
+                if(!await pictures.getStyleImage(assetId))await pictures.putStyleImage(assetId,file);
+                return {workflow:{...workflow,inputImageSources:{...(workflow.inputImageSources??{}),[target.node+':'+target.key]:{assetId,sha256,name:file.name??receipt.name,bytes:file.size,mime:file.type,serverName:receipt.name,subfolder:receipt.subfolder,type:receipt.type,serverFilename:receipt.filename}}}};
+            },
+            onBaseImage:async({image,...options})=>{const imageId='nai-base-'+uniqueId();await pictures.putStyleImage(imageId,image);naiBaseImage={...options,imageId};syncBaseImageNote();persistWorkspace();visualResourceRevision++;setStatus('底图已保存。本次仍先编写、审阅提示词，确认后才重绘。');},onError:error=>notify(error.message,'warning')});
+        assetTools=createAssetToolsView({host,field,library:pictures,download:downloadBlob,confirm:feedback.confirm,
+            selection:()=>{rememberExcerptSelection();return excerptSelection?.scope===archiveScope(context())?excerptSelection.text:'';},busy:()=>!!job,
+            prepareExcerptSuggestion:()=>{
+                const {visionBase,visionModel,visionKey}=readConnections();
+                if(!visionBase||!visionModel)throw Error('请先在设置中填写提示词 API 地址和模型名。');
+                const destination=endpoint(visionBase,'/chat/completions');
+                const scope=archiveScope(context());
+                const current=()=>!disposed&&!!dialog?.open&&archiveScope(context())===scope&&
+                    text('visionBase')===visionBase&&text('visionModel')===visionModel&&text('visionKey')===visionKey;
+                return {destination,model:visionModel,current,generate:(input,signal)=>suggestExcerptNote({visionBase,visionModel},visionKey,input,signal)};
+            },
+            onChanged:()=>{visualResourceRevision++;},theme:()=>sharedTheme.get(),resourceProviders:materialProviders(),onUse:row=>useCreativeMaterials([row]),onUseMany:useCreativeMaterials});
+        assetTools.bind();
+        galleryBrowser=createGalleryBrowser(host,{library:pictures,memory:workshopPages,getScope:()=>archiveScope(context()),getCardKey:()=>fandomCardKey(context()),getCardScope:()=>JSON.stringify([context().groupId??null,context().characterId??null]),
+            onOpenImage:openSingleImageHistory,
+            onOpenComic:async entry=>comicHistory.openEntry(entry)});
+        const mergeService=createAssetMergeService({library:pictures,repositories:{identities,wardrobe,references:characterReferences,candidates:archiveCandidates},crypto:host.crypto,uniqueId});
+        assetMergeView=createAssetMergeView(host,{service:mergeService,download:downloadBlob,status:message=>{if(dialog)setStatus(message);},beforeApply:()=>{if(job||workQueue.list().some(row=>!['completed','cancelled'].includes(row.state)||row.submissionUnknown||row.saveFailed))throw Error('请先完成或移出待画、待保存、受理不明任务，再合并资产。当前原图和任务均保留。');persistWorkspace();},onChanged:()=>{visualResourceRevision++;comicView.invalidate();renderCreativeMaterials();}});
+        artistLab=createArtistLabView(host,{listArtists:async()=>structuredClone(savedArtists()),readState:()=>settings().artistLab??{version:1},
+            saveState:(next,{expectedState}={})=>{if(expectedState!==undefined&&JSON.stringify(normalizeArtistLabState(settings().artistLab??{version:1}))!==expectedState)throw Error('画师管理资料在另一个窗口已有修改，请重开查看；原串未改动。');settings().artistLab=normalizeArtistLabState(next);save();},
+            openEditor:async({artist,existingId})=>{go('styles');showArtistEditor(existingId??'',existingId?undefined:{...artist,adaptive:false});},requestTestBatch:queueArtistExperiment,confirm:feedback.confirm,status:message=>{if(dialog)setStatus(message);},environmentKey:()=>JSON.stringify([artistImportScope(),creationSourceKey()]),
+            listExamples:async artistId=>[
+                ...(await pictures.queryAssetPage({limit:12,filters:{kind:'image',artistId}})).rows.map(row=>({id:row.resourceId,title:row.title})),
+                ...linkedArtistExampleIds(artistId).filter(isArtistExampleAssetId).map((id,index)=>({id,title:'导入例图 '+(index+1)}))
+            ],
+            getExampleBlob:readLinkedArtistExample,
+            openStyleTests:()=>{go('styles');field('styleTestScene').closest('details').open=true;field('styleTestScene').scrollIntoView({block:'center'});}});
+        systemInfo=createSystemInfoView(host,{version,componentVersions:{workshop:version,archive:'4.3.0',worldbook:'4.3.0'},
+            getDiagnostics:()=>{let connection={};try{connection=readConnections();}catch{}return {runtime:{phase:phase??'idle',state:job?'running':'ready',version,activePage},connection,tasks:workQueue.list(),requestLog};},
+            getUpdateSource:()=>settings().updateSource??'',saveUpdateSource:source=>{settings().updateSource=source;save();},fetcher:host.fetch.bind(host),download:downloadBlob});
+        if(pictures.registerAssetReferenceProvider){
+            const unregister=pictures.registerAssetReferenceProvider('avs-project-and-character-references',async({kind,id})=>{
+                const result=[],add=(assetId,recordId,label,type='reference')=>{if(typeof assetId==='string'&&assetId&&(kind==='all'||kind===type&&id===assetId))result.push({kind:type,id:assetId,recordId,label});};
+                const referenceRows=await characterReferences.list(),byReference=new Map(referenceRows.map(row=>[row.id,row]));
+                for(const row of referenceRows)add(row.assetId,row.id,'人物参考图：'+row.name);
+                for(const row of await archiveCandidates.list()){
+                    for(const image of row.referenceAssets??[])add(image.assetId,row.id,'尚有图片候选或采用来源');
+                    for(const ref of row.referenceIds??[])add(byReference.get(ref)?.assetId,row.id,'图片候选原图');
+                    if(row.sourceArtwork?.id)add(row.sourceArtwork.id,row.id,'图片候选来源作品','image');
+                }
+                const scan=(value,recordId,label,seen=new Set())=>{if(!value||typeof value!=='object'||seen.has(value))return;seen.add(value);if(Array.isArray(value)){for(const part of value)scan(part,recordId,label,seen);return;}for(const [key,item]of Object.entries(value)){if(['assetId','imageId'].includes(key)&&typeof item==='string')add(item,recordId,label);else if(item&&typeof item==='object')scan(item,recordId,label,seen);}};
+                for(const row of await identities.list()){for(const ref of row.referenceIds??[])add(byReference.get(ref)?.assetId??ref,row.id,'固定外貌使用的原图');scan(row,row.id,'入画人物资料');}
+                for(const row of await wardrobe.list()){for(const ref of row.source?.referenceIds??[])add(byReference.get(ref)?.assetId,row.id,'公共服装设计来源');scan(row,row.id,'公共服装设计来源');}
+                for(const [artistId,row]of Object.entries(normalizeArtistLabState(settings().artistLab??{version:1}).entries))
+                    for(const exampleId of row.exampleIds)add(exampleId,artistId,'画师串例图',isArtistExampleAssetId(exampleId)?'reference':'image');
+                scan(settings(),'settings','画风与设置');scan(workspaceMemory.export(),'drafts','未完成的页面草稿');
+                for(const row of workQueue.list())if(row.state!=='completed')scan(row.snapshot,row.id,'尚未完成的绘图任务');
+                return result;
+            });if(typeof unregister==='function')listeners.push(unregister);
+        }
         imageEditor=createImageEditor({host,field,busy:()=>!!job,run,
-            connection:row=>redrawConnection(row),generateEdit:generateRegionEdit,onResult:storeRegionEdit,status:setStatus});
-        for (const view of [styleProfiles,queueView,comfyProfiles,storageView,vibeView,imageEditor]) view.bind();
+            connection:row=>redrawConnection(row),generateEdit:generateRegionEdit,onResult:storeRegionEdit,
+            onComposite:storeLocalComposition,sourceContext:()=>archiveScope(context()),status:setStatus});
+        for (const view of [styleProfiles,artistScheduleView,queueView,comfyProfiles,storageView,vibeView,imageEditor]) view.bind();
         automatic.bind();initializeInlineTools();void styleProfiles.syncCard();
     }
 
     function action(key, fn) {
-        field(key).onclick = async () => {
+        const button=field(key);if(!button)throw Error('工坊界面按钮缺失：'+key+'。请完整更新扩展文件后刷新。');
+        let pending=false;
+        button.onclick = async () => {
+            if(pending)return;
+            pending=true;
             try { await fn(); }
             catch(error) { notify(error.message,'error'); }
+            finally { pending=false; }
         };
     }
     function build() {
@@ -3477,6 +5276,20 @@ export function installStudio(host, owner, kind, css) {
         dialog.setAttribute('aria-label','AVS 视觉工坊');
         dialog.innerHTML = workshopPanel(SAMPLERS);
         document.body.append(dialog);
+        syncDialogViewport();
+        for(const [page,prefix] of [['tasks','taskDrawer'],['prompts','promptDrawer']]){
+            field(prefix+'Body').append(dialog.querySelector('[data-page="'+page+'"]'));
+            field(prefix+'Back').onclick=()=>field(prefix).close();
+            field(prefix).addEventListener('close',()=>{
+                if(page==='prompts'&&!field(prefix).open)manualPolishView.close();
+                if(auxiliaryPage!==page)return;
+                auxiliaryPage=undefined;
+                const slot=field('drawDraft').closest('.studio-dock-slot');if(slot)field('actionDock').append(slot);
+                go(auxiliaryReturn);
+            });
+        }
+        sharedTheme.mount(field('themeSettings'));
+        workshopMotion.mount(field('motionPreference'),field('motionStatus'));
         for (const key of STYLE_FIELDS) {
             const label = document.createElement('label');
             label.textContent = styleNames[key];
@@ -3563,7 +5376,7 @@ export function installStudio(host, owner, kind, css) {
             key.value = readKey(kind,base.value);
             base.oninput = () => {
                 key.value = readKey(kind,base.value);
-                if(kind==='other') {syncOtherReferenceMode();field('naiRelayReference').checked=naiRelayApproved(base.value);field('naiRelayReference').disabled=!!job || !naiRelayBase(base.value);}
+                if(kind==='other') {syncOtherReferenceMode();syncGptCapabilityPanel();field('naiRelayReference').checked=naiRelayApproved(base.value);field('naiRelayReference').disabled=!!job || !naiRelayBase(base.value);}
                 if(kind==='comfy'){comfyObjectInfoCache=undefined;comfyParameters?.refresh();field('comfyCheckStatus').textContent='地址已变化，请重新检查连接与工作流。';}
             };
             if(kind==='comfy')key.oninput=()=>{comfyObjectInfoCache=undefined;comfyParameters?.refresh();field('comfyCheckStatus').textContent='认证已变化，请重新检查连接与工作流。';};
@@ -3599,6 +5412,8 @@ export function installStudio(host, owner, kind, css) {
                 }
             };
         }
+        for(const button of dialog.querySelectorAll('[data-settings-tab]'))button.onclick=()=>selectSettingsCategory(button.dataset.settingsTab);
+        action('aboutVersion',()=>feedback.notice('角色档案 V4.3.0 · 世界书 V4.3.0 · 视觉工坊 R1.9.0。图片资料先审核再采用，同楼证据、人物参考和长篇漫画共用项目与版本记录。真实模型效果与服务商线路另行验收。','info','AVS 版本'));
         for(const button of dialog.querySelectorAll('[data-generation-category]'))button.onclick=()=>switchGenerationCategory(button.dataset.generationCategory);
         action('naiAdjustAuto',()=>setNaiAdjustment('auto'));
         action('naiAdjustManual',()=>setNaiAdjustment('manual'));
@@ -3611,6 +5426,9 @@ export function installStudio(host, owner, kind, css) {
             if(artistTemplateStatus(artistEditorValue())==='review') {dialog.querySelector('[data-panel="artist-advanced"]').open=true;field('artistTemplateDetails').open=true;}
         }));
         field('naiService').onchange=()=>switchGenerationCategory('nai',{naiService:text('naiService')});
+        field('naiEndpoint').onchange=()=>chooseNaiEndpoint(text('naiEndpoint'));
+        action('naiEndpointNew',newNaiEndpoint);
+        action('naiEndpointSave',()=>saveNaiEndpoint({explicit:true}));
         for (const button of dialog.querySelectorAll('[data-nai-model]')) {
             button.onclick = () => {
                 selectNaiModel(button.dataset.naiModel);
@@ -3655,9 +5473,16 @@ export function installStudio(host, owner, kind, css) {
             syncImageFields();
             setStatus('已删除工作流。');
         });
+        action('checkConnection',renderConnectionEvidence);
+        const connectionEvidence=field('connectionEvidence');
+        dialog.addEventListener('input',event=>{
+            if(/^(?:vision|other|comfy)(?:Base|Key|Model|Protocol)$/.test(event.target?.dataset?.field??''))connectionEvidence.hidden=true;
+            if(/^comfy(?:Base|Key)$/.test(event.target?.dataset?.field??''))comfyProfiles?.refresh();
+        });
         for (const [key,name] of Object.entries(comfyFields)) field(name).onchange=()=>{
             const workflow=settings().comfyWorkflow;
             if (!workflow) return;
+            if(workflow.simpleFamily){field(name).value=workflow[key]??'';return;}
             settings().comfyWorkflow={...workflow,[key]:text(name)};
             field('comfyCheckStatus').textContent='设置已变化，请重新检查连接与工作流。';
             save();
@@ -3666,10 +5491,14 @@ export function installStudio(host, owner, kind, css) {
         field('comfyPromptMode').onchange=()=>{settings().comfyPromptMode=text('comfyPromptMode');save();comfyProfiles?.captureCurrent();};
         for (const name of ['floor','mode','comicFloor']) field(name).onchange = () => {
             if (name==='comicFloor') { field('floor').value=text('comicFloor'); field('mode').value='scene'; }
+            if(name==='mode'&&text('mode')==='manual'){draftAnchor=null;go('prompts');}
             pickedPassage = null;
             closePassagePicker();
             return refresh();
         };
+        field('comicFocus').addEventListener('input',scheduleWorkspace);
+        field('comicManual').addEventListener('change',scheduleWorkspace);
+        field('comicManualInputs').addEventListener('input',scheduleWorkspace);
         field('drawPreset').onchange = () => {
             field('presetDelete').disabled = builtInPresets.some(preset => preset.id === text('drawPreset'));
             if(typeof syncNaiAdjustmentUI==='function')syncNaiAdjustmentUI();
@@ -3746,7 +5575,7 @@ export function installStudio(host, owner, kind, css) {
             const file = event.target.files[0]; event.target.value = '';
             if (file) run(signal => analyze(file,signal));
         };
-        action('close', () => dialog.close());
+        action('close', () => {persistWorkspace();dialog.close();});
         action('cancel', () => job?.abort('user'));
         action('save', () => { readConnections({persist:true}); saveDraw(); notify('连接与偏好已保存。'); });
         action('resetDraw', () => { setDraw(); saveDraw(); setStatus('已恢复绘图默认值。'); });
@@ -3756,15 +5585,38 @@ export function installStudio(host, owner, kind, css) {
         comicView.bind();
         comicHistory.bind();
         chatArt.bind();
-        action('openImageLibrary', () => {
-            historyOffset=0;
-            field('imageLibrary').showModal();
-            return loadImageHistory();
+        action('openImageLibrary', () => openImageHistory());
+        action('makeImageExcerpt',()=>{
+            const row=detail;
+            if(!row?.blob)return;
+            const title=row.title||row.poster?.name||'插画摘录';
+            const text=row.passage?.text||(row.text?replyReader.read(row.text,replyReader.config(context())).narrative:'')||title;
+            return openWorkExcerpt({title,text,image:row.blob},'imageLibrary');
         });
-        action('closeImageLibrary', () => field('imageLibrary').close());
-        action('imageHistoryPrev', () => { if (!historyManaging) { historyOffset=Math.max(0,historyOffset-24); return loadImageHistory(); } });
-        action('imageHistoryNext', () => { if (!historyManaging) { historyOffset+=24; return loadImageHistory(); } });
+        action('detachDraft',()=>{
+            const scope=archiveScope(context()),kind=activePage==='prompts'?'draw':activePage;
+            if(!scope)return;
+            const drafts=activeExternalDrafts(scope);delete drafts[kind];
+            workspaceMemory.write(scope,{externalDrafts:drafts});paintDraftTrace();
+        });
+        action('readExternalMemory',()=>{
+            const ctx=context(),source=selectedSource();
+            const result=readBaiBaiExcerpt(host,{chatId:ctx.chatId||ctx.getCurrentChatId?.(),index:source.index});
+            const labels={unavailable:'未检测到柏宝书公开接口 v1。',missing:'本楼没有当前版本的有效摘要。',mismatch:'柏宝书的聊天或楼层与当前选择不一致。','no-floor':'请先选择正文楼层。'};
+            field('externalMemoryPreview').textContent=result.state==='ready'?
+                ['柏宝书 '+result.pluginVersion+' · '+floorLabel(source.index),result.coverageComplete?'':'此楼之前的摘要覆盖有缺口。',result.summary].filter(Boolean).join('\n'):
+                labels[result.state];
+        });
+        action('closeImageLibrary', () => {imagePageMemory.close();field('imageLibrary').close();});
+        action('openRoleAlbums',()=>roleAlbumView.open());
+        action('historyRoleAlbum',()=>{if(!detail?.id)throw Error('请先选择已保存的作品。');return roleAlbumView.open(detail);});
+        action('imageHistoryPrev', () => { if (!historyManaging) { historyOffset=Math.max(0,historyOffset-24); imagePageMemory.reset();return loadImageHistory(); } });
+        action('imageHistoryNext', () => { if (!historyManaging) { historyOffset+=24; imagePageMemory.reset();return loadImageHistory(); } });
+        field('imageLibrary').querySelector('.studio-scroll').addEventListener('scroll',imagePageMemory.save,{passive:true});
+        field('imageLibrary').addEventListener('cancel',imagePageMemory.close);
         field('imageLibrary').addEventListener('close',()=>{
+            imagePageMemory.close();
+            galleryReview.invalidate();field('historyReviewStatus').textContent='';
             historyVersion++;
             clearThumbnails();
             historyRows=[];
@@ -3786,6 +5638,7 @@ export function installStudio(host, owner, kind, css) {
                 } else await pictures.renameImage(row.id,name);
             });
         };
+        field('comicManual').onchange=()=>{syncComicManual();void refresh();};for(const name of ['comicLayout','comicPages'])field(name).addEventListener('change',()=>{syncComicManual();scheduleWorkspace();});
         field('comicAutoScan').onchange = () => {
             settings().comicAutoScan = checked('comicAutoScan');
             save();
@@ -3814,17 +5667,22 @@ export function installStudio(host, owner, kind, css) {
         action('addRole', () => addRole());
         action('copyPrompt',()=>run(copyPrompt));
         action('plan', () => run(createDraft));
+        action('manualPolishOpen',manualPolishView.open);
+        manualPolishView.bind();
         action('make', beginIllustration);
-        field('posterPerson').onchange = () => { syncPosterControls(); paintPoster(); syncRecovery();void portraitView.activate().catch(error=>setStatus(error.message,'warning')); };
+        field('posterPerson').onchange = () => { const id=text('posterPerson');syncPosterControls(); paintPoster(); syncRecovery();
+            void portraitView.activate().then(()=>{if(id===text('posterPerson'))focusWorkspaceProject('poster',id);}).catch(error=>setStatus(error.message,'warning')); };
         action('posterMake', () => run(signal=>drawPoster(signal)));
         portraitView.bind();
-        comicReview.bind();posterReview.bind();
+        comicReview.bind();posterReview.bind();galleryReview.bind();repairDrafts.bind();
         action('drawBriefBack', () => field('drawBrief').close());
         field('drawBriefForm').onsubmit = submitIllustrationBrief;
         field('drawBrief').addEventListener('close',()=>{
             if (!field('drawBrief').open) briefSource = undefined;
         });
         passagePicker.bind();
+        groupedDrawing.bind();
+        action('groupDrawingOpen',groupedDrawing.open);
         action('replyReading', () => openReplyReadingView(host,context));
         action('pickPassage', openPassagePicker);
         action('clearPassage', () => { pickedPassage = null; closePassagePicker(); showSource(selectedFloor()); });
@@ -3834,13 +5692,15 @@ export function installStudio(host, owner, kind, css) {
         action('editPreviewRegion',()=>imageEditor.open(previewRow));
         action('editPosterRegion',()=>imageEditor.open(posterPreview));
         action('editHistoryRegion',()=>imageEditor.open(detail));
+        action('composePreviewBackground',()=>imageEditor.openComposite(previewRow));
+        action('composeHistoryBackground',()=>imageEditor.openComposite(detail));
         action('comicRegion',async()=>imageEditor.open(await comicView.imageForEdit()));
         action('imageFavorite',async()=>{
             const row=detail;if (!row?.id) return;
             await pictures.setFavorite('image',row.id,!row.favorite);row.favorite=!row.favorite;
             inspect(row);await loadImageHistory(row.id);
         });
-        for (const name of ['imageHistoryScope','imageHistorySearch','imageHistoryFavorites']) field(name).onchange=()=>{historyOffset=0;return loadImageHistory();};
+        for (const name of ['imageHistoryScope','imageHistorySearch','imageHistoryFavorites']) field(name).onchange=()=>{historyOffset=0;imagePageMemory.reset();return loadImageHistory();};
         const redrawFromLibrary = comparison => {
             const row=detail;
             if (row?.regionEdit) {field('imageLibrary').close();return imageEditor.open(row);}
@@ -3858,7 +5718,7 @@ export function installStudio(host, owner, kind, css) {
         action('recipeCompare', () => redrawFromLibrary(true));
         action('olderPreview', () => changePreviewVersion(1));
         action('newerPreview', () => changePreviewVersion(-1));
-        action('drawDraft', () => run(signal => illustrate(signal,{edited:true})));
+        action('drawDraft', () => {if(text('mode')!=='manual'&&!draftAnchor){notify('请主动选择“手写提示词”，或先由提示词 API 编写草稿。','warning');return;}return run(signal => illustrate(signal,{edited:true}));});
         action('retryDrawing',async()=>{
             const task=recovery;
             if (task?.valid()) {
@@ -3892,16 +5752,28 @@ export function installStudio(host, owner, kind, css) {
         action('removeImage', removeHistory);
         action('zoom', () => { if (previewUrl) host.open(previewUrl,'_blank','noopener'); });
         action('historyZoom', () => { if (historyUrl) host.open(historyUrl,'_blank','noopener'); });
+        action('historyPosterReference',()=>galleryPosterReference.open(detail?.id));
+        galleryPosterReference.bind();
         const readingChanged=()=>{pickedPassage=null;closePassagePicker();briefRetry=undefined;
+            groupedDrawing.invalidate();
             if(field('drawBrief').open)field('drawBrief').close();
             if(dialog.open)void refresh();};
         host.addEventListener('avs-reply-reading-changed',readingChanged);
         listeners.push(()=>host.removeEventListener('avs-reply-reading-changed',readingChanged));
+        host.addEventListener('pagehide',persistWorkspace);
+        listeners.push(()=>host.removeEventListener('pagehide',persistWorkspace));
+        dialog.addEventListener('cancel',persistWorkspace);
         dialog.addEventListener('close', () => {
+            persistWorkspace();
+            repairDrafts.close();
+            galleryPosterReference.close();
+            manualPolishView.close();
+            if(auxiliaryPage)go(auxiliaryReturn);
             referenceStyleTests?.close();
             ++refreshVersion;
             ++posterRevision;
             closePassagePicker();
+            groupedDrawing.close();
             chatArt.close();
             if (field('drawBrief').open) field('drawBrief').close();
             if (field('revisionDialog').open) field('revisionDialog').close();
@@ -3915,26 +5787,71 @@ export function installStudio(host, owner, kind, css) {
             const event = events.eventTypes?.[name];
             if (!event || !events.eventSource?.on) continue;
             const handler = () => {
+                if(['CHAT_CHANGED','MESSAGE_SWIPED','MESSAGE_EDITED','MESSAGE_DELETED'].includes(name))groupedDrawing.invalidate(name==='CHAT_CHANGED');
                 if (name === 'CHAT_CHANGED') {
+                    persistWorkspace();
+                    repairDrafts.close();
+                    galleryPosterReference.close();
+                    host.clearTimeout(workspaceTimer);
+                    taskSettingsReturn=undefined;
+                    field('setupBack').textContent='返回创作';
+                    field('connectionEvidence').hidden=true;
                     delete requestLog.vision;
                     delete requestLog.image;
                     showRequestPreview();
                     pickedPassage = null;
                     closePassagePicker();
                     if (draftAnchor) setDraft({base:'',negative:'',characters:[]});
-                    if (dialog.open && activePage==='poster') void refreshPoster();
+                    imagePageMemory.close();if(field('imageLibrary').open)field('imageLibrary').close();
+                    roleAlbumView.close();
+                    comicHistory.close();galleryBrowser?.close();
+                    restoreWorkspace(archiveScope(context()));
+                    void workQueue?.restoreReturnedResults();
+                    queueView?.refresh();
                     void styleProfiles?.syncCard();
+                    if(activePage==='styles'&&field('artistScheduleBox')?.open)void artistScheduleView?.refresh().catch(error=>setStatus(error.message,'warning'));
                 }
+                if(['CHAT_CHANGED','MESSAGE_SWIPED','MESSAGE_EDITED','MESSAGE_DELETED'].includes(name))roleTemporalView.close();
                 return refresh(name === 'CHAT_CHANGED');
             };
             events.eventSource.on(event,handler);
             listeners.push(() => (events.eventSource.off ?? events.eventSource.removeListener)?.call(events.eventSource,event,handler));
         }
         initializeWorkbench();
+        action('temporalEvidenceOpen',()=>roleTemporalView.open(sceneSelection()));
+        action('comicTemporalEvidenceOpen',()=>roleTemporalView.open(sceneSelection('comicFocus')));
+        action('drawingPeople',selectDrawingPeople);
+        action('creationIdentityOpen',()=>creationIdentityView.open());
+        action('drawingReferences',()=>openCharacterReferences());
+        action('posterReferences',()=>openCharacterReferences(text('posterPerson')));
+        action('appearanceFromImages',()=>openArchiveEvidence({mode:'appearance'}));
+        action('outfitFromImages',()=>openArchiveEvidence({mode:'outfit'}));
+        action('poseFromImages',()=>openPoseObservation());
+        action('historyPoseStudy',()=>openPoseObservation(detail));
+        action('sourceSelectionTools',()=>sourceSelectionView.open());
+        action('openClothingLibrary',()=>visualIdentityView.open({section:'wardrobe'}));
+        action('comfyMappingTools',()=>providerTools.open({tab:'comfy'}));
+        action('naiBaseImageButton',()=>providerTools.open({tab:'nai'}));
+        action('clearNaiBaseImage',()=>{naiBaseImage=undefined;syncBaseImageNote();persistWorkspace();visualResourceRevision++;});
+        action('promptSettingsTools',()=>promptSettingsView.open(({draw:'illustration',comic:'comic',poster:'poster'})[lastCreationKind]));
+        action('openAssetTools',openCreativeMaterialLibrary);
+        action('openCreativeMaterials',openCreativeMaterialLibrary);
+        action('clearCreativeMaterials',()=>{creativeMaterialSelections[creationSourceKey()]=[];visualResourceRevision++;persistWorkspace();renderCreativeMaterials();if(activePage==='poster')invalidatePosterContext('已清除素材选择，请重新编写后审阅。');});
+        action('openAssetBrowser',()=>galleryBrowser.open());
+        action('openAssetMerge',()=>assetMergeView.open());
+        action('openArtistLab',()=>artistLab.open());
+        action('openSystemDiagnostics',()=>systemInfo.open({tab:'diagnostics'}));
+        action('openVersionInfo',()=>systemInfo.open({tab:'updates'}));
+        action('assetToolsBack',()=>field('assetToolsDialog').close());
+        action('openProjectLibrary',openProjectLibrary);
+        action('projectLibraryBack',()=>field('projectLibrary').close());
         workspaceLayout.mount();
         preparationMounted=true;
         dialog.addEventListener('input',schedulePreparation);
         dialog.addEventListener('change',schedulePreparation);
+        dialog.addEventListener('input',scheduleWorkspace);
+        dialog.addEventListener('change',scheduleWorkspace);
+        field('scroll').addEventListener('scroll',scheduleWorkspace,{passive:true});
         dialog.addEventListener('click',event=>{
             const name=event.target.closest?.('[data-field]')?.dataset.field;
             if(!['make','plan','drawDraft','comicPlan','portraitAnalyze'].includes(name)||job)return;
@@ -3944,18 +5861,36 @@ export function installStudio(host, owner, kind, css) {
             if(issue){event.preventDefault();event.stopImmediatePropagation();openPreparation(issue);}
         },true);
         field('creationSetup').onclick=()=>openPreparation(preparationState().missing[0]);
-        field('setupBack').onclick=field('styleBack').onclick=()=>go(lastCreationKind);
-        for(const button of dialog.querySelectorAll('[data-connection-jump]'))button.onclick=()=>field(button.dataset.connectionJump).scrollIntoView({block:'start',behavior:host.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
-        go('draw');
+        action('setupBack',returnFromTaskSettings);
+        field('styleBack').onclick=()=>go(lastCreationKind);
+        for(const button of dialog.querySelectorAll('[data-connection-jump]'))button.onclick=()=>field(button.dataset.connectionJump).scrollIntoView({block:'start',behavior:workshopMotion.scrollBehavior()});
+        go('draw');restoreWorkspace(archiveScope(context()));
     }
+    let excerptSelection;
+    function rememberExcerptSelection(){
+        const selection=host.getSelection?.();
+        if(!selection||selection.isCollapsed||!selection.rangeCount)return;
+        const range=selection.getRangeAt(0),element=node=>node.nodeType===1?node:node.parentElement;
+        const start=element(range.startContainer)?.closest('#chat .mes_text');
+        const end=element(range.endContainer)?.closest('#chat .mes_text');
+        if(!start||start!==end)return;
+        const text=selection.toString().trim().slice(0,12001);
+        if(!text)return;
+        const scope=archiveScope(context());
+        if(scope)excerptSelection={scope,text};
+    }
+    document.addEventListener('selectionchange',rememberExcerptSelection);
+    listeners.push(()=>document.removeEventListener('selectionchange',rememberExcerptSelection));
     function open() {
         if (disposed) return {ok:false,error:'该工坊实例已关闭。'};
         try {
             context();
+            rememberExcerptSelection();
             if (!dialog) build();
             if (!dialog.open) {
                 syncDialogViewport();
                 dialog.showModal();
+                if(workspacePosition)restoreWorkspacePosition(workspacePosition.page,workspacePosition.project);
                 refresh();
                 if (activePage==='poster') void refreshPoster();
             }
@@ -3977,31 +5912,41 @@ export function installStudio(host, owner, kind, css) {
         return result;
     }
     function mount() {
+        hostWorldInfo.attach();
         const menu = document.querySelector('#extensionsMenu');
         if (!menu || entry?.isConnected) return;
         entry = document.createElement('button');
         entry.type = 'button'; entry.id = id + '-open';
         entry.className = 'list-group-item flex-container flexGap5 interactable';
         entry.innerHTML = '<i class="fa-solid fa-palette" aria-hidden="true"></i><span>AVS 视觉工坊</span>';
-        entry.onclick = openFromMenu; menu.append(entry);
+        entry.onclick = openFromMenu; menu.append(entry);taskActivity.mount(entry);
     }
     const api = {kind,owner,version,open,openFromMenu,activate:visible,
+        async openVisualIdentityLibrary(section='identities',characterId){if(disposed)return {ok:false,error:'该工坊实例已关闭。'};context();if(!dialog)build();return visualIdentityView.open({section,characterId});},
+        async openArchiveEvidence(options){if(disposed)return {ok:false,error:'该工坊实例已关闭。'};context();if(!dialog)build();return openArchiveEvidence(options);},
+        async openCharacterReferences(characterId){if(disposed)return {ok:false,error:'该工坊实例已关闭。'};context();if(!dialog)build();return openCharacterReferences(characterId);},
+        async openSourceSelection(){if(disposed)return {ok:false,error:'该工坊实例已关闭。'};context();if(!dialog)build();return sourceSelectionView.open();},
+        async readSourceSelection(request){if(disposed)throw Error('该工坊实例已关闭。');return sharedSourceReader.readSourceSelection(request);},
+        async openCharacterPoster(characterId){const result=open();if(!result.ok)return result;await go('poster',characterId);if(text('posterPerson')!==characterId)return{ok:false,error:'该角色档案未能读取，请核对当前聊天。'};return{ok:true};},
         academyConfirm:feedback.confirm, academyNotice:feedback.notice,
         async verifyVisible() {
             await new Promise(resolve => host.requestAnimationFrame(() => host.requestAnimationFrame(resolve)));
             return visible();
         },
-        close() { if (dialog?.open) dialog.close(); },
+        close() { if (dialog?.open) {persistWorkspace();dialog.close();} },
         dispose() {
             if (disposed) return;
-            disposed = true; job?.abort('user'); observer?.disconnect(); workspaceLayout.dispose();feedback.dispose();portraitView.dispose();
+            persistWorkspace();host.clearTimeout(workspaceTimer);
+            manualPolishView.dispose();creationIdentityView.dispose();hostWorldInfo.dispose();roleTemporalView.dispose();
+            disposed = true; job?.abort('user'); observer?.disconnect(); workspaceLayout.dispose();feedback.dispose();portraitView.dispose();promptReview.dispose();repairDrafts.dispose();taskActivity.dispose();workshopMotion.dispose();
             for (const remove of listeners) remove();
             if (previewUrl) URL.revokeObjectURL(previewUrl);
             if (posterUrl) URL.revokeObjectURL(posterUrl);
             if (historyUrl) URL.revokeObjectURL(historyUrl);
+            if (dialog) galleryPosterReference.close();
             clearThumbnails();
             naiStyleCache.close();
-            for (const controller of [comicView,inlineTools,automatic,queueView,workQueue,styleProfiles,comfyProfiles,comfyParameters,storageView,vibeView,imageEditor,referenceStyleTests]) controller?.dispose?.();
+            for (const controller of [comicView,inlineTools,automatic,queueView,workQueue,taskCoordinator,styleProfiles,comfyProfiles,comfyParameters,storageView,vibeView,imageEditor,referenceStyleTests,visualIdentityView,promptSettingsView,providerTools,assetTools,publicVisualAPI,characterReferenceView,archiveEvidenceView,poseObservationView,sourceSelectionView,galleryBrowser,roleAlbumView,assetMergeView,artistLab,systemInfo]) controller?.dispose?.();
             if (dialog) comicHistory.close();
             chatArt.dispose();
             dialog?.remove(); entry?.remove(); localStyle?.remove(); pictures.close();
@@ -4012,6 +5957,68 @@ export function installStudio(host, owner, kind, css) {
             }
         }
     };
+    publicVisualAPI=installVisualPublicAPI(host,{
+        version:'1.2',library:pictures,activeDrafts:activeExternalDrafts,status:()=>({version,kind}),
+        scope:()=>archiveScope(context()),taskList:()=>workQueue?.list()??[],
+        archive:{
+            list:async()=>((await archiveSummary()).characters??[]).filter(row=>!row.blocked).map(row=>({id:row.character_id,name:row.name,active:row.active})),
+            read:async id=>{
+                const {selected,characters}=await archiveSummary(id);
+                if(selected?.character_id!==id||!characters?.some(row=>row.character_id===id&&!row.blocked))return null;
+                return {id,name:selected.name,visual59:selected.visual59,items:selected.ng_items,currentOutfitId:selected.current_ensemble_id};
+            },
+            outfits:async id=>{
+                const {characters}=await archiveSummary(id);
+                if(!characters?.some(row=>row.character_id===id&&!row.blocked))return null;
+                const result=await host.__AVS_V4_BRIDGE__?.wardrobeDetail?.(id);
+                return result?.ok?result.outfits:null;
+            }
+        },
+        openDraft:async input=>{
+            if(job)throw Error('请先完成当前操作。');
+            const scope=archiveScope(context());
+            const result=open();
+            if(!result.ok)throw Error(result.error);
+            if(input.kind!=='poster'&&!input.manual&&input.brief.length>400)throw Error('剧情画面要求请控制在400字以内。');
+            if(input.characterId&&input.kind!=='poster')throw Error('指定档案角色目前只支持海报草稿。');
+            const label={draw:'插画',comic:'漫画',poster:'海报'}[input.kind];
+            if(!await feedback.confirm('外部扩展请求打开'+label+'草稿，继续会替换当前表单中的对应文字。',{title:'打开外部草稿',accept:'打开草稿'}))return {ok:false,cancelled:true};
+            const verify=()=>{if(job||disposed||scope!==archiveScope(context()))throw Error('当前聊天或操作已切换，请重新打开草稿。');};
+            verify();
+            go(input.kind);
+            if(input.kind==='poster'){
+                await refreshPoster(input.characterId||undefined);
+                verify();
+                if(activePage!=='poster'||input.characterId&&text('posterPerson')!==input.characterId)throw Error('当前海报角色无法确认，请在本聊天重新选择。');
+                field('portraitManual').checked=input.manual;
+                field('portraitManual').dispatchEvent(new host.Event('change',{bubbles:true}));
+                field('posterBrief').value=input.brief;
+                field('posterBrief').dispatchEvent(new host.Event('input',{bubbles:true}));
+            }else if(input.kind==='draw'){
+                field('mode').value=input.manual?'manual':'scene';
+                if(input.manual){
+                    setDraft({base:input.brief,negative:'',characters:[]},null);
+                    go('prompts');
+                }else field('focus').value=input.brief;
+                await refresh();
+            }else{
+                field('comicManual').checked=input.manual;
+                field('comicFocus').value=input.manual?'':input.brief;
+                syncComicManual();
+                if(input.manual){
+                    const first=field('comicManualInputs').querySelector('textarea');
+                    if(!first)throw Error('请先选择有效的漫画布局。');
+                    first.value=input.brief;
+                }
+            }
+            verify();
+            const draftId=scope?uniqueId():undefined;
+            if(draftId)workspaceMemory.write(scope,{externalDrafts:{...activeExternalDrafts(scope),[input.kind]:draftId}});
+            paintDraftTrace();
+            persistWorkspace();
+            return {ok:true,requiresReview:true,draftId};
+        }
+    });
     host[slot] = api;
     host[legacy] = api;
     initializeInlineTools();
