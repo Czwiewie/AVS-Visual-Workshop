@@ -1,17 +1,4 @@
-const JINHSI = {
-    name:'今汐', romanName:'Jinhsi', work:'Wuthering Waves', workLabel:'鸣潮',
-    aliases:['今汐','Jinhsi','こんし'],
-    tags:'silver-white hair, very long hair, looped low twintails, pale turquoise hair accents, pale silver eyes, beauty mark on right cheek',
-    features:'Very long silver-white hair with pale turquoise accents, usually gathered into low looped twin tails, pale silver eyes, fair skin and a small beauty mark high on her right cheek.',
-    source:'https://wutheringwaves.kurogames.com/en/main/news/detail/965',
-    portrait:'https://mc.kurogames.com/static4.0/assets/jinxi-422f1400.png'
-};
-
 export const aliasKey = value => String(value ?? '').normalize('NFKC').trim().toLowerCase();
-
-export function suggestedIdentity(name) {
-    return JINHSI.aliases.some(alias => aliasKey(name) === aliasKey(alias)) ? JINHSI : null;
-}
 
 export function archiveScope(ctx) {
     const chat = ctx.chatId || ctx.getCurrentChatId?.();
@@ -61,6 +48,24 @@ export function briefCastHints(brief) {
 export function prepareIdentityRoles(plan, looks, source, natural, brief) {
     const visible = source.selectedText ?? source.visualText ?? source.text;
     const explicitCast = briefCastHints(brief);
+    if(Array.isArray(source.explicitCastIds)){
+        const byId=new Map(looks.map(person=>[person.id,person]));
+        for(const role of plan.characters){
+            const reported=typeof role.archiveId==='string'?role.archiveId.trim():'';
+            const excerpt=role.evidence||role.label||'';
+            const supported=excerpt&&(visible.includes(excerpt)||explicitCast.some(text=>text.includes(excerpt)));
+            const matched=supported?matchingCharacters(looks,excerpt):[];
+            const person=reported?byId.get(reported):matched.length===1?byId.get(matched[0]):undefined;
+            if(reported&&!person)throw Error('提示词返回了未提供的人物编号 '+reported+'。请重新编写或手动核对人物。');
+            if(reported&&matched.length&&!matched.includes(reported))throw Error('提示词中的人物编号和正文证据对应不同角色，请重新核对。');
+            if(person&&(matched.length===1||source.explicitCastIds.includes(person.id))){
+                role.archiveId=person.id;role.label=person.name;
+            }else if(reported){
+                // Unverified IDs must not authorize an album, redraw, costume or portrait.
+                delete role.archiveId;
+            }
+        }
+    }
     const people = looks.filter(person => person.identity?.type === 'fan');
     const verified = new Set();
     for (const role of plan.characters) {

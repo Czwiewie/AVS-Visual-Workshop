@@ -1,20 +1,20 @@
+import {workPeople} from './work-origin.js';
+
 const text=value=>typeof value==='string'?value.trim():'';
 const strings=values=>[...new Set(values.flat(Infinity).filter(value=>typeof value==='string'&&value.trim()).map(value=>value.trim()))];
 export function projectGalleryAsset(metadata,row,kind='image'){
     const record=kind==='comic'?row.record??{}:row;
     const generation=record.generationBaseline??record.panels?.find(panel=>panel.generation)?.generation??record;
-    const roles=kind==='comic'?(record.cast??[]).concat(record.panels?.flatMap(panel=>panel.scene?.characters??[])??[]):record.requestPlan?.characters??[];
-    const design=record.posterDesign??record.design??{},outfit=design.outfit??{};
-    const people=new Map();for(const [id,name]of [[record.poster?.id,record.poster?.name],[record.characterId||record.character_id,record.characterName],[record.archiveSnapshot?.id||record.archiveSnapshot?.character_id,record.archiveSnapshot?.name],...roles.map(role=>[role.archiveId||role.characterId,role.label||role.name])])if(text(id)&&!people.has(text(id)))people.set(text(id),text(name)||text(id));
-    const characterIds=[...people.keys()],characterNames=[...people.values()];
+    const {people,outfits}=workPeople(record);
+    const characterIds=people.map(role=>role.id),characterNames=people.map(role=>role.name);
     const style=generation.requestStyle??record.requestStyle??{};
     const artist=style.artist??generation.artistString??record.artistString??{};
     const mode=kind==='comic'?'comic':record.poster?'poster':'illustration';
     return {...metadata,id:kind+':'+metadata.id,resourceId:metadata.id,kind,mode,date:Number.isFinite(metadata.date)?metadata.date:0,
         title:metadata.title||({comic:'漫画',poster:'角色海报',illustration:'剧情插画'})[mode],
         model:text(generation.model||record.model),styleName:text(metadata.styleName||style.name),
-        draftId:text(record.draftId),artistId:text(artist.id),artistName:text(artist.name),characterIds,characterNames,
-        outfitIds:strings([design.outfitId,outfit.id,outfit.outfit_id]),outfitNames:strings([outfit.name,design.outfitName]),
+        draftId:text(record.draftId||record.originReceipt?.draftId),artistId:text(artist.id),artistName:text(artist.name),characterIds,characterNames,
+        outfitIds:outfits.map(row=>row.id),outfitNames:outfits.map(row=>row.name),
         previewImageId:kind==='comic'?record.panels?.find(panel=>panel.imageId)?.imageId??'':'',
         sortKey:[Number.isFinite(metadata.date)?metadata.date:0,kind,String(metadata.id)],
         updatedAt:Number(record.updatedAt??record.historyAt??record.date)||0};

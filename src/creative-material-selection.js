@@ -14,7 +14,8 @@ export async function snapshotCreativeMaterials(resources,{library,crypto=global
         const name=String(resource.name??'').trim(),text=String(resource.payload?.text??resource.description??'');
         if(!name||name.length>500||text.length>16000)throw Error('素材需要名称，采用说明须在16000字符以内；请先整理，原文没有截短。');
         const images=[];
-        for(const [index,image]of (resource.payload?.images??[]).entries()){
+        const originals=resource.payload?.images??(resource.payload?.image instanceof Blob?[{blob:resource.payload.image,name}]:[]);
+        for(const [index,image]of originals.entries()){
             if(!(image.blob instanceof Blob)||!image.blob.size||image.blob.size>16*1024*1024||!/^image\/(png|jpeg|webp|avif)$/.test(image.blob.type))throw Error('素材“'+name+'”缺少可读取的16MiB以内原图。');
             imageCount++;total+=image.blob.size;
             if(imageCount>6||total>32*1024*1024)throw Error('本次素材最多6张原图、总共32MiB，请减少选用；本机素材没有删除。');

@@ -1,5 +1,4 @@
 import {NATIVE_IMAGE_PROVIDERS, nativeImageOptions} from './image-providers.js';
-import {FANDOM_WORK_TYPES} from './fandom.js';
 import {TASK_PRESETS, TASK_PRESET_LIMIT} from './task-presets.js';
 import {comfyProfilesMarkup} from './comfy-profiles-view.js';
 import {storageMarkup} from './storage-view.js';
@@ -184,21 +183,10 @@ export function connectionPanel(modelButtons) {
       </div>
 
       <details class="studio-group studio-stack" data-settings-category="preferences" hidden>
-        <summary class="studio-group-heading">同人和角色资料（可选）</summary>
+        <summary class="studio-group-heading">本次创作读取的资料</summary>
         <button type="button" data-field="sourceSelectionTools">选择卡片、世界书与辅助资料</button>
         <p class="studio-note">决定绘图时读取哪些人物资料。角色卡和世界书中的当前设定优先。</p>
-          <label class="studio-check"><input type="checkbox" data-field="fandomEnabled" data-lock>同人作品人物联网搜索</label>
-          <div class="studio-stack" data-field="fandomWorks" hidden>
-            <p class="studio-note">按当前角色卡或群聊保存。搜索使用上方的视觉提示词 API，需接口和模型都支持联网。</p>
-            ${Object.entries(FANDOM_WORK_TYPES).map(([type,label])=>`
-              <label class="studio-check"><input type="checkbox" data-fandom-type="${type}" data-lock>${label}</label>
-              <div class="studio-card studio-stack" data-fandom-work="${type}" hidden>
-                <label>作品名称（必填）<input data-fandom-value="title" aria-required="true" maxlength="100" autocomplete="off" data-lock></label>
-                <label>同人作品链接（选填）<input data-fandom-value="url" type="url" maxlength="500" autocomplete="off" data-lock></label>
-                <label>同人作品人物（选填）<input data-fandom-value="characters" maxlength="400" placeholder="多个人物可用顿号分隔" data-lock></label>
-              </div>`).join('')}
-            <p class="studio-note" data-field="fandomConnectionStatus" role="status" hidden></p>
-          </div>
+        <p class="studio-note">要指定原作人物，打开创作页的「本项目人物来源」，填写你核实过的外貌与出处。</p>
           <label>读取多少前文<select data-field="contextCount" aria-label="前文范围" data-lock><option value="0">只读取目标楼层</option><option value="2">附带前两条 AI 回复作背景</option></select></label>
           <label class="studio-check"><input type="checkbox" data-field="useArchive" data-lock>有资料时参考 AVS 角色档案</label>
       </details>

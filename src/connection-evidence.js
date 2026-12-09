@@ -1,5 +1,4 @@
 import {supportsHostWorldInfo} from './host-world-info.js';
-import {baiBaiReadBridge} from './external-memory.js';
 
 const probePrefix='avs-illustration-studio:diagnostic-probe:';
 const row=(id,label,state,source,note)=>({id,label,state,source,note});
@@ -42,18 +41,13 @@ function publicHostEvidence(host) {
         const core=host.__AVS_V4_BRIDGE__;
         return typeof core?.fullInspector==='function'&&typeof core?.wardrobeDetail==='function';
     });
-    const reader=isExposed(()=>baiBaiReadBridge(host));
     return [
         row('sillytavern','酒馆公开上下文',st,'SillyTavern.getContext',st==='available'?'公开接口已返回上下文。':
             st==='unavailable'?'当前页面没有提供公开接口。':'接口存在，当前尚未返回可用上下文。'),
         row('world-info','世界书激活事件',world?'available':context?'unavailable':'unconfirmed','酒馆公开事件目录',
             world?'可订阅当前会话的激活事件。':'当前无法核实激活事件桥。没有扫描正文。'),
         row('archive-core','AVS 档案读取桥',archive?'available':'unavailable','AVS V4 档案公开只读方法',
-            archive?'档案详情和衣橱方法可用。本次只核对方法。':'当前页面缺少档案详情或衣橱读取方法。'),
-        row('baibaibook','柏宝书读取桥',reader?'available':'unavailable','STBaiBaiBook 公开 API v1',
-            reader?'楼层及快照方法已出现。本次未读取楼层。':'当前页面缺少匹配的只读 API v1。'),
-        row('additional-hosts','TT／Sifang／助手专属桥','unconfirmed','当前 AVS 已适配的公开接口',
-            '专属接口和实机行为未核实。兼容的 SillyTavern 公开上下文结果独立显示。')
+            archive?'档案详情和衣橱方法可用。本次只核对方法。':'当前页面缺少档案详情或衣橱读取方法。')
     ];
 }
 

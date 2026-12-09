@@ -1,4 +1,4 @@
-export function artReviewMarkup(prefix,{pose=true}={}){return `<details class="studio-card studio-stack"><summary>检查成图与局部返工</summary><p class="studio-note">视觉模型给出可核对的问题与修复建议；检查不会自动重画。</p><button type="button" data-field="${prefix}Review" data-lock>检查当前成图 · 不生图</button>${pose?`<button type="button" data-field="${prefix}PoseStudy" data-lock>姿势观察与局部复核</button>`:''}<div class="studio-stack" data-field="${prefix}ReviewResult" role="status"></div></details>`;}
+export function artReviewMarkup(prefix,{pose=true}={}){return `<details class="studio-card studio-stack"><summary>检查图片</summary><p class="studio-note">看图模型会指出问题和可改之处。</p><div class="studio-actions"><button type="button" data-field="${prefix}Review" data-lock>检查这张图</button>${pose?`<button type="button" data-field="${prefix}PoseStudy" data-lock>看姿势和局部</button>`:''}</div><div class="studio-stack" data-field="${prefix}ReviewResult" role="status"></div></details>`;}
 export function normalizeArtReview(raw){
     if(!Array.isArray(raw?.issues)||raw.issues.length>20)throw Error('审图模型未返回有效问题清单。');
     return {summary:typeof raw.summary==='string'?raw.summary:'',issues:raw.issues.map(issue=>{

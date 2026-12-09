@@ -35,7 +35,7 @@ export function createMaterialCatalogue({library,providers=[],crypto=globalThis.
         const rows=await library.listResources(),errors=[];
         const normalized=rows.filter(row=>!isRetiredBundledMaterial(row)).map(row=>({...row,category:category(row),
             imageStatus:hasPixels(row)?'available':row.payload?.originRef?'unresolved':'text-only',sourceLabel:'本机素材'}));
-        for(const provider of availableProviders.values())try{const entries=await provider.list();if(!Array.isArray(entries))throw Error('没有返回素材列表');for(const row of entries){if(!row?.id||!row.name)continue;const id='provider:'+provider.id+':'+row.id,existing=normalized.find(item=>item.id===id),next={...row,id,category:category(row),kind:row.kind??'material',imageStatus:row.imageStatus??(row.previewUrl||materialImages(row).length?'available':'unresolved'),sourceLabel:provider.label,originRef:{provider:provider.id,id:row.id},payload:{...(row.payload??{}),originRef:{provider:provider.id,id:row.id}}};if(existing)Object.assign(existing,{...next,favorite:existing.favorite});else normalized.push(next);}}catch(error){errors.push(provider.label+'：'+error.message);}
+        for(const provider of availableProviders.values())try{const entries=await provider.list();if(!Array.isArray(entries))throw Error('没有返回素材列表');for(const row of entries){if(!row?.id||!row.name)continue;const id='provider:'+provider.id+':'+row.id,existing=normalized.find(item=>item.id===id),next={...row,id,category:category(row),kind:row.kind??'material',imageStatus:row.imageStatus??(hasPixels(row)?'available':'unresolved'),sourceLabel:provider.label,originRef:{provider:provider.id,id:row.id},payload:{...(row.payload??{}),originRef:{provider:provider.id,id:row.id}}};if(existing)Object.assign(existing,{...next,favorite:existing.favorite});else normalized.push(next);}}catch(error){errors.push(provider.label+'：'+error.message);}
         const filtered=filterMaterials(normalized,filter),categories=Object.fromEntries(Object.keys(MATERIAL_CATEGORIES).map(key=>[key,normalized.filter(row=>category(row)===key&&row.imageStatus==='available').length]));
         return {rows:filtered,total:normalized.length,categories,errors};
     }
@@ -53,9 +53,9 @@ export function createMaterialCatalogue({library,providers=[],crypto=globalThis.
     }
     async function previewBlob(row,{signal}={}){
         if(isRetiredBundledMaterial(row))return null;
-        const existing=materialImages(row)[0]?.blob;if(existing)return existing;if(row.previewUrl)return {url:row.previewUrl};if(row.imageStatus==='text-only')return null;
+        const existing=materialImages(row)[0]?.blob;if(existing)return existing;if(row.imageStatus==='text-only')return null;
         const origin=row.originRef??row.payload?.originRef,provider=availableProviders.get(origin?.provider);
-        if(provider?.previewBlob)return provider.previewBlob(origin.id,{signal});
+        if(provider?.previewBlob){const blob=await provider.previewBlob(origin.id,{signal});return blob instanceof Blob?blob:null;}
         const actual=await materialize(row,{signal});return materialImages(actual)[0]?.blob??null;
     }
     return {list,materialize,previewBlob};

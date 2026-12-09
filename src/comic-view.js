@@ -302,13 +302,13 @@ export function createComicView({host,field,library,isActive,busy,sceneSelection
         const left = record.panels.filter(p=>!p.imageId||p.artNeedsUpdate).length,batchLeft=pendingIndices(target).length;
         if(tool.mode)tool.mode.value=record.sourceMode??'panels';
         sourceToolVisibility();
-        if(tool.note)tool.note.textContent=target.local?'已有图片可以直接排字和导出，不需要生图连接。原图、对白与版式分别保存。':'先生成分镜，再审阅每格提示词。改对白和版式只重新排版。';
+        if(tool.note)tool.note.textContent=target.local?'已导入的图可直接排版和导出。':'先做分镜，再审阅提示词。改对白只会更新排版。';
         syncEffectControls();
         if(tool.bookTools)tool.bookTools.hidden=(record.sourceMode??'panels')!=='panels';
         if(tool.startBook)tool.startBook.hidden=!!record.longForm;
         if(tool.batchFrom)tool.batchFrom.value=String(drawRangeFor(target).fromPage);
         if(tool.batchTo)tool.batchTo.value=String(drawRangeFor(target).toPage);
-        if(tool.bookSummary)tool.bookSummary.textContent=record.longForm?'本书 '+record.pages+' 页／'+record.panels.length+' 格；本批最多生成12个待画格。已完成图片和文字保留。':'先点“保留当前分镜为长篇项目”，再选择后续正文。每次追加最多12格，确认后接在旧页后面。';
+        if(tool.bookSummary)tool.bookSummary.textContent=record.longForm?'已有 '+record.pages+' 页、'+record.panels.length+' 格。':'保存当前分镜后，可以选新正文继续画。每批最多 12 格。';
         if(tool.baked)tool.baked.checked=!!current.textBaked;
         if(tool.empty)tool.empty.checked=!!current.empty;
         if(tool.confirmContinuity)tool.confirmContinuity.checked=!!current.continuityConfirmed;
@@ -319,13 +319,23 @@ export function createComicView({host,field,library,isActive,busy,sceneSelection
         if(tool.avoid)tool.avoid.value=current.letteringAvoid?.map(box=>box.join(',')).join('\n')??'';
         if(target.local)field('comicSource').textContent=COMIC_SOURCE_MODES[record.sourceMode]||'导入漫画项目';
         else if(record.longForm){try{const source=sceneSelection();field('comicSource').textContent='长篇项目 · '+record.pages+'页；下一批使用当前选择的第 '+source.index+' 楼正文。';}catch{field('comicSource').textContent='长篇项目 · '+record.pages+'页；请先确认本次正文片段，再追加分镜。';}}
-        field('comicTitle').textContent = record.title || '漫画分镜';
-        if(field('comicAdaptation'))field('comicAdaptation').textContent=record.adaptation??'';
+        field('comicTitle').textContent = '漫画分镜';
+        if(field('comicAdaptation')){
+            field('comicAdaptation').textContent=record.adaptation??'';
+            field('comicAdaptationBox').hidden=!record.adaptation;
+        }
         const visiblePanels=record.longForm?record.panels.slice(target.page*specOf(record).cells.length,(target.page+1)*specOf(record).cells.length):record.panels;
         if(field('comicStoryboard'))field('comicStoryboard').replaceChildren(...visiblePanels.map(panel=>{
             const index=record.panels.indexOf(panel);
-            const button=document.createElement('button');button.type='button';button.textContent=(index+1)+' · '+(panel.beat||panel.scene.shot?.framing||'画面')+'\n'+panel.scene.sourceQuote;
-            button.onclick=()=>{target.page=Math.floor(index/specOf(record).cells.length);target.panel=panel.id;render(target);};return button;
+            const button=document.createElement('button');
+            const title=document.createElement('strong'),quote=document.createElement('span');
+            button.type='button';button.setAttribute('aria-pressed',String(current.id===panel.id));
+            title.textContent='第 '+(index+1)+' 格 · '+(panel.imageId?'已放图':'待画');
+            quote.textContent=panel.scene.sourceQuote || panel.scene.base;
+            button.append(title,quote);
+            button.onclick=()=>{target.page=Math.floor(index/specOf(record).cells.length);target.panel=panel.id;render(target);
+                field('comicStoryboard').querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});};
+            return button;
         }));
         field('comicWorkStatus').textContent = (target.local?'已放图 ':'已画 ') + done + ' / ' + record.panels.length + ' 格'
             + (record.longForm?' · 本批第 '+drawRangeFor(target).fromPage+'—'+drawRangeFor(target).toPage+' 页':'')
@@ -641,9 +651,9 @@ export function createComicView({host,field,library,isActive,busy,sceneSelection
                     pending.task=task;
                     const id=pending.pictureId??uniqueId(),artistSchedule=artistSettlement(pending.artistDecision,id);
                     const options={...optionsFor(index)};let staged=false;
-                    if(stageReturnedPanel&&target.record.historyId)options.stageReturned=async blob=>{
+                    if(stageReturnedPanel&&target.record.historyId)options.stageReturned=async (blob,originReceipt)=>{
                         staged=await stageReturnedPanel(id,options.scope||scope(),blob,
-                            {historyId:target.record.historyId,panelId:panel.id,revision:target.revision},artistSchedule);
+                            {historyId:target.record.historyId,panelId:panel.id,revision:target.revision},artistSchedule,originReceipt);
                     };
                     const attempt=()=>renderImage({...panel,scene},spec.cells[index%spec.cells.length],index,options,next,pending);
                     const {blob,generation} = artistSchedule?await attempt():await recoverPhase(next,{valid,retry:finish,label:'按已有分镜重试第 '+(index+1)+' 格',attempt});
@@ -768,16 +778,23 @@ export function createComicView({host,field,library,isActive,busy,sceneSelection
     function localPointer(){return 'avs-comic-local-project-v3:'+scope();}
     function rememberProject(key){try{host.localStorage?.setItem(localPointer(),key);}catch{/* A project remains in IndexedDB even without this convenience pointer. */}}
     function forgetProject(){try{host.localStorage?.removeItem(localPointer());}catch{}}
-    async function openProject(key) {
+    async function openProject(key,expected) {
         const stored=await library.getComic(key);
         if(!stored)return false;
+        if(expected){
+            if(!expected.valid()||!expected.scope||expected.scope!==scope()||stored.scope!==expected.scope||
+                stored.historyId!==expected.historyId)throw Error('原漫画所属的聊天或项目版本已改变，当前作品保留。');
+            expected.show();
+        }
         if(stored.scope&&scope()&&stored.scope!==scope())throw Error('这份漫画属于另一个聊天，请先进入对应聊天。');
         let source;
         if(stored.longForm&&stored.anchorSource)source=stored.anchorSource;
         else if((stored.sourceMode??'panels')==='panels')try{const current=sceneSelection();if(comicSourceKey(current)===key)source=current;}catch{}
         const local=!source;
+        const page=Math.min(Math.max(0,expected?.page??0),Math.max(0,stored.pages-1));
+        const first=page*specOf(stored).cells.length;
         session={key,source:source??{key,text:'',visualText:'',index:null,localComic:true},scope:stored.scope||scope(),local,
-            record:stored,revision:stored.revision??0,pending:new Map(),write:Promise.resolve(),page:0,panel:stored.panels[0]?.id,loading:false};
+            record:stored,revision:stored.revision??0,pending:new Map(),write:Promise.resolve(),page,panel:stored.panels[first]?.id,loading:false};
         if(local||stored.longForm)rememberProject(key);else forgetProject();readVersion++;render(session);return true;
     }
     async function checkImageFiles(images,foreground=new Set()) {
@@ -895,13 +912,13 @@ export function createComicView({host,field,library,isActive,busy,sceneSelection
         pending.task=task;stage(task?'取回整页漫画结果':'等待整页漫画 · 1张');
         const imageId=uniqueId(),historyId=uniqueId(),panelId=uniqueId();
         let staged=false;
-        const stageReturned=stageReturnedPanel?async blob=>{
-            staged=await stageReturnedPanel(imageId,target.scope||options.scope||scope(),blob,{historyId,panelId,revision:0});
+        const stageReturned=stageReturnedPanel?async (blob,originReceipt)=>{
+            staged=await stageReturnedPanel(imageId,target.scope||options.scope||scope(),blob,{historyId,panelId,revision:0},undefined,originReceipt);
         }:undefined;
         const result=await recoverPhase(nextSignal,{valid,retry:finish,label:'继续已确认的整页漫画',
             attempt:()=>renderImage(panel,[0,0,1,1],0,{...options,stageReturned},nextSignal,pending)});
         // A successful result is a derivative; the source panels and their previous art are retained.
-        const next={documentVersion:3,projectVersion:4,sourceMode:'whole-page',layout:'page',pages:1,renderEffects:comicPageEffects(record,page),
+        const next={documentVersion:3,projectVersion:4,sourceMode:'whole-page',layout:'page',pages:1,draftId:record.draftId,renderEffects:comicPageEffects(record,page),
             title:(record.title||'漫画')+' · 第'+(page+1)+'页整页版',readingDirection:record.readingDirection??'rtl',letterFlow:record.letterFlow??'vertical',letteringStyle:record.letteringStyle??'manga',
             historyId,scope:target.scope||options.scope||scope(),cardKey:record.cardKey||options.cardKey,
             derivedFrom:{historyId:record.historyId,page,sourceKey:target.key},originSource:structuredClone(pageSource),
@@ -1048,16 +1065,16 @@ export function createComicView({host,field,library,isActive,busy,sceneSelection
         fileInput('导入漫画项目','importProject','.json,application/json',false,async files=>importProject(await files[0].text()),utilityActions);
         const button=(title,key,handler,parent=actions)=>{const control=document.createElement('button');control.type='button';control.dataset.lock='';control.textContent=title;tool[key]=control;
             control.onclick=()=>{try{const work=handler();work?.catch?.(error=>status(error.message,'warning'));}catch(error){status(error.message,'warning');}};parent.append(control);return control;};
-        tool.bookTools=document.createElement('details');tool.bookTools.className='studio-stack';tool.bookTools.hidden=true;
-        const bookTitle=document.createElement('summary');bookTitle.textContent='长篇续作与分批';tool.bookTools.append(bookTitle);utility.append(tool.bookTools);
+        tool.bookTools=document.createElement('details');tool.bookTools.className='studio-stack studio-comic-append';tool.bookTools.hidden=true;
+        const bookTitle=document.createElement('summary');bookTitle.textContent='续画漫画';tool.bookTools.append(bookTitle);utility.append(tool.bookTools);
         tool.bookSummary=document.createElement('p');tool.bookSummary.className='studio-note';tool.bookTools.append(tool.bookSummary);
-        button('保留当前分镜为长篇项目','startBook',startLongBook,tool.bookTools);
-        const appendLabel=document.createElement('label');appendLabel.textContent='下一批追加几页（每批最多12格）';tool.appendPages=document.createElement('select');tool.appendPages.replaceChildren(new Option('1页','1'),new Option('2页','2'),new Option('3页','3'));appendLabel.append(tool.appendPages);tool.bookTools.append(appendLabel);
-        const briefLabel=document.createElement('label');briefLabel.textContent='续作要求（可留空）';tool.appendBrief=document.createElement('textarea');tool.appendBrief.rows=2;tool.appendBrief.placeholder='例如：接着当前选中的正文，补充接茶后的表情和反应镜头';briefLabel.append(tool.appendBrief);tool.bookTools.append(briefLabel);
-        button('编写下一批分镜并查看','appendBatch',()=>run(appendNextBatch),tool.bookTools);
-        const range=document.createElement('div');range.className='studio-grid';tool.bookTools.append(range);
-        for(const [key,title]of [['batchFrom','本批从第几页'],['batchTo','到第几页']]){const label=document.createElement('label');label.textContent=title;tool[key]=document.createElement('input');Object.assign(tool[key],{type:'number',min:1,step:1,value:1});label.append(tool[key]);range.append(label);}
-        button('使用这个批次（最多12个待画格）','applyBatchRange',()=>selectBatchRange({fromPage:tool.batchFrom.value,toPage:tool.batchTo.value}),tool.bookTools);
+        button('保存为长篇漫画','startBook',startLongBook,tool.bookTools);
+        const appendLabel=document.createElement('label');appendLabel.textContent='追加页数';tool.appendPages=document.createElement('select');tool.appendPages.replaceChildren(new Option('1页','1'),new Option('2页','2'),new Option('3页','3'));appendLabel.append(tool.appendPages);tool.bookTools.append(appendLabel);
+        const briefLabel=document.createElement('label');briefLabel.textContent='续画要求（可选）';tool.appendBrief=document.createElement('textarea');tool.appendBrief.rows=2;tool.appendBrief.placeholder='例如：补画接茶后的反应';briefLabel.append(tool.appendBrief);tool.bookTools.append(briefLabel);
+        button('预览新分镜','appendBatch',()=>run(appendNextBatch),tool.bookTools);
+        const range=document.createElement('div');range.className='studio-grid studio-grid-compact';tool.bookTools.append(range);
+        for(const [key,title]of [['batchFrom','起始页'],['batchTo','结束页']]){const label=document.createElement('label');label.textContent=title;tool[key]=document.createElement('input');Object.assign(tool[key],{type:'number',min:1,step:1,value:1});label.append(tool[key]);range.append(label);}
+        button('选定本批页码','applyBatchRange',()=>selectBatchRange({fromPage:tool.batchFrom.value,toPage:tool.batchTo.value}),tool.bookTools);
         button('打开已存项目','openProject',chooseLocalProject);
         button('导出可编辑项目','exportProject',exportProject,utilityActions);
         button('管理本书字体（可选）','manageFonts',openFontManager,utilityActions);

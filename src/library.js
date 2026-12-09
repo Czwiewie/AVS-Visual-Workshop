@@ -131,7 +131,7 @@ export function pictureLibrary(host, name) {
     }
     function openDatabase() {
         database ??= new Promise((resolve, reject) => {
-            const request = host.indexedDB.open(name, 9);
+            const request = host.indexedDB.open(name, 10);
             request.onupgradeneeded = () => {
                 const db = request.result;
                 if (!db.objectStoreNames.contains('images')) db.createObjectStore('images');
@@ -178,7 +178,10 @@ export function pictureLibrary(host, name) {
                     };
                 }
                 if(!db.objectStoreNames.contains('assetIndex')){
-                    db.createObjectStore('assetIndex',{keyPath:'id'}).createIndex('byDateKindId','sortKey');const index=tx.objectStore('assetIndex');
+                    db.createObjectStore('assetIndex',{keyPath:'id'}).createIndex('byDateKindId','sortKey');
+                }
+                {
+                    const index=tx.objectStore('assetIndex');
                     for(const [store,kind]of [['gallery','image'],['comicHistory','comic']]){
                         const read=tx.objectStore(store).openCursor();read.onsuccess=()=>{const cursor=read.result;if(!cursor)return;index.put(projectGalleryAsset(historyMetadata(cursor.value,kind),cursor.value,kind));cursor.continue();};
                     }
@@ -430,7 +433,7 @@ export function pictureLibrary(host, name) {
             tx.oncomplete=()=>resolve(report);tx.onabort=()=>reject(transactionErrors.get(tx)??tx.error??Error('清理失败，图库未改动。'));
         });
     }
-    async function restoreReturnedComic({comic,scope,imageId,blob,gpt,artistSchedule}) {
+    async function restoreReturnedComic({comic,scope,imageId,blob,gpt,artistSchedule,originReceipt}) {
         if(comic.recognizeOnly===true){
             const history=await getRecord('comicHistory',comic.historyId);
             if(history?.record?.scope!==scope)return false;
@@ -452,33 +455,11 @@ export function pictureLibrary(host, name) {
         if(record.revision!==comic.revision)return false;
         const panels=record.panels.map(row=>row.id===comic.panelId?{...row,imageId,artNeedsUpdate:false,
             previousImageId:row.imageId,previousGeneration:row.generation,previousLetterAreas:row.letterAreas,
-            letterAreas:undefined,generation:artistSchedule?{artistSchedule}:normalizeGptImageRecord(gpt)}:row);
+            letterAreas:undefined,generation:{...normalizeGptImageRecord(gpt),...(artistSchedule&&{artistSchedule}),...(originReceipt&&{originReceipt})}}:row);
         try {
             await commitComic(key,{...record,panels,retentionManaged:false},record.revision,[[imageId,blob]]);
             return true;
         }catch(error){if(error.comicConflict)return false;throw error;}
-    }
-    async function applyAssetMerge({records={},deletions={},expectedRevision,changeEvents=[]}={}){
-        if(!Number.isSafeInteger(expectedRevision)||expectedRevision<0)throw Error('请先预览资产合并，并保留本机图库版本。');
-        const clean=validateLibraryRecords(records),remove={};let deletionCount=0;
-        for(const [name,keys]of Object.entries(deletions)){
-            if(!LIBRARY_STORES.includes(name)||!Array.isArray(keys))throw Error('资产删除计划包含不支持的数据表。');
-            const seen=new Set();remove[name]=keys.map(key=>{const encoded=libraryKey(key);if(seen.has(encoded)||++deletionCount>100000)throw Error('资产删除计划重复或过大。');seen.add(encoded);if((clean[name]??[]).some(row=>libraryKey(row.key)===encoded))throw Error('同一资产不能同时写入和删除。');return key;});
-        }
-        if(!Array.isArray(changeEvents)||changeEvents.length>100000)throw Error('资产变更记录无效。');
-        const events=validateLibraryRecords({changeLog:changeEvents.map(value=>({key:value?.id,value}))}).changeLog;
-        const db=await openDatabase();return new Promise((resolve,reject)=>{
-            const tx=db.transaction([...LIBRARY_STORES,'assetState','assetIndex'],'readwrite');let conflict;
-            const report={written:0,deleted:0,revision:expectedRevision+1};
-            const read=tx.objectStore('assetState').get('revision');read.onsuccess=()=>{try{
-                if((Number(read.result)||0)!==expectedRevision){conflict=Object.assign(Error('图库在预览后已有新变化，资产合并已停止，请重新预览。'),{assetConflict:true});tx.abort();return;}
-                for(const [name,rows]of Object.entries(clean)){const store=indexedStore(tx,name);for(const row of rows){if(store.keyPath)store.put(row.value);else store.put(row.value,row.key);report.written++;}}
-                for(const [name,keys]of Object.entries(remove)){const store=indexedStore(tx,name);for(const key of keys){store.delete(key);report.deleted++;}}
-                for(const row of events)tx.objectStore('changeLog').put(row.value);
-                tx.objectStore('assetState').put(report.revision,'revision');
-            }catch(error){conflict=error;tx.abort();}};
-            tx.oncomplete=()=>resolve(report);tx.onabort=()=>reject(conflict??transactionErrors.get(tx)??tx.error??Error('资产合并未完成，图库保持原样。'));
-        });
     }
     async function queryAssetPage({cursor,limit=18,filters={},anchor}={}){
         if(!Number.isSafeInteger(limit)||limit<1||limit>48)throw Error('图库每页请使用1—48项。');
@@ -541,7 +522,7 @@ export function pictureLibrary(host, name) {
         return {blob,metadata:projectGalleryAsset(historyMetadata(row,kind),row,kind)};
     }
     const api={
-        queryAssetPage,getAssetFacets,getAssetPreview,applyAssetMerge,
+        queryAssetPage,getAssetFacets,getAssetPreview,
         getAssetRecord:(kind,id)=>{if(!['image','comic'].includes(kind)||typeof id!=='string'||!id)throw Error('请先选择作品。');return getRecord(kind==='comic'?'comicHistory':'gallery',id);},
         revision:async()=>Number(await getRecord('assetState','revision'))||0,
         registerAssetReferenceProvider(name,provider){if(typeof name!=='string'||!name||typeof provider!=='function')throw Error('资料引用检查器无效。');referenceProviders.set(name,provider);return()=>referenceProviders.delete(name);},
@@ -558,7 +539,7 @@ export function pictureLibrary(host, name) {
                         const key=cursor.primaryKey,value=cursor.value;
                         if(name==='comics'){
                             const decoded=decodedSource({sourceKey:key},'comic');
-                            rows.push({key,kind:'comic',scope:value.scope??(decoded?JSON.stringify(decoded):''),title:String(value.title??'漫画项目'),characterId:'',updatedAt:value.historyAt??value.updatedAt??0});
+                            rows.push({key,kind:'comic',scope:value.scope??(decoded?JSON.stringify(decoded):''),title:String(value.title??'漫画项目'),pages:value.pages,characterId:'',updatedAt:value.historyAt??value.updatedAt??0});
                         }else{
                             let parts=[];try{parts=JSON.parse(key);}catch{}
                             const title=String(value.title??value.name??value.characterName??value.draft?.design?.brief?.slice(0,36)??'').trim()||'海报项目';
@@ -794,7 +775,7 @@ export function pictureLibrary(host, name) {
     // Every public write shares one lock across tabs. A restore can hold that lock
     // across its formal-archive, resources and configuration phases using the raw
     // facade below, without recursively waiting for its own navigator lock.
-    const writes=new Set(['removePosterProject','commitPosterProject','commitComic','restoreReturnedComic','renameComic','clearComicPage','dropComic','add','finishReturnedImage','setFavorite','markInserted','cleanupHistory','putStyleImages','drop','renameImage','putIdentityImage','dropIdentityImage','putStyleImage','removeStyleImage','importRecords','putResource','putResources','removeResource','undoLastRestore','applyAssetMerge']);
+    const writes=new Set(['removePosterProject','commitPosterProject','commitComic','restoreReturnedComic','renameComic','clearComicPage','dropComic','add','finishReturnedImage','setFavorite','markInserted','cleanupHistory','putStyleImages','drop','renameImage','putIdentityImage','dropIdentityImage','putStyleImage','removeStyleImage','importRecords','putResource','putResources','removeResource','undoLastRestore']);
     const locked={...api};
     for(const key of writes)locked[key]=(...args)=>exclusive(()=>api[key](...args));
     locked.cleanupOrphanComicArt=options=>options?.dryRun===false?exclusive(()=>api.cleanupOrphanComicArt(options)):api.cleanupOrphanComicArt(options);

@@ -18,7 +18,7 @@ const CSS=`.avs-gallery-browser{--gb-line:var(--avs-theme-line,#d7e7f1);box-sizi
 export function createGalleryBrowser(host,{library,getScope=()=>'',getCardKey=()=>'',getCardScope=()=>'',onOpenImage,onOpenComic,thumbnail=blob=>galleryThumbnail(host,blob),pageSize=18,memory}={}){
     const D=host.document;let dialog,style,observer,disposed=false,epoch=0,currentPage,previous=[],cursor=null,opening=false,activeDecodes=0,queue=[],timer,returnFocus,limitedFacets=false;
     const slots=new Map(),urls=new Set();
-    let memoryScope,anchor='',restoringPosition=false;
+    let draftFilter,memoryScope,anchor='',restoringPosition=false;
     const stats={pages:0,previewReads:0,decoded:0,activeDecodes:0,peakDecodes:0,activeUrls:0,peakUrls:0};
     const q=selector=>dialog.querySelector(selector);
     const say=(message,error=false)=>{if(dialog){q('[data-gb-status]').textContent=message;q('[data-gb-status]').dataset.error=String(error);}};
@@ -36,10 +36,14 @@ export function createGalleryBrowser(host,{library,getScope=()=>'',getCardKey=()
         memory.write(memoryScope,'assets',{filter,anchor:transient?'':anchor||visible?.dataset.assetId||currentPage?.rows?.[0]?.id,top:transient?0:scroll.scrollTop});
     }
     function close(){if(!dialog?.open)return;remember();memoryScope=undefined;restoringPosition=false;epoch++;host.clearTimeout(timer);release();dialog.close();returnFocus?.focus?.();}
-    function scopeFilter(){const mode=q('[data-gb-scope]').value;if(mode==='chat'){const scope=getScope();if(!scope)throw Error('先打开已保存的聊天，再按当前聊天筛选。');return {scope};}if(mode==='card'){const cardKey=getCardKey(),cardScope=getCardScope();if(!cardKey&&!cardScope)throw Error('当前角色卡没有稳定标识，不能用同名名称代替。');return cardKey?{cardKey}:{cardScope};}return mode==='unassigned'?{unassigned:true}:{};}
+    function scopeFilter(){if(draftFilter){
+            if(draftFilter.scope!==getScope())throw Error('已切换聊天，请回到原聊天查看这次创作。');
+            return {scope:draftFilter.scope,draftId:draftFilter.id};
+        }
+        const mode=q('[data-gb-scope]').value;if(mode==='chat'){const scope=getScope();if(!scope)throw Error('先打开已保存的聊天，再按当前聊天筛选。');return {scope};}if(mode==='card'){const cardKey=getCardKey(),cardScope=getCardScope();if(!cardKey&&!cardScope)throw Error('当前角色卡没有稳定标识，不能用同名名称代替。');return cardKey?{cardKey}:{cardScope};}return mode==='unassigned'?{unassigned:true}:{};}
     function filters(){const filter={...scopeFilter(),query:q('[data-gb-query]').value,mode:q('[data-gb-mode]').value,favorite:q('[data-gb-favorite]').checked};for(const key of ['characterId','model','styleName','artistId','outfitId'])filter[key]=q('[data-gb-filter="'+key+'"]').value;
         const from=q('[data-gb-from]').value,to=q('[data-gb-to]').value;if(from)filter.from=new Date(from+'T00:00:00').getTime();if(to)filter.to=new Date(to+'T23:59:59.999').getTime();return filter;}
-    async function openAsset(row){if(opening)return;opening=true;const token=epoch;try{const record=await library.getAssetRecord(row.kind,row.resourceId);if(disposed||token!==epoch||!dialog.open)return;if(!record)throw Error('这份作品已被移除，请刷新结果。');const callback=row.kind==='comic'?onOpenComic:onOpenImage;if(typeof callback!=='function')throw Error('当前页面没有接入这类作品详情。');anchor=row.id;close();await callback(record);}catch(error){say(error.message,true);}finally{opening=false;}}
+    async function openAsset(row){if(opening)return;opening=true;const token=epoch;try{const record=await library.getAssetRecord(row.kind,row.resourceId);if(disposed||token!==epoch||!dialog.open)return;if(draftFilter&&(getScope()!==draftFilter.scope||row.draftId!==draftFilter.id||row.scope!==draftFilter.scope))throw Error('聊天或作品关联已改变，请重新打开。');if(!record)throw Error('这份作品已被移除，请刷新结果。');const callback=row.kind==='comic'?onOpenComic:onOpenImage;if(typeof callback!=='function')throw Error('当前页面没有接入这类作品详情。');anchor=row.id;close();await callback(record);}catch(error){say(error.message,true);}finally{opening=false;}}
     function pump(){while(activeDecodes<2&&queue.length){const slot=queue.shift();slot.queued=false;if(!slot.visible||slot.loaded||slot.pending||slot.epoch!==epoch)continue;slot.pending=true;const token=slot.token,operationEpoch=epoch;activeDecodes++;stats.activeDecodes=activeDecodes;stats.peakDecodes=Math.max(stats.peakDecodes,activeDecodes);
             void(async()=>{try{stats.previewReads++;const {blob}=await library.getAssetPreview(slot.row.kind,slot.row.resourceId);if(operationEpoch!==epoch||token!==slot.token||!slot.visible)return;const preview=await thumbnail(blob);stats.decoded++;if(operationEpoch!==epoch||token!==slot.token||!slot.visible)return;
                 if(urls.size>=12){const oldest=[...slots.values()].find(value=>value.url&&value!==slot);if(oldest)revoke(oldest);}
@@ -47,7 +51,7 @@ export function createGalleryBrowser(host,{library,getScope=()=>'',getCardKey=()
             }catch(error){if(operationEpoch===epoch&&token===slot.token){slot.placeholder.textContent=error.message;slot.placeholder.hidden=false;}}finally{slot.pending=false;activeDecodes--;stats.activeDecodes=activeDecodes;if(slot.visible&&!slot.loaded&&slot.epoch===epoch&&token!==slot.token){slot.queued=true;queue.push(slot);}pump();}})();
         }}
     function enqueue(slot){if(slot.queued||slot.pending||slot.loaded)return;slot.queued=true;queue.push(slot);pump();}
-    function render(rows){release();const grid=q('[data-gb-grid]');grid.replaceChildren();if(!rows.length){const empty=D.createElement('p');empty.className='gb-empty';empty.textContent='没有符合条件的作品。可以换筛选条件；未归属作品可单独查看。';grid.append(empty);return;}
+    function render(rows){release();const grid=q('[data-gb-grid]');grid.replaceChildren();if(!rows.length){const empty=D.createElement('p');empty.className='gb-empty';empty.textContent=draftFilter?'本次创作还没有匹配的已保存作品。旧作品可从作品库查找。':'没有符合条件的作品。可以换筛选条件；未归属作品可单独查看。';grid.append(empty);return;}
         if(host.IntersectionObserver)observer=new host.IntersectionObserver(entries=>{for(const entry of entries){const slot=slots.get(entry.target);if(!slot)continue;slot.visible=entry.isIntersecting;if(slot.visible)enqueue(slot);else revoke(slot);}}, {root:q('.gb-scroll'),rootMargin:'80px 0px',threshold:.01});
         for(const row of rows){const card=D.createElement('article');card.className='gb-card';card.dataset.assetId=row.id;const button=D.createElement('button');button.type='button';button.setAttribute('aria-label','打开作品：'+row.title);const cover=D.createElement('span');cover.className='gb-cover';const image=D.createElement('img');image.alt=row.title;image.hidden=true;const placeholder=D.createElement('span');placeholder.className='gb-placeholder';placeholder.textContent=observer?'滚动到此处时载入缩略图':'点击载入缩略图';cover.append(image,placeholder);const label=D.createElement('span');label.className='gb-label';const title=D.createElement('strong');title.textContent=(row.favorite?'★ ':'')+row.title;const detail=D.createElement('small');detail.textContent=[{illustration:'插画',poster:'海报',comic:'漫画'}[row.mode],row.model,row.styleName].filter(Boolean).join(' · ');const scope=D.createElement('small');scope.textContent=(row.scope?'已归属聊天':'未归属')+' · '+(row.date?new Date(row.date).toLocaleDateString():'旧版日期未记录');label.append(title,detail,scope);button.append(cover,label);card.append(button);grid.append(card);const slot={row,card,image,placeholder,epoch,token:0,visible:false,pending:false,queued:false,loaded:false,url:null};slots.set(card,slot);
             button.onclick=()=>{if(!observer&&!slot.loaded){slot.visible=true;enqueue(slot);return;}void openAsset(row);};if(observer)observer.observe(card);
@@ -57,6 +61,7 @@ export function createGalleryBrowser(host,{library,getScope=()=>'',getCardKey=()
         try{let invalidFacet=false;
             if(facets){const choices=await library.getAssetFacets({filters:scopeFilter()});if(token!==epoch)return;limitedFacets=choices.limited;for(const [key,group,label]of [['characterId','characters','全部角色'],['model','models','全部模型'],['styleName','styles','全部画风'],['artistId','artists','全部画师串'],['outfitId','outfits','全部套装']]){const select=q('[data-gb-filter="'+key+'"]'),value=restore?(restore.filter?.[key]??''):select.value;select.replaceChildren(new host.Option(label,''),...choices[group].map(row=>new host.Option(row.label+' · '+row.id.slice(-12),row.id)));if([...select.options].some(option=>option.value===value))select.value=value;else if(value&&restore)invalidFacet=true;}}
             const page=await library.queryAssetPage({cursor,limit:pageSize,filters:filters(),anchor:invalidFacet?undefined:restore?.anchor});if(token!==epoch)return;
+            if(draftFilter&&draftFilter.scope!==getScope())throw Error('已切换聊天，请重新打开本次作品。');
             if(page.foundAnchor){cursor=page.cursor;previous=page.previousCursors;anchor=restore.anchor;}
             currentPage=page;stats.pages++;render(page.rows);q('[data-gb-prev]').disabled=!previous.length;q('[data-gb-next]').disabled=!page.more;q('[data-gb-page]').textContent='第 '+(previous.length+1)+' 页 · '+page.rows.length+' 项';say('仅为可见卡片读取缩略图。打开作品后使用原有详情和编辑功能。'+(limitedFacets?' 筛选选项每类先列200项，可用关键词进一步定位。':''));
             if(restore){const scroll=q('.gb-scroll'),card=[...q('[data-gb-grid]').children].find(node=>node.dataset.assetId===anchor&&page.foundAnchor);
@@ -73,8 +78,12 @@ export function createGalleryBrowser(host,{library,getScope=()=>'',getCardKey=()
     }
     return {async open(options={}){
         if(disposed)throw Error('图库已关闭。');ensure();returnFocus=D.activeElement;
-        memoryScope=memory?getScope():'';anchor='';restoringPosition=true;
-        const state=memory?.read(memoryScope,'assets'),filter=pageFilter('assets',{...state?.filter,scope:options.scopeMode??state?.filter.scope,mode:options.mode??state?.filter.mode});
+        draftFilter=options.draft;
+        if(draftFilter&&(!draftFilter.id||!draftFilter.scope||draftFilter.scope!==getScope()))throw Error('创作所属聊天已改变。');
+        q('h2').textContent=draftFilter?'本次创作的作品':'作品图库';
+        q('[data-gb-scope]').disabled=!!draftFilter;
+        memoryScope=!draftFilter&&memory?getScope():'';anchor='';restoringPosition=true;
+        const state=memoryScope?memory.read(memoryScope,'assets'):undefined,filter=pageFilter('assets',{...state?.filter,scope:draftFilter?'chat':options.scopeMode??state?.filter.scope,mode:options.mode??state?.filter.mode});
         const restore=options.scopeMode||options.mode!==undefined?{filter}:{...state,filter};
         q('[data-gb-scope]').value=filter.scope;q('[data-gb-mode]').value=filter.mode;q('[data-gb-favorite]').checked=filter.favorite;
         q('[data-gb-query]').value='';for(const key of ['from','to'])q('[data-gb-'+key+']').value=filter[key];

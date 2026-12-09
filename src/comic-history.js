@@ -1,7 +1,7 @@
 import {comicSpec, drawComicPage, comicPageAsset, comicPageBlob} from './comics.js';
 import {sourceAt} from './scene.js';
 
-export function createComicHistory({host,field,library,confirm,download,writeDetails,changed,insert,openExcerpt,context,historyFilter=()=>({}),pageMemory}) {
+export function createComicHistory({host,field,library,confirm,download,writeDetails,showOrigin,openProject,changed,insert,openExcerpt,context,historyFilter=()=>({}),pageMemory}) {
     const {document,Option,URL} = host;
     const limit = 24;
     const covers = [];
@@ -23,6 +23,16 @@ export function createComicHistory({host,field,library,confirm,download,writeDet
         field('comicHistoryParams').replaceChildren();
         const prompt = field('comicHistoryPrompt');
         const data = previous ? panel?.previousGeneration : panel?.generation;
+        if(showOrigin){
+            const saved=current,scope=saved.record.scope??'';
+            const source=panel?.sourceSnapshot??saved.record.anchorSource??saved.record.originSource;
+            const pictureId=previous?panel?.previousImageId:panel?.imageId;
+            const record={...data,scope,id:pictureId,draftId:saved.record.draftId,
+                ...(data?.requestPlan?{}:{requestPlan:previous?panel?.previousScene:panel?.scene})};
+            showOrigin(field('comicHistoryOrigin'),pictureId?record:undefined,scope,source,
+                ()=>modal().open&&current===saved&&panelRange().panels[Number(field('comicHistoryPanel').value)]===panel&&
+                    (field('comicHistoryVersion').value==='previous')===previous);
+        }
         if (!panel?.imageId) prompt.textContent = '这格还没有生成。';
         else if (!data) prompt.textContent = '这格由旧版生成，当时没有保存实际生图请求。\n\n分镜画面描述\n'+(panel.scene?.base ?? '—');
         else writeDetails(data,field('comicHistoryParams'),prompt);
@@ -185,6 +195,10 @@ export function createComicHistory({host,field,library,confirm,download,writeDet
             if(modal().open)status(favorite?'已收藏这部漫画。':'已取消收藏。');
         });
         field('comicHistoryPage').onchange = () => { page=Number(field('comicHistoryPage').value); showPage(); };
+        if(openProject)field('comicHistoryOpenProject').onclick=()=>manage(async saved=>{
+            const number=page,valid=()=>saved===current&&number===page&&modal().open;
+            if(!await openProject(saved,number,valid))throw Error('对应的可编辑项目已不存在，原漫画仍可查看或导出。');
+        });
         field('comicHistoryPanel').onchange = chooseVersion;
         field('comicHistoryVersion').onchange = showMetadata;
         field('comicHistoryBack').onclick = () => field('comicHistoryCards').scrollIntoView({block:'start'});

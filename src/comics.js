@@ -103,7 +103,7 @@ export function normalizeComicPlan(raw,spec,source,looks,limit,natural) {
         prepareIdentityRoles(scene,looks,source,natural);
         const characters = scene.characters.map((role,roleIndex) => {
             const {identity,useReferenceImage,...visibleRole} = role;
-            const label=entry.scene.characters[roleIndex].label||entry.scene.characters[roleIndex].name||(spec.readingDirection?(looks.find(p=>p.id===role.archiveId)?.name||identity?.name||role.archiveId):'');
+            const label=(role.archiveId&&role.label)||entry.scene.characters[roleIndex].label||entry.scene.characters[roleIndex].name||(spec.readingDirection?(looks.find(p=>p.id===role.archiveId)?.name||identity?.name||role.archiveId):'');
             if(spec.readingDirection&&!label)throw Error('第 '+(index+1)+' 格缺少稳定人物姓名 label，请重新规划分镜。');
             return {...visibleRole,...(label?{label:String(label).slice(0,120)}:{}),imageToken:useReferenceImage ? identity?.imageToken : undefined};
         });

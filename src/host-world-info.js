@@ -146,3 +146,31 @@ export function createHostWorldInfo(getContext, now = Date.now) {
     }
     return {attach, read, dispose};
 }
+
+
+// ST 1.19.0 exposes linked-book names from its own world-info module and
+// loadWorldInfo from getContext(). Never consult similarly named window globals.
+async function loadNativeBookSettings(){
+    const location=new URL(import.meta.url);
+    if(!['https:','http:'].includes(location.protocol)||
+        !/\/scripts\/extensions\/(?:third-party\/)?[^/]+\/src\/[^/]+$/.test(location.pathname))
+        throw Error('当前安装位置无法确认酒馆世界书模块。');
+    const prefix=location.pathname.slice(0,location.pathname.lastIndexOf('/scripts/extensions/'));
+    return import(new URL(prefix+'/scripts/world-info.js',location.origin).href);
+}
+export function nativeWorldBookReader(loadSettings=loadNativeBookSettings){
+    return {
+        async cardBooks(avatar){
+            const {world_info}=await loadSettings();
+            if(!world_info||typeof world_info!=='object')throw Error('酒馆没有返回附加世界书设置。');
+            const stem=avatar?.replace(/\.[^/.]+$/,'');
+            const row=stem&&Array.isArray(world_info.charLore)?world_info.charLore.find(entry=>entry.name===stem):null;
+            return Array.isArray(row?.extraBooks)?[...row.extraBooks]:[];
+        },
+        async globalBooks(){
+            const {selected_world_info}=await loadSettings();
+            if(!Array.isArray(selected_world_info))throw Error('酒馆没有返回已启用的全局世界书。');
+            return [...selected_world_info];
+        }
+    };
+}

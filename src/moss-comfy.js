@@ -94,7 +94,7 @@ export function mossComicDerivative(record,page,panel,pageSource,layout,{history
         pageWidth:canvas.width,pageHeight:canvas.height,
         title:(record.title||'漫画')+' · 第'+(page+1)+'页 MOSS 整页版',readingDirection:record.readingDirection==='rtl'?'rtl':'ltr',
         letterFlow:record.letterFlow??'vertical',letteringStyle:record.letteringStyle??'manga',
-        historyId,scope,cardKey,retentionManaged:true,
+        historyId,scope,cardKey,draftId:record.draftId,retentionManaged:true,
         derivedFrom:{historyId:record.historyId,page},originSource:structuredClone(pageSource),
         neutralStoryboard:{layout:record.layout,sourcePanels:panel.sourcePanels,cells:panel.sourceLayout},
         mossLayout:{guide:MOSS_GUIDE_COMMIT,guideSha256:MOSS_LAYOUT_REFERENCE.guideSha256,workflowSha256,
