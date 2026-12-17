@@ -740,7 +740,7 @@ html[data-avs-theme] ${scopeROOT}.avs-inline-popup>p[data-av-bar]>span{
  font-size:12px!important;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
 }
 
-/* NG.21 · one shared responsive picker, including the standalone archive. */
+/* one shared responsive picker, including the standalone archive. */
 html[data-avs-theme] ${scopeROOT} .avs-theme-options{
  display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;
  gap:7px!important;
