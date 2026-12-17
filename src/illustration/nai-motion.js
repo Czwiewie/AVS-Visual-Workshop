@@ -1,12 +1,17 @@
 import {affirmativeWords} from './nai-terms.js';
 import {includesCue,normalText} from './nai-vocabulary.js';
+import {BODY_GUIDANCE,poseScope,resolveBodyFacts,refinePose,motionPolicy} from './body-pose.js';
+import {motionInput} from './scene-framing.js';
+import {planContacts,CONTACT_GUIDANCE} from './contact-plan.js';
 import {literalMotion} from './nai-action-source.js';
 
 // Read once at planning time. The accepted phrases are ordinary editable pose
 // text, not regenerated from saved notes when a user changes the final request.
 export function actionInstruction(protocol,portrait=false){
-    if(protocol!=='nai')return '';
-    return ' NAI action pass: choose ONE readable instant. Keep pose short. Separate anatomical left/right from screen side; do not mirror hands. '+
+    const directions=BODY_GUIDANCE+CONTACT_GUIDANCE+(portrait?'Use only this shoot’s pose directions and references. ':
+        'For a visible action include its subject and action in a short verbatim sourceQuote for this instant. Never borrow a later comic panel. ');
+    if(protocol!=='nai')return directions;
+    return directions+' NAI action pass: choose ONE readable instant. Keep pose short. Separate anatomical left/right from screen side; do not mirror hands. '+
         'Name the weight-bearing limb or seat, torso and head direction, free limb or airborne balance only when relevant and in view. Use a specific gesture instead of a vague hand-near-face cue. '+
         (portrait?'On the top-level portrait use p1. Follow the current pose brief and selected references. ':
           'For each scene character use the local id in this shot only. Give a verbatim sourceQuote covering this beat. ')+
@@ -15,14 +20,14 @@ export function actionInstruction(protocol,portrait=false){
         'Hands are [left|right|both, hold|offer|reach|gap|touch|release|support|gesture|free|hidden|out, object ID o1 or brief English target/gesture]. '+
         'One entry per known hand, both for a shared two-hand action. Omit unknown hands. Never invent extra limbs or show a hidden hand. '+
         'Offer still holds. Reach does not imply contact. Gap means reaching with visible space before contact. Touch does not transfer ownership. Release has let go. '+
-        'On a handoff keep one object, only its current holder grips it. For interactions use holder, put recipient detail in response, use contact for shared spatial detail only. Match comic blocking in this frame. No future state, no duplicated tags, no extra people, no reasoning.';
+        'On a handoff keep one object, show two grips only during explicit shared contact. For interactions use holder, put recipient detail in response, use contact for shared spatial detail only. Match comic blocking in this frame. No future state, no duplicated tags, no extra people, no reasoning.';
 }
 const sides=['left','right','both'];
-const modes=['hold','offer','reach','gap','touch','release','support','gesture','free','hidden','out'];
+const modes=['hold','offer','reach','gap','touch','release','support','rest','gesture','free','hidden','out'];
 const held=mode=>mode==='hold'||mode==='offer';
 const overlap=(a,b)=>a===b||a==='both'||b==='both';
 const handLabel={left:'左手',right:'右手',both:'双手'};
-const status={hold:'持有',offer:'递出，仍握住',reach:'伸向',gap:'伸向，尚未接触',touch:'触碰',release:'已松手',support:'支撑',gesture:'手势',free:'空手',hidden:'被遮挡',out:'画外'};
+const status={hold:'持有',offer:'递出，仍握住',reach:'伸向',gap:'伸向，尚未接触',touch:'触碰',release:'已松手',support:'支撑',rest:'搭放',gesture:'手势',free:'空手',hidden:'被遮挡',out:'画外'};
 const phrase=value=>{
     if(typeof value!=='string')return '';
     const s=value.trim().replace(/\s+/g,' ');
@@ -30,7 +35,6 @@ const phrase=value=>{
 };
 const key=s=>normalText(s).replace(/^(?:an?|the|one) /,'');
 const hidden=(s,hand)=>new RegExp('\\b(?:'+(hand==='both'?'both|left|right':hand+'|both')+') (?:hands?|arms?) (?:is |are )?(?:occluded|hidden|out of (?:the )?frame|outside (?:the )?frame|not visible)\\b','i').test(s);
-const shortFrame=s=>/\b(?:face only|eye close up|facial close up|extreme close up|feet only|shoe close up)\b|脸部特写|眼部特写|鞋部特写/i.test(s);
 function format(hand,verb,target){
     const subject=hand==='both'?'both hands':hand+' hand';
     const toward=target?' toward '+target:'';
@@ -40,6 +44,7 @@ function format(hand,verb,target){
         case 'touch':return subject+' touching '+target;
         case 'reach':return subject+' reaching'+toward;
         case 'gap':return subject+' reaching'+toward+', small gap before contact';
+        case 'rest':return subject+' resting on '+target;
         case 'support':return subject+' braced on '+target;
         case 'gesture':return hand==='both'&&['heart hands','palms together'].includes(target)?target:subject+' '+target;
         case 'free':return subject+' empty';
@@ -55,7 +60,7 @@ function rows(value,objects,warn){
         if(!Array.isArray(item)||item.length>3||!sides.includes(item[0])||!modes.includes(item[1])){warn('手部记录未能识别');continue;}
         const [side,verb,itemName='']=item;
         const name=phrase(objects.get(itemName)??itemName);
-        if(itemName&&!name||!name&&['hold','offer','touch','support','gesture'].includes(verb)||
+        if(itemName&&!name||!name&&['hold','offer','touch','support','rest','gesture'].includes(verb)||
             /\b(?:left|right|both) (?:hand|arm|palm|wrist|fingers?)s?\b/i.test(name)&&!/\b(?:other|another|own)\b/i.test(name)){
             warn(handLabel[side]+'的目标不明确');continue;
         }
@@ -89,8 +94,9 @@ function mergeRole(scene,role,fields,literal,blocked,objects,lockedNegative=''){
     const existing=[role.pose,role.positive,known?.phase,known?.limbs,known?.orientation,known?.support,known?.visibility].filter(Boolean).join(', ');
     const visibility=normalText([known?.visibility,role.pose].filter(Boolean).join(', '));
     const crop=normalText(scene.shot.framing);
-    const cut=shortFrame(crop);
-    const small=/head and shoulders|headshot|head shot|close up|头像/.test(crop);
+    const bounds=poseScope(scene,role);
+    const cut=bounds.face||bounds.detail||bounds.foot;
+    const small=bounds.head;
     const waist=small||/waist up|upper body|chest up|half body|半身/.test(crop);
     const add=(tag,label)=>{
         if(!tag)return;
@@ -107,7 +113,7 @@ function mergeRole(scene,role,fields,literal,blocked,objects,lockedNegative=''){
     if(logged){for(const n of logged.warnings)warn(n);actions.push(...logged.actions);}
     for(const field of ['stance','support']){
         const v=literal?.[field]||phrase(fields?.[field]);
-        if(!v||cut||small||waist&&/\b(?:feet|foot|legs?|knees?|heels?|boots?|standing|kneeling|toes?|ankles?)\b/i.test(v))continue;
+        if(!v||cut||small||bounds.hand||waist&&/\b(?:feet|foot|legs?|knees?|heels?|boots?|standing|kneeling|toes?|ankles?)\b/i.test(v))continue;
         const current=normalText([existing,...extra].join(', '));
         if(includesCue(current,v))continue;
         const group=postureGroups.find(re=>re.test(normalText(v))&&re.test(current));
@@ -127,7 +133,7 @@ function mergeRole(scene,role,fields,literal,blocked,objects,lockedNegative=''){
     for(const {side,verb,name} of checked){
         const label=handLabel[side]+' · '+status[verb];
         const isHidden=verb==='out'||verb==='hidden'||hidden(visibility,side);
-        if(cut||isHidden||small&&!/cheek|chin|face|hair|mouth|eyes?|head|ear|v sign/i.test(name)){
+        if(cut||isHidden||bounds.blocked('hand',side)||small&&!/cheek|chin|face|hair|mouth|eyes?|head|ear|v sign/i.test(name)){
             actions.push({label:handLabel[side]+' · '+(isHidden&&verb!=='out'?'被遮挡':'画外'),word:''});
             continue;
         }
@@ -171,18 +177,35 @@ function mergeRole(scene,role,fields,literal,blocked,objects,lockedNegative=''){
 }
 
 // Only apply to a freshly planned frame. No ID matching by array position.
-export function planMotion(protocol,scene,raw,input,people=[],portrait=false){
-    if(protocol!=='nai'||!scene.shot||!scene.characters.length)return scene;
-    const literal=literalMotion(scene,input,people,portrait);
+export function planMotion(protocol,scene,raw,input,people=[],portrait=false,config={}){
+    const nai=protocol==='nai';
+    if(!scene.shot||!scene.characters.length||
+        !['nai','openai','gemini','grok','qwen','seedream','minimax','comfy'].includes(protocol))return scene;
+    if(!nai&&(config.referenceStyle||input.referenceDrawing?.reference||input.selectedStyle?.reference))return scene;
+    // A pose/composite reference is the selected authority unless the user
+    // supplies an explicit pose for this shoot. Never infer from past actions.
+    if(portrait&&input.observations?.some(o=>['pose','composite'].includes(o.type))&&!input.design?.fields?.pose)return scene;
+    const tags=nai||protocol==='comfy'&&config.comfyPromptMode!=='prose';
+    const current=portrait?input:motionInput(input);
+    const literal=literalMotion(scene,current,people,portrait);
+    const contact=planContacts(scene,raw,current,people,portrait,literal,tags);
     const objects=new Map((scene.sceneStructure?.objects??[]).map(o=>[o.id,o.description]));
     const exclusions=[input.lockedArtistPrompt?.negativeTemplate,input.drawingBrief?.omit].filter(Boolean).join(', ');
+    let room=tags?90:270;
     for(const role of scene.characters){
-        const source=portrait?[raw]:(raw.characters??[]).filter(c=>c?.id===role.id);
-        const spec=source.length===1?source[0]?.naiMotion:undefined;
-        if(!spec&&!literal.has(role.id))continue;
-        const evidence=literal.get(role.id);
-        if(portrait&&!raw.pose&&role.pose==='composed standing pose'&&(evidence?.stance||phrase(spec?.stance)))role.pose='';
-        mergeRole(scene,role,spec,evidence,null,objects,exclusions);
+        const source=portrait?[raw]:(raw?.characters??[]).filter(c=>c?.id===role.id);
+        const spec=nai&&source.length===1?contact.spec(role.id,source[0]?.naiMotion):undefined;
+        const {locked,excluded}=motionPolicy(input,role,scene);
+        const bounds=poseScope(scene,role);
+        const facts=resolveBodyFacts(scene,role,literal.get(role.id),bounds,locked,excluded);
+        if(spec||facts){
+            if(portrait&&!raw?.pose&&role.pose==='composed standing pose'&&(facts?.stance||phrase(spec?.stance)))role.pose='';
+            mergeRole(scene,role,spec,facts,null,objects,exclusions);
+        }
+        if(!nai)delete role.naiMotion;
+        const allowance=Math.min(room,tags?34:scene.characters.length>1?110:178);
+        room-=refinePose(scene,role,bounds,facts,tags,locked,excluded,allowance);
+        contact.finish(role);
     }
     return scene;
 }

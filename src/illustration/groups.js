@@ -90,7 +90,7 @@ export function membership(batch,read){
 // finished slot after the original pending record has already been removed.
 export function groupStore(host,name){
     let opening;
-    async function access(owner,value){
+    async function access(owner,value,verify){
         opening??=new Promise((resolve,reject)=>{
             const req=host.indexedDB.open(name+'-illustration-groups',1);
             req.onupgradeneeded=()=>req.result.createObjectStore('drafts');
@@ -110,11 +110,12 @@ export function groupStore(host,name){
                 try{
                     if((result?.version||0)!==value.version)throw Error('另一页面修改了本批。请重开工坊后核对，未重复提交。');
                     result={...value,version:value.version+1};
+                    verify?.();
                     store.put(result,owner);
                 }catch(e){error=e;tx.abort();}
             };
         });
     }
-    return {read:owner=>access(owner),write:(owner,value)=>access(owner,value),
+    return {read:owner=>access(owner),write:(owner,value,verify)=>access(owner,value,verify),
         close:()=>{opening?.then(db=>db.close()).catch(()=>{});opening=null;}};
 }

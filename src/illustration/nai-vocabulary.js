@@ -17,6 +17,14 @@ const styles = {
     披肩长发:'long hair down',披发:'hair down',盘发:'hair up',丸子头:'hair bun',双丸子头:'double bun',
     姬发式:'hime cut',波浪卷发:'wavy hair',长波浪发:'long wavy hair',及腰长发:'waist-length hair'
 };
+const skinTones={
+    白皙:'fair skin',白皙肤色:'fair skin',白皙肌肤:'fair skin',白皙细腻:'fair skin',冷白:'cool fair skin',瓷白:'porcelain skin',
+    暖白:'warm fair skin',象牙白:'ivory skin',浅棕:'light brown skin',小麦:'wheat-toned skin',古铜:'bronze skin',
+    棕:'brown skin',深棕:'dark brown skin',深褐:'dark brown skin',黝黑:'dark skin'
+};
+const fabrics={真丝:'silk',丝绸:'silk',缎面:'satin',棉质:'cotton',纯棉:'cotton',亚麻:'linen',羊毛:'wool',
+    雪纺:'chiffon',薄纱:'sheer',丝绒:'velvet',天鹅绒:'velvet',皮革:'leather',皮质:'leather',
+    纯银:'sterling silver',金属:'metal',珍珠:'pearl',翡翠:'jade',水晶:'crystal'};
 const shapes = {'鹅蛋脸':'oval face','椭圆脸':'oval face','圆脸':'round face','杏眼':'almond-shaped eyes','上挑眼':'upturned eyes','下垂眼':'droopy eyes'};
 const clothes = {
     短外套:'jacket',外套:'jacket',夹克:'jacket',西装外套:'blazer',大衣:'coat',风衣:'trench coat',
@@ -37,15 +45,22 @@ function garment(value) {
     let rest=value.slice(0,-noun.length);
     const shape=Object.keys(ornaments).find(k=>rest.startsWith(k)||rest.endsWith(k));
     if(shape)rest=rest.replace(shape,'');
+    const fabric=Object.keys(fabrics).find(k=>rest.startsWith(k)||rest.endsWith(k));
+    if(fabric)rest=rest.replace(fabric,'');
     const color=rest&&colors[rest.replace(/色$/,'')];
     if(rest&&typeof color!=='string')return '';
-    return [color,ornaments[shape],clothes[noun]].filter(Boolean).join(' ');
+    return [color,ornaments[shape],fabrics[fabric],clothes[noun]].filter(Boolean).join(' ');
 }
 export function literalWords(field,value,wear) {
     if(typeof value!=='string'||!value.trim()||value.length>64)return [];
     const parts=value.trim().replace(/[。.]$/,'').split(/[、，,；;]/).map(t=>t.trim());
     if(parts.length>4)return [];
     const tags=parts.map(word=>{
+        // Strip only an explicit label for this field. No substring searching.
+        if(field==='肤色与肌肤质感')return skinTones[word.replace(/^肤色[：:为]?/,'').replace(/色$/,'')];
+        if(field==='发色发质')word=word.replace(/^发色[：:]/,'');
+        if(field==='虹膜与瞳孔')word=word.replace(/^(?:虹膜颜色|瞳色|虹膜)[：:]/,'');
+        if(field==='具体发型')word=word.replace(/^发型[：:]/,'');
         if(wear)return garment(word);
         if(field==='发色发质'||field==='虹膜与瞳孔'){
             const hair=field==='发色发质';
@@ -55,15 +70,26 @@ export function literalWords(field,value,wear) {
         if(['具体发型','发长刘海与鬓发'].includes(field))return styles[word];
         if(['脸型轮廓','眼型与眼神'].includes(field))return shapes[word];
     });
-    return tags.every(tag=>typeof tag==='string'&&tag)?[...new Set(tags)]:[];
+    if(!tags.every(tag=>typeof tag==='string'&&tag))return [];
+    const unique=[...new Set(tags)];
+    if(unique.length>1&&['发色发质','虹膜与瞳孔','肤色与肌肤质感'].includes(field))return [];
+    return unique;
 }
 
 // Allow structured phrases with an exact leading fact plus texture details.
 // Reject temporal or speculative prose and mixed colours as an automatic source.
 export function factWords(field,value,wear){
+    if(field==='肌肤色泽与质感')field='肤色与肌肤质感';
     const whole=literalWords(field,value,wear);
-    if(whole.length||!value||value.length>420||/不|未|没有|已|曾|改|时而|之前|原|往日|过往|或|似乎|可能|转为|变|换|褪|渐变|挑染|异色|不同|脱|取下|摘下|落在|放在|搭在|手持/.test(value))return whole;
+    if(whole.length||typeof value!=='string'||!value||value.length>420||/不|未|没有|已|曾|改|时而|之前|原|往日|过往|或|似乎|可能|转为|变|换|褪|渐变|挑染|异色|不同|脱|取下|摘下|落在|放在|搭在|手持|像是|反射|倒映|遮住|染成|假发|美瞳|摘掉|应为|假如|想象|推测|未知/.test(value))return whole;
     const [first,...rest]=value.split(/[，。；,;、]/);
+    if(field==='发色发质'&&!rest.some(t=>/[银白黑金灰绿蓝红紫棕褐橙青粉黄]|颜色|发色|头发|长发|短发/.test(t))){
+        const hair=first.trim().match(/^(?:发色[为：:]?)?([一-龥]{1,3}?)色?(长直发|长卷发|及腰长发|长发|短发|直发|卷发)$/);
+        if(hair){
+            const base=literalWords(field,hair[1],false);
+            if(base.length)return [...base,styles[hair[2]]];
+        }
+    }
     if(!first||!rest.length)return [];
     if(rest.some(t=>/(?:发色|颜色|银|白|黑|金|灰|绿|蓝|红|紫|棕|褐|橙|青|粉|黄|色|双瞳|头发|假发|发型|辫|马尾|短发|长发)/.test(t)))return [];
     return literalWords(field,first,wear);
@@ -75,8 +101,10 @@ export function includesCue(value,cue) {
     return (' '+normalText(value).replace(/[^a-z0-9 ]/g,' ').replace(/ +/g,' ')+' ').includes(' '+normalText(cue)+' ');
 }
 const incompatible=[
-    /\b(?:silver|white|black|blonde|gold|golden|brunette|brown|red|pink|green|blue|orange|purple|gray|grey|aqua|lavender|teal|burgundy|navy|ivory|yellow)(?: [a-z]+){0,2} hair\b/,
-    /\b(?:[a-z]+ eyes|heterochromia)\b/,
+    /\b(?:fair|porcelain|dark|pale|brown|bronze|tanned|tan|ivory|olive|light|white|black|deep|wheat toned)(?: [a-z]+){0,2} skin\b|\b(?:complexion|skin tone)\b/,
+    /\b(?:silver|white|black|blonde|blond|gold|golden|brunette|brown|auburn|red|pink|green|blue|orange|purple|gray|grey|aqua|lavender|teal|burgundy|navy|ivory|yellow|violet|platinum|raven|ginger|chestnut|crimson|turquoise|lilac|indigo)(?: [a-z]+){0,2} hair\b/,
+    /\b(?:(?:silver|white|black|gold|golden|brown|amber|red|pink|green|blue|orange|purple|gray|grey|aqua|lavender|teal|burgundy|navy|ivory|yellow|violet|crimson|turquoise|lilac|indigo|emerald|hazel|ruby|sapphire|jade|copper)(?: [a-z]+)? (?:eyes?|iris|irises)|heterochromia)\b/,
+    /\b(?:almond shaped|upturned|droopy|round|downturned|narrow|wide) eyes\b/,
     /\b(?:ponytail|twintails|hair down|hair up|braids?|bun|bob cut|pixie cut|buzz cut|bald)\b/,
     /\b(?:long|short|medium|shoulder length|waist length)(?: straight| curly| wavy)? hair\b/,
     /\b(?:bangs|forehead)\b/,/\b(?:straight|wavy|curly) hair\b/,/\b(?:oval|round|heart shaped) face\b/,
@@ -84,12 +112,16 @@ const incompatible=[
     /\b(?:shirt|top|sweater|blouse|vest)\b/,/\b(?:pants|jeans|shorts|skirt)\b/,
     /\b(?:shoes?|boots?|heels?|flats|loafers|sandals|sneakers|barefoot)\b/,/\b(?:stockings|pantyhose|socks|thighhighs|bare legs)\b/,
     /\b(?:hairclip|hair clip|hairpin|hair ribbon|headband|hair ornament|hair stick)\b/,
-    /\b(?:scarf|choker|necktie|bow tie|necklace)\b/,/\b(?:earrings?|ear studs?)\b/
+    /\b(?:scarf|choker|necktie|bow tie|necklace)\b/,/\b(?:rings?|band on [a-z ]*finger)\b/,
+    /\b(?:bangles?|bracelets?|wristwatch|watch)\b/,/\b(?:earrings?|ear studs?)\b/
 ];
 export function occupied(cue,value) {
     const current=normalText(value),tag=normalText(cue);
     const noun=tag.split(' ').at(-1);
     if(!['hair','eyes','face','cut','down','up','bun'].includes(noun)&&includesCue(current,noun))return true;
+    if(/\bskin$/.test(tag)&&/肤色|肌肤|冷白皮|小麦色|白皙/.test(current))return true;
+    if(/\beyes$/.test(tag)&&/眼瞳|瞳色|虹膜|[黑白蓝紫金粉红绿棕]瞳/.test(current))return true;
+    if(/\bhair$/.test(tag)&&/发色|[黑白金银红蓝粉绿棕紫](?:色)?[长短直卷]*发(?!夹|饰|卡)/.test(current))return true;
     return incompatible.some(re=>re.test(tag)&&re.test(current))||
         (/\b(?:pants|jeans|skirt|shorts|shirt|blouse|sweater)\b/.test(tag)&&/\b(?:dress|kimono|jumpsuit|gown)\b/.test(current))||
         (/\b(?:bob cut|short hair)\b/.test(tag)&&/\b(?:ponytail|long hair|twintails)\b/.test(current))||

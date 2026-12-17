@@ -12,12 +12,12 @@ export function recoverTrial(report){
     for(const row of report.rows)if(row.status==='sending')row.status='unknown';
     return report;
 }
-export function trialStore(host){
+export function trialStore(host,storeName='avs-nai-trials',indexFor=trialIndex){
     let opened;
     function db(){
         if(opened)return opened;
         opened=new Promise((resolve,reject)=>{
-            const req=host.indexedDB.open('avs-nai-trials',1);
+            const req=host.indexedDB.open(storeName,1);
             req.onupgradeneeded=()=>{
                 req.result.createObjectStore('rows',{keyPath:'id'});
                 req.result.createObjectStore('index',{keyPath:'id'});
@@ -46,7 +46,7 @@ export function trialStore(host){
     return {
         async list(){return (await execute('index',false,s=>s.getAll())).sort((a,b)=>b.date-a.date);},
         async read(id){return recoverTrial(await execute('rows',false,s=>s.get(id)));},
-        put:report=>execute('rows',true,(s,i)=>{s.put(report);i.put(trialIndex(report));}),
+        put:report=>execute('rows',true,(s,i)=>{s.put(report);i.put(indexFor(report));}),
         remove:id=>execute('rows',true,(s,i)=>{s.delete(id);i.delete(id);}),
         close(){opened?.then(d=>d.close()).catch(()=>{});opened=undefined;}
     };
@@ -129,3 +129,5 @@ export async function trialZip(report){
     files.unshift(['summary.txt',file('\ufeff'+summary.join('\r\n'))],['report.json',file(JSON.stringify(data,null,2)+'\n')]);
     return pack(files);
 }
+
+export {pack as packTrialFiles};

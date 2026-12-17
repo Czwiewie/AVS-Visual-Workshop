@@ -1,3 +1,4 @@
+import {beatBatch} from './beat-batch.js';
 import {checkGroups,groupDraft,groupStore,groupBinding,checkBinding,resolveGroup,membership,outstanding} from './groups.js';
 import {sourceAt} from '../scene.js';
 import {archiveScope} from '../identity.js';
@@ -5,7 +6,8 @@ import {fandomCardKey} from '../fandom.js';
 
 export function createGroupView({host,name,field,context,makeId,notify,busy,onModeChange,run,confirm,prepare,review,deliver,openImage,pictures,journal,validSource,stage}){
     const db=groupStore(host,name),doc=host.document;
-    let current,loading=0,disposed=false;
+    let current,loading=0,disposed=false,recommending=false;
+    const locked=()=>recommending||busy();
     const owner=()=>{const c=context(),scope=archiveScope(c);return scope?JSON.stringify([scope,fandomCardKey(c)]):'';};
     const read=index=>sourceAt(context(),index);
     const active=s=>!disposed&&s&&s===current&&s.owner===owner();
@@ -24,7 +26,7 @@ export function createGroupView({host,name,field,context,makeId,notify,busy,onMo
         return write;
     }
     const safe=fn=>async(...args)=>{
-        if(disposed||busy())return;
+        if(disposed||locked())return;
         try{await fn(...args);}catch(error){notify(error.message,'warning');}
     };
     function element(parent,tag,caption,cls){
@@ -46,10 +48,10 @@ export function createGroupView({host,name,field,context,makeId,notify,busy,onMo
             (s.failed?' · 分组存储异常，请重开工坊。':'');
         const primary=field('reviewGroups');
         primary.textContent='编写并审阅所选 '+count+' 张';
-        primary.disabled=busy()||!count||s.failed;
+        primary.disabled=locked()||!count||s.failed;
         primary.hidden=!rows.some(r=>outstanding(r).length);
         field('recoverGroups').hidden=!sent;
-        field('recoverGroups').disabled=busy()||s.failed;
+        field('recoverGroups').disabled=locked()||s.failed;
         const toggle=field('groupSwitch');
         toggle.hidden=primary.hidden&&!sent;
         toggle.textContent=s.single?'继续分组':'先画单张';
@@ -70,9 +72,9 @@ export function createGroupView({host,name,field,context,makeId,notify,busy,onMo
             enabled.type='checkbox';enabled.checked=row.selected;
             const todo=outstanding(row).length;
             const started=row.slots.some(t=>t.phase!=='open');
-            enabled.disabled=!todo||busy();enabled.hidden=!todo;
+            enabled.disabled=!todo||locked();enabled.hidden=!todo;
             element(title,'strong','第 '+(i+1)+' 组 · 第 '+row.index+' 楼 · 回复 '+(row.swipe+1));
-            enabled.onchange=()=>{if(active(s)&&!busy()){row.selected=enabled.checked;void save(s);summary(s);}};
+            enabled.onchange=()=>{if(active(s)&&!locked()){row.selected=enabled.checked;void save(s);summary(s);}};
             let resolved;
             try{resolved=resolveGroup(row,read(row.index));}
             catch(error){element(box,'p',error.message,'studio-note avs-group-warning');}
@@ -87,12 +89,12 @@ export function createGroupView({host,name,field,context,makeId,notify,busy,onMo
                 const input=element(focus,'textarea');
                 input.setAttribute('data-group-focus','');input.maxLength=600;input.rows=2;input.value=row.focus;
                 input.placeholder='例如只画她递出钥匙的手';
-                input.oninput=()=>{if(active(s)&&!busy()){row.focus=input.value;void save(s);}};
+                input.oninput=()=>{if(active(s)&&!locked()){row.focus=input.value;void save(s);}};
                 const count=element(actions,'label','张数');
                 const select=element(count,'select');select.setAttribute('data-group-count','');
                 for(let n=1;n<=4;n++)element(select,'option',n+' 张').value=n;
                 select.value=String(row.count);
-                select.onchange=()=>{if(active(s)&&!busy()){row.count=Number(select.value);row.slots=[];void save(s);summary(s);}};
+                select.onchange=()=>{if(active(s)&&!locked()){row.count=Number(select.value);row.slots=[];void save(s);summary(s);}};
                 button(actions,row.forceCastChoice?'取消重选':'重选人物',()=>{
                     assertActive(s);row.forceCastChoice=!row.forceCastChoice;void save(s);render(s);
                 },'data-group-cast');
@@ -119,6 +121,7 @@ export function createGroupView({host,name,field,context,makeId,notify,busy,onMo
                 assertActive(s);
                 if(started&&!await confirm('只移除这组的进度，保留图库作品和任务页待保存记录。',{title:'移出分组',accept:'确认移出'}))return;
                 assertActive(s);
+                if(locked()||s.book.rows!==rows)throw Error('分组已变化，请核对后再移除。');
                 s.book.rows=rows.filter(v=>v.id!==row.id);
                 if(!s.book.rows.length)s.book.id=makeId();
                 void save(s);render(s);
@@ -126,20 +129,20 @@ export function createGroupView({host,name,field,context,makeId,notify,busy,onMo
             box.append(actions);
         }
         summary(s);
-        if(busy())lock(true);
+        if(locked())lock(true);
     }
     function lock(on){
         if(!current||!active(current))return;
         for(const control of field('groupList').querySelectorAll('button,input,select,textarea')){
-            control.disabled=on||control.hidden;
+            control.disabled=on||recommending||control.hidden;
         }
         summary(current);
     }
-    async function sync(force=false){
+    async function sync(force=false,propagate=false){
         if(disposed)return;
         const key=owner();
         if(!force&&key&&!current?.failed&&current?.owner===key){
-            if(!busy()&&!field('groupList').contains(doc.activeElement))render(current);
+            if(!locked()&&!field('groupList').contains(doc.activeElement))render(current);
             else field('groupBox').hidden=!current.book.rows.length||field('mode').value==='manual';
             return;
         }
@@ -153,19 +156,63 @@ export function createGroupView({host,name,field,context,makeId,notify,busy,onMo
             checkGroups(book.rows);
             current={owner:key,scope:archiveScope(context()),card:fandomCardKey(context()),book,writes:Promise.resolve()};
             render(current);
-        }catch(error){if(!disposed&&seq===loading)notify('分组暂时无法读取。'+error.message,'warning');}
+        }catch(error){
+            if(propagate)throw Error('分组暂时无法读取。'+error.message);
+            if(!disposed&&seq===loading)notify('分组暂时无法读取。'+error.message,'warning');
+        }
     }
     async function add(source,ranges,split){
         if(!active(current))await sync();
         const s=current;
         assertActive(s);
-        if(busy()||!validSource(source))throw Error('正文已改变或正在处理任务，请重新选择。');
+        if(locked()||!validSource(source))throw Error('正文已改变或正在处理任务，请重新选择。');
         const fresh=(split?ranges.map(p=>[p]):[ranges]).map(parts=>groupDraft(source,parts,makeId,field('focus').value.trim()));
         const next=s.book.rows.concat(fresh);
         checkGroups(next);
         s.single=false;s.book.rows=next;render(s);
         await save(s);assertActive(s);
         field('groupBox').scrollIntoView({block:'start'});
+    }
+    async function recommend(source,beats){
+        if(disposed||locked())throw Error('正在处理任务，请稍后重试。');
+        const key=owner(),focus=field('focus').value.trim();
+        if(!key||!Number.isInteger(source?.index)||!validSource(source))throw Error('正文已改变，请重新选幕。');
+        if(!Array.isArray(beats)||!beats.length||beats.length>3||beats.some(b=>typeof b?.text!=='string'))throw Error('一次请选择 1 至 3 幕。');
+        const selected={...source};
+        const parts=beats.map(({start,end,text})=>({start,end,text}));
+        let s;
+        function verify(){
+            assertActive(s);
+            if(s.failed)throw Error('分组草稿尚未保存，请重新打开工坊核对。');
+            if(s.owner!==key||busy()||!validSource(selected))throw Error('原聊天或正文已变化，请重新选幕。');
+            const live=read(selected.index);
+            if(['key','swipe','replyRevision','readingPolicy','visualText'].some(k=>live[k]!==selected[k]))
+                throw Error('正文或回复版本已变化，请重新选幕。');
+            return live;
+        }
+        recommending=true;
+        try{
+            if(!active(current))await sync(false,true);
+            s=current;assertActive(s);
+            lock(true);
+            await s.writes;
+            const {rows,added,skipped}=beatBatch(s.book.rows,verify(),parts,makeId,focus);
+            if(!added)return {added,skipped};
+            // Do not change the visible book or its version until the complete
+            // transaction commits. A failed append leaves manual edits usable.
+            const staged=structuredClone({...s.book,rows});
+            const write=db.write(s.owner,staged,verify);
+            s.writes=write.then(()=>{},()=>{});
+            const saved=await write;
+            assertActive(s);
+            s.book=saved;s.single=false;
+            render(s);
+            field('groupBox').scrollIntoView({block:'start'});
+            return {added,skipped};
+        }finally{
+            recommending=false;
+            if(active(current))lock(busy());
+        }
     }
     async function produce(signal){
         const s=current;assertActive(s);await s.writes;assertActive(s);
@@ -260,5 +307,5 @@ export function createGroupView({host,name,field,context,makeId,notify,busy,onMo
         field('reviewGroups').onclick=safe(()=>run(produce));
         field('recoverGroups').onclick=safe(()=>run(recover));
     }
-    return {bind,add,sync,lock,single,dispose(){disposed=true;current?.writes.finally(()=>db.close()).catch(()=>{});}};
+    return {bind,add,recommend,sync,lock,single,dispose(){disposed=true;current?.writes.finally(()=>db.close()).catch(()=>{});}};
 }

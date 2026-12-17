@@ -44,7 +44,7 @@ export function trialSource(id){
 
 // Freeze the intermediate plan, not a final provider request. Both sides pass
 // through the production renderer and the user's effective artist template.
-// Rain replays the NG.17/18 transfer example. Some repeated cues are deliberate.
+// Rain replays the transfer example. Some repeated cues are deliberate.
 function umbrella(){
     const plan={base:'train station, rainy night, glass roof, 2girls, rainy night, full body, glass roof, side view, station lights, train station, umbrella handle between two hands',
         characters:[

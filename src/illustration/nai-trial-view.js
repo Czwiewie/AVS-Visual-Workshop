@@ -39,7 +39,7 @@ export function trialMarkup(){
         </div>
     </details>`;
 }
-export function trialView({host,version,field,read,stage,run,review,generate,valid,scope,cancel,confirm,download,store=trialStore(host)}){
+export function trialView({host,inspectSample,version,field,read,stage,run,review,generate,valid,scope,cancel,confirm,download,store=trialStore(host)}){
     const {document}=host;
     let current,history=[],running=false,disposed=false,revision=0;
     const memory=new Map(),urls=[];
@@ -54,7 +54,7 @@ export function trialView({host,version,field,read,stage,run,review,generate,val
     function describe(){
         const {scenes,method,texts,images,tasks}=select();
         field('trialCost').textContent='提示词 '+texts+' 次  ·  出图 '+images+' 张';
-        const desc=method==='pair'?'A 用 NG.17 词序，B 用 NG.18 去重和排序。':
+        const desc=method==='pair'?'A 用 原始词序，B 用 去重和排序。':
             method==='single'?'使用与对照 B 相同的固定方案。适合先试一张或补测。':
             '点击后会调用提示词模型，使用样例档案和当前提示词设置。出图另行确认。';
         field('trialHint').textContent=desc+' 本次种子 '+[...new Set(tasks.map(t=>t.seed))].join('、')+'。';
@@ -109,6 +109,9 @@ export function trialView({host,version,field,read,stage,run,review,generate,val
                     urls.push(url);image.src=url;image.loading='lazy';image.alt=source.label+' '+row.side;
                     link.href=url;link.target='_blank';link.rel='noopener';link.append(image,el('span','打开原图'));
                     item.append(link);
+                    const sent=row.submitted;
+                    inspectSample?.(item,'nai',report,[row.id,row.side],source.label+' · '+trialLabels[row.side],row.blob,
+                        sent?{base:sent.positive,negative:sent.negative,characters:sent.people,centers:sent.parameters.use_coords?sent.people.map(p=>p.center):undefined}:undefined);
                 }
                 item.append(el('p',trialStatus[row.status]+(row.http?' · HTTP '+row.http:'')));
                 if(row.actual)item.append(el('small',row.actual.width+' × '+row.actual.height));

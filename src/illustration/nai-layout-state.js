@@ -128,7 +128,7 @@ export function priorForLayout(request,prior,revision=false){
         }
         if(next.mode!=='auto')next.issues=[];
     }else{
-        // NG.16 kept the input order. Never apply its edited words to
+        // Earlier releases kept the input order. Never apply its edited words to
         // different people just because a new compositor can sort them.
         next.mode='legacy';
         next.enabled=!!a.camera&&a.rows.length>1&&a.rows.some(r=>['left','right'].includes(r.side));

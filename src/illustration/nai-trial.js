@@ -6,7 +6,7 @@ import {localT5} from './nai-t5.js';
 import {readTerms} from './nai-terms.js';
 
 export const trialMethods={pair:'固定对照 A / B',single:'只测新版 B',live:'实时编写'};
-export const trialLabels={A:'A · NG.17 词序',B:'B · NG.18 分配',L:'实测 · 当前提示词模型'};
+export const trialLabels={A:'A · 原始词序',B:'B · 去重排序',L:'实测 · 当前提示词模型'};
 export const trialStatus={queued:'未提交',sending:'等待返回',unknown:'受理未知，请核对服务商',rejected:'服务明确拒绝',received:'已收到，待看图',invalid:'返回图异常',stopped:'未提交，已停止'};
 export function trialSelection(scene,method,repeat=false){
     if((scene!=='all'&&!Object.hasOwn(trialCases,scene))||!Object.hasOwn(trialMethods,method))throw Error('请选择实测场景与方式。');
