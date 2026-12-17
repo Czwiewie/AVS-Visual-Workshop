@@ -1,8 +1,24 @@
 import {comicSpec, drawComicPage, comicPageAsset, comicPageBlob} from './comics.js';
 import {sourceAt} from './scene.js';
+import {buildVisualState} from './visual-state.js';
 import {comicVersions,chooseComicVersion,resumeComicSource} from './comic/project.js';
 import {comicTrace,findComicTrace} from './comic/trace.js';
 export {comicTrace,findComicTrace};
+
+// Panels are stored in reading order, regardless of the page's visual direction.
+// Only use this page's last actual panel, never an earlier quote to fill a gap.
+export function comicPageLocation(source,record,page) {
+    if(!source?.key||source.manualComic||!Number.isInteger(source.index)||source.index<0||
+        record.sourceIndex!=null&&record.sourceIndex!==source.index||
+        record.sourceRevision&&record.sourceRevision!==source.replyRevision)return {};
+    const {cells,pages}=comicSpec(record.layout,record.pages,record);
+    if(!Number.isInteger(page)||page<0||page>=pages)return {};
+    const panel=record.panels.slice(page*cells.length,(page+1)*cells.length).at(-1);
+    if(!panel?.scene||panel.scene.userDirected)return {};
+    const floor=source.index;
+    if(!record.sourceRevision)return {floor};
+    return {floor,visualState:buildVisualState(source,panel)};
+}
 
 export function createComicHistory({host,field,library,confirm,download,writeDetails,changed,insert,context,resume,busy=()=>false,beforeChange,historyFilter=()=>({})}) {
     const {document,Option,URL} = host;
@@ -171,17 +187,17 @@ export function createComicHistory({host,field,library,confirm,download,writeDet
         await drawComicPage(host,canvas,spec,number,saved.record.panels,id=>library.getComicArt(id));
         return canvas;
     }
-    function originalFloor(saved) {
+    function originalSource(saved) {
         if (!context) return;
         try {
-            if(saved.record.sourceRevision)return resumeComicSource(context(),saved).index??undefined;
+            if(saved.record.sourceRevision)return resumeComicSource(context(),saved);
             // Before replyRevision existed the only insertion coordinate was
             // the complete chat key, swipe and floor text.
             const [key,,,story]=JSON.parse(saved.sourceKey);
             const index=saved.record.sourceIndex??JSON.parse(key)[3];
             if(!Number.isInteger(index))return;
             const source=sourceAt(context(),index);
-            if(source.key===key&&source.text===story)return index;
+            if(source.key===key&&source.text===story)return source;
         }
         catch { /* Never preselect an unverified floor. */ }
     }
@@ -372,7 +388,7 @@ export function createComicHistory({host,field,library,confirm,download,writeDet
         field('comicHistoryInsert').onclick = () => manage(saved=>{
             const number=page, label=(saved.record.title || '漫画')+' · 第 '+(number+1)+' 页';
             const spec=comicSpec(saved.record.layout,saved.record.pages,saved.record);
-            insert({label,asset:comicPageAsset(saved.record,number,saved.id),floor:originalFloor(saved),
+            insert({label,asset:comicPageAsset(saved.record,number,saved.id),...comicPageLocation(originalSource(saved),saved.record,number),
                 load:()=>comicPageBlob(host,spec,number,saved.record.panels,id=>library.getComicArt(id),true)});
         });
         field('comicHistoryRename').onsubmit = event => {

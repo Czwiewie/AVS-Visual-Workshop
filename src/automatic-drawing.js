@@ -44,7 +44,7 @@ export function createAutomaticDrawing({host=globalThis,context,settings,onPrepa
         try {
             const result=await onPrepare(structuredClone(target.source),local.signal);
             local.signal.throwIfAborted();
-            if (!await waitForIdle(target,local.signal)) return;
+            if (result?.skipIllustration===true || !await waitForIdle(target,local.signal)) return;
             if (options().generate===true) await onGenerate(result,structuredClone(target.source),local.signal);
         } catch(error) {
             if (!local.signal.aborted && !disposed) onError(error);

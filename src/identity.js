@@ -54,6 +54,18 @@ export function matchingCharacters(people, sentence, speaker = '') {
     return [...ids];
 }
 
+export function witnessIds(people,quote,lines,speaker='') {
+    if(!quote||typeof quote!=='string')return [];
+    const contexts=lines.filter(line=>typeof line==='string'&&line.includes(quote));
+    if(!contexts.length)return [];
+    const explicit=matchingCharacters(people,quote);
+    if(!explicit.length)return matchingCharacters(people,quote,speaker);
+    if(explicit.length!==1)return [];
+    // A truncated “Li” inside “Lina”, or “岚” inside “林岚”, is not evidence.
+    const [id]=explicit;
+    return contexts.some(line=>matchingCharacters(people,line).includes(id))?[id]:[];
+}
+
 export function briefCastHints(brief) {
     return [brief?.characters,brief?.women,brief?.men].filter(Boolean);
 }
@@ -70,7 +82,8 @@ export function prepareIdentityRoles(plan, looks, source, natural, brief) {
         if (!person || verified.has(person.id) || !quote) continue;
         const fromReply = visible.includes(quote);
         if (!fromReply && !explicitCast.some(text=>text.includes(quote))) continue;
-        const matches = matchingCharacters(looks,quote,fromReply ? source.speaker : '');
+        if (plan.characters.some(other=>other!==role&&other.archiveId===person.id)) continue;
+        const matches = witnessIds(looks,quote,[visible,...explicitCast],fromReply ? source.speaker : '');
         if (matches.length !== 1 || matches[0] !== person.id) continue;
         verified.add(person.id);
         role.identity = person.identity;

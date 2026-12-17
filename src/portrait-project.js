@@ -1,3 +1,5 @@
+import {KEY_ART,keyArtMode,stageKeyArt} from './portrait/key-art.js';
+import {normalizeSceneStructure} from './scene-structure.js';
 import {SHOT_ROLE_LIMITS} from './shots.js';
 import {posterCharacter} from './poster.js';
 
@@ -15,14 +17,24 @@ export const PORTRAIT_COMPOSITIONS = Object.freeze({
 });
 
 export function recommendPortrait(brief=''){
-    // A reversible local starting point. The user can pin a framing or change aspect independently.
-    const s=String(brief).replace(/(?:不要|不用|避免|别画|不画|无需|不要画)\s*(?:头像|半身|全身|环境叙事|远景|大特写|特写)/g,'');
-    if(/环境叙事|环境人像|远景|全景|人在景中|大场景|environmental portrait|wide shot/i.test(s))return 'environment';
-    if(/半身|上身肖像|胸像|腰部以上|waist[- ]up|upper body|half body/i.test(s))return 'half';
-    if(/头像|大头照|面部特写|脸部特写|脸部近景|眼部特写|只画脸|headshot|head-and-shoulders/i.test(s))return 'head';
-    if(/全身|从头到脚|全套穿搭|全套衣装|脚尖|鞋(?:跟|子|底|履)|高跟鞋|full[- ]body/i.test(s))return 'full';
-    if(/表情|眼神|眼睛|微笑|妆容|面部|脸庞|close[- ]?up/i.test(s))return 'head';
+    // An explicit crop beats incidental visual details. Keep the last explicit
+    // correction (e.g. 我原想画头像，改成全身) and ignore local negation.
+    const s=String(brief).replace(/(?:不要|不用|避免|别画|不画|无需|不需要|不要画|不要用|不做|不要做|no|not|avoid)\s*(?:头像|半身|全身|环境叙事|远景|大特写|特写|headshot|full[- ]body|half[- ]body|wide shot)/gi,'');
+    const rules=[
+        ['environment',/环境叙事|环境人像|人在景中|大场景|environmental portrait|wide shot/gi],
+        ['half',/半身|上身肖像|胸像|腰部以上|waist[- ]up|upper body|half body/gi],
+        ['head',/头像|大头照|面部特写|脸部特写|脸部近景|眼部特写|只画脸|headshot|head-and-shoulders/gi],
+        ['full',/全身|从头到脚|全套穿搭|全套衣装|full[- ]body/gi]
+    ];
+    let last=-1,crop='';
+    for(const [kind,pattern] of rules)for(const match of s.matchAll(pattern)){
+        if(match.index>last){last=match.index;crop=kind;}
+    }
+    if(crop)return crop;
+    if(/远景|全景/.test(s))return 'environment';
+    if(/立绘|角色海报|人物海报|脚尖|鞋(?:跟|子|底|履)|高跟鞋|splash art/i.test(s))return 'full';
     if(/手势|手里|手上|递给|握着|举起|捧着|挥手|拥抱|抬手|端起|托着/.test(s))return 'half';
+    if(/表情|眼神|眼睛|微笑|妆容|面部|脸庞|close[- ]?up/i.test(s))return 'head';
     if(/环境|街景|街市|广场|站台|车站|山谷|夜景|城市|天际线|海边|庭院|花园|森林|建筑|风景/.test(s))return 'environment';
     return 'full';
 }
@@ -33,11 +45,11 @@ export function portraitShotDirection(design){
     return {framing,focus,aspect:design.aspect};
 }
 
-export function portraitPlannedFields(result,design){
+export function portraitPlannedFields(result,design,context){
     const choice=portraitShotDirection(design);
     // New projects use the framing shown on the button. Local shot edits happen
     // later, without going through this function or overwriting the user's text.
-    return choice?{...result,framing:choice.framing,focus:result.focus?.trim?.()||choice.focus}:result;
+    return choice?stageKeyArt({...result,framing:choice.framing,focus:result.focus?.trim?.()||choice.focus},design,context):result;
 }
 
 export function portraitLabel(design,plan){
@@ -45,7 +57,7 @@ export function portraitLabel(design,plan){
     if(design.manual)return '手写提示词，构图和穿搭以审阅的文字为准。';
     const c=PORTRAIT_COMPOSITIONS[design.composition];
     const a=({portrait:'竖向',landscape:'横向',square:'正方形'})[design.aspect];
-    return [c&&('起始构图　'+c.label+(a?' · '+a:'')),plan?.shot?.framing&&('当前景别　'+plan.shot.framing),
+    return [design.keyArt&&('画面设计　'+KEY_ART[keyArtMode(design)].label),c&&('起始构图　'+c.label+(a?' · '+a:'')),plan?.shot?.framing&&('当前景别　'+plan.shot.framing),
         design.outfit?.outfit_id?'本次套装　'+wardrobeLabel(design.outfit)+' · 仅本次拍摄':
             design.outfitId==='design'?'穿搭　按本次要求和参考设计':'穿搭　采用所选档案当前穿搭'].filter(Boolean).join('\n');
 }
@@ -90,7 +102,7 @@ export function portraitSubject(character,design){
     for(const group of [copy.facts,copy.literature]){
         if(!group)continue;
         delete group.clothing;delete group.accessories;delete group.scene;
-        if(group.overview)delete group.overview['整体打扮与当前概况'];
+        if(group.overview){delete group.overview['整体打扮与当前概况'];delete group.overview['人物整体印象'];}
     }
     if(design.outfitId==='design')return {...copy,worn:[],wardrobe:{shootOnly:true,source:'user-and-references'}};
     assertPortraitOutfit(design.outfit,character.id,design.outfitId);
@@ -104,6 +116,7 @@ export function portraitDesign(raw={}) {
     const aspect=['portrait','landscape','square'].includes(raw.aspect)?raw.aspect:PORTRAIT_COMPOSITIONS[composition].aspect;
     const aspectMode=raw.aspectMode==='manual'||(!raw.aspectMode&&raw.aspect)?'manual':'auto';
     return {version:2,manual:raw.manual===true,aspect,aspectMode,composition,compositionMode,
+        ...(Object.hasOwn(KEY_ART,raw.keyArt)?{keyArt:raw.keyArt}:{}),
         brief:text(raw.brief,16000,'海报要求'),fields,outfitId:typeof raw.outfitId==='string'?raw.outfitId:'',
         ...(raw.outfit?{outfit:structuredClone(raw.outfit)}:{}),
         ...(raw.promptOverrides?{promptOverrides:Object.fromEntries(Object.entries(raw.promptOverrides).filter(([key])=>Object.hasOwn(PORTRAIT_PLAN_FIELDS,key)).map(([key,value])=>[key,text(value,8000,'手动提示词')]))}:{})};
@@ -117,7 +130,7 @@ export function portraitCharacter(character,outfit) {
 }
 export function portraitArchiveCharacter(summary,id){
     const character=posterCharacter(summary,id),profile=summary.selected;
-    const groups=profile.visual59?.groups??profile.visual58?.groups??profile.v59?.groups??profile.v58?.groups??{};
+    const groups=profile.visual72?.groups??profile.v72?.groups??profile.visual59?.groups??profile.visual58?.groups??profile.v59?.groups??profile.v58?.groups??{};
     const facts={},literature={};
     for(const [group,fields]of Object.entries(groups))for(const [key,rec]of Object.entries(fields??{})){
         if(typeof rec?.fact==='string'&&rec.fact.trim())(facts[group]??={})[key]=rec.fact;
@@ -152,6 +165,8 @@ export function composePortrait(fields) {
         shot:{framing:read('framing')||'three-quarter character view',camera:read('camera'),layout:read('layout'),focus:read('focus')||'the selected character and the requested visual details',lighting:read('lighting')},
         characters:[{id:'p1',positive:appearance,outfit:read('outfit',SHOT_ROLE_LIMITS.outfit),pose:read('pose',SHOT_ROLE_LIMITS.pose),expression:read('expression'),side:'auto',depth:'midground',negative:''}],
         interactions:[],negative:'unrequested people, watermark, unwanted lettering',userDirected:true};
+    const structure=normalizeSceneStructure(fields?.sceneStructure,plan.characters);
+    if(structure)plan.sceneStructure=structure;
     return plan;
 }
 export function portraitPlanValues(plan) {
@@ -160,15 +175,25 @@ export function portraitPlanValues(plan) {
 export function editPortraitPlan(plan,values) {
     const result=composePortrait({appearance:values.appearance,outfit:values.outfit,pose:values.pose,expression:values.expression,
         background:values.base,...Object.fromEntries(['framing','camera','layout','focus','lighting'].map(k=>[k,values[k]]))});
-    // Persist provenance only. The edited text always wins.
-    const role=plan.characters[0];
-    if(role?.naiFrame&&['layout','framing','camera'].every(k=>plan.shot[k]===result.shot[k])){
-        result.characters[0].naiFrame=role.naiFrame;
-        result.characters[0].side=role.side;
+    result.negative=values.negative===undefined?plan.negative:text(values.negative,4000,'海报负向词');
+    const before=portraitPlanValues(plan),after=portraitPlanValues(result);
+    const same=(...keys)=>keys.every(k=>(before[k]??'')===(after[k]??''));
+    // The UI rebuilds a plan even when no field was edited. Keep the exact
+    // signed shot in that case, including preflight, placement and motion.
+    if(same(...Object.keys(PORTRAIT_PLAN_FIELDS)))return structuredClone(plan);
+    const role=plan.characters[0],next=result.characters[0];
+    if(same('layout','framing','camera')){
+        next.side=role.side;
+        next.depth=role.depth;
+        for(const k of ['naiFrame','screenBand'])if(role[k])next[k]=structuredClone(role[k]);
+        // Never restore a superseded point of contact or an old outfit from
+        // a hidden planning structure when the visible scene was rewritten.
+        if(plan.sceneStructure&&same('base','pose','outfit','appearance','expression')){
+            result.sceneStructure=normalizeSceneStructure(plan.sceneStructure,result.characters);
+        }
     }
-    const motion=role?.naiMotion;
-    if(motion&&result.characters[0].pose===motion.pose)result.characters[0].naiMotion=motion;
-    if(plan.characters[0]?.naiLook)result.characters[0].naiLook=plan.characters[0].naiLook;
-    return {...result,negative:values.negative===undefined?plan.negative:text(values.negative,4000,'海报负向词')};
+    if(role.naiMotion&&same('pose','base','framing')&&next.pose===role.naiMotion.pose)next.naiMotion=structuredClone(role.naiMotion);
+    if(role.naiLook&&same('appearance','outfit'))next.naiLook=structuredClone(role.naiLook);
+    return result;
 }
 export function portraitDraftKey(scope,id){if(!scope||!id)throw Error('请先选择角色。');return JSON.stringify(['portrait',scope,id]);}

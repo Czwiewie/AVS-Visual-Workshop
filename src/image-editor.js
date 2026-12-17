@@ -78,7 +78,7 @@ export function createImageEditor({host,field,busy=()=>false,run,connection,gene
                 const ctx=maskCanvas.getContext('2d'),data=ctx.createImageData(request.width,request.height);data.data.set(pixels.data);ctx.putImageData(data,0,0);
                 const [image,mask]=await Promise.all([toBlob(field('editImageOriginal')),toBlob(maskCanvas)]);
                 signal.throwIfAborted();if(disposed||request!==current)throw Error('修图窗口已变化，请重新打开。');
-                const args={...request,instruction,strength:Number(field('editImageStrength').value),image,mask};
+                const args={...request,selection,instruction,strength:Number(field('editImageStrength').value),image,mask};
                 message('等待编辑接口返回新版本…');
                 try {
                     const result=await generateEdit(args,signal);signal.throwIfAborted();await onResult(result,args);signal.throwIfAborted();

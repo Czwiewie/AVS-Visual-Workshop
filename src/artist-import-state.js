@@ -134,7 +134,7 @@ export function materializeArtistImport({artist,recipe=artist?.importedRecipe,co
     const all=paths(normalized),warn=message=>{if(!report.warnings.includes(message))report.warnings.push(message);};
     for(const key of Object.keys(normalized.retained??{}))report.retained.push('retained.'+key);
     if(!normalized.enabled) {report.retained.push(...all);warn('来源参数已停用，画师串仍按原文保存。');return result;}
-    const resolved=resolveNaiConnection(connection),current=naiModelFormat(resolved.imageModel)??naiModelFormat(connection.naiModel);
+    const resolved=resolveNaiConnection(connection),current=naiModelFormat(resolved.imageModel)??naiModelFormat(resolved.naiModel);
     const deny=resolved.imageProtocol!=='nai' || !current || foreignModel(normalized.source.modelName) || normalized.model && normalized.model!==current || !normalized.model && !normalized.naiSource;
     if(deny) {
         report.rejected.push(...all);warn(resolved.imageProtocol!=='nai'?'当前连接不是 NAI，来源参数仅保存，未切换连接。':

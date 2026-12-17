@@ -1,3 +1,7 @@
+import {sourceAt} from './scene.js';
+import {visualStatePassage} from './visual-state.js';
+import {chatArtStory,chatArtQuote,locateStoryRange} from './chat-art-story.js';
+import {chooseReader,hiddenReadingNode,inspectReaders,watchChatReaders} from './chat-art-frontend.js';
 import {replyReader} from './reply-reading.js';
 import {archiveScope} from './identity.js';
 
@@ -5,21 +9,43 @@ const chatArtKey = 'avsInlineArt';
 const chatArtSlot = '__AVS_CHAT_ART_RENDERER__';
 const chatArtPath = /^\/?user\/images\/AVS\/avs-[\w-]+\.(?:png|jpg|jpeg|webp)$/;
 const artBlockTags = 'p,li,blockquote,div,section,article,h1,h2,h3,h4,h5,h6,td,th,dt,dd';
-const artHiddenTags = 'wave_options,options,choices,choice,status,statusbar,status_bar,stats,memory,updatevariable,imgthink,image_prompt,img_prompt,comic_plan,pre,code,script,style,textarea,template,noscript,iframe,svg,details,think,thinking,reasoning,summary,[hidden],[aria-hidden=true]';
+const artHiddenTags = 'wave_options,options,choices,choice,status,statusbar,status_bar,stats,memory,updatevariable,imgthink,image_prompt,img_prompt,comic_plan,pre,code,script,style,textarea,button,input,option,select,template,noscript,iframe,svg,canvas,details,.avs-inline-image-tools,think,thinking,reasoning,summary,[hidden],[aria-hidden=true]';
 
-export function chatArtBlocks(document,html) {
+export function chatArtBlocks(document,html,ctx) {
     const template = document.createElement('template');
     template.innerHTML = html;
-    const walker=document.createTreeWalker(template.content,5);
+    return {template,blocks:collectChatArtBlocks(document,template.content,ctx)};
+}
+function collectChatArtBlocks(document,root,ctx){
+    const rules=replyReader.config(ctx).rules,custom=Object.keys(rules).length>0;
+    const required=new Set(['pre','code','script','style','textarea','button','input','option','select','template',
+        'noscript','iframe','svg','canvas','summary']);
+    const selector=custom?artHiddenTags.split(',').filter(t=>required.has(t)||rules[t]!=='narrative').join(','):artHiddenTags;
+    const visibility=new WeakMap();
+    const hidden=element=>{
+        if(!element)return false;
+        if(root.isConnected){
+            if(!visibility.has(element))visibility.set(element,hiddenReadingNode(element,root.parentElement));
+            if(visibility.get(element))return true;
+        }
+        if(element.closest('[data-avs-pending-art]'))return true;
+        if(element.closest(selector))return true;
+        if(custom)for(let el=element;el&&el!==root;el=el.parentElement){
+            const name=el.localName?.toLowerCase();
+            if(name&&Object.hasOwn(rules,name)&&rules[name]!=='narrative')return true;
+        }
+        return false;
+    };
+    const walker=document.createTreeWalker(root,5);
     const blocks=[];
     let lineBreak=false;
     for (let node=walker.nextNode();node;node=walker.nextNode()) {
         if (node.nodeType===1) {
-            if (['BR','HR'].includes(node.tagName) && !node.closest(artHiddenTags)) lineBreak=true;
+            if (['BR','HR'].includes(node.tagName) && !hidden(node)) lineBreak=true;
             continue;
         }
-        if (node.parentElement?.closest(artHiddenTags)) continue;
-        const owner=node.parentElement?.closest(artBlockTags) ?? template.content;
+        if (hidden(node.parentElement)) continue;
+        const owner=node.parentElement?.closest(artBlockTags) ?? root;
         let block=blocks.at(-1);
         if (!block || block.owner!==owner || lineBreak) {
             if (!node.data.trim()) continue;
@@ -30,7 +56,7 @@ export function chatArtBlocks(document,html) {
         block.parts.push({node,start:block.text.length});
         block.text+=node.data;
     }
-    return {template,blocks};
+    return blocks;
 }
 
 export function resolveChatArtAnchor(blocks,anchor) {
@@ -74,37 +100,114 @@ function chatArtCaret(text,offset) {
     return /[\udc00-\udfff]/.test(text[offset] ?? '') ? offset-1 : offset;
 }
 
-export function renderChatArt(document,html,entries) {
+export function renderChatArt(document,html,entries,ctx,message) {
     if (!entries.length) return html;
-    const {template,blocks}=chatArtBlocks(document,html);
-    const renderable=entries.map((entry,index)=>({entry,index,block:resolveChatArtAnchor(blocks,entry?.anchor)}))
-        .filter(item=>item.block>=0 && typeof item.entry?.path==='string' && chatArtPath.test(item.entry.path));
-    if (!renderable.length) return html;
-    renderable.sort((a,b)=>b.block-a.block || b.entry.anchor.offset-a.entry.anchor.offset || b.index-a.index);
-    for (const {entry,block} of renderable) {
-        const section=blocks[block], offset=chatArtCaret(section.text,entry.anchor.offset);
+    const {template,blocks}=chatArtBlocks(document,html,ctx);
+    return placeChatArt(document,blocks,entries,ctx,message)?template.innerHTML:html;
+}
+function locateChatArt(blocks,entries,ctx,message,story){
+    const renderable=[];
+    for(const [index,entry] of entries.entries()){
+        if(typeof entry?.path!=='string'||!chatArtPath.test(entry.path))continue;
+        const projected=entry.anchor?.context?.story===1&&message;
+        const rows=projected?(story??=chatArtStory(blocks,message,ctx)):blocks;
+        const id=resolveChatArtAnchor(rows,entry.anchor);
+        if(id<0)continue;
+        const block=projected?rows[id].block:id;
+        const offset=(projected?rows[id].start:0)+chatArtCaret(rows[id].text,entry.anchor.offset);
+        renderable.push({entry,index,block,offset});
+    }
+    // Both legacy and new anchors share the actual host text-node coordinates.
+    renderable.sort((a,b)=>b.block-a.block || b.offset-a.offset || b.index-a.index);
+    return renderable;
+}
+function artImage(document,entry,origin=''){
+    const image=document.createElement('img');
+    image.className='avs-chat-inline-art';
+    image.alt=String(entry.label || 'AVS 配图').slice(0,100);
+    image.loading='lazy';
+    // A reader may define its own <base>. Frame assets always belong to ST.
+    image.src=origin+'/'+entry.path.replace(/^\//,'');
+    if (typeof entry.id==='string' && /^[\w:-]{1,180}$/.test(entry.id)) {
+        (image.dataset ??= {}).avsArtId=entry.id;
+    }
+    return image;
+}
+function placeChatArt(document,blocks,entries,ctx,message,renderable=locateChatArt(blocks,entries,ctx,message),origin=''){
+    for (const {entry,block,offset} of renderable) {
+        const section=blocks[block];
         const part=section.parts.findLast(({start})=>start<offset) ?? section.parts[0];
-        const image=document.createElement('img');
-        image.className='avs-chat-inline-art';
-        image.alt=String(entry.label || 'AVS 配图').slice(0,100);
-        image.loading='lazy';
-        image.src='/'+entry.path.replace(/^\//,'');
-        if (typeof entry.id==='string' && /^[\w:-]{1,180}$/.test(entry.id)) {
-            (image.dataset ??= {}).avsArtId=entry.id;
-        }
+        const image=artImage(document,entry,origin);
         const after=part.node.splitText(offset-part.start);
         after.parentNode.insertBefore(image,after);
     }
-    return template.innerHTML;
+    return renderable.length;
 }
 
-function storyBlocks(html,document,context,message){
-    const {blocks}=chatArtBlocks(document,html);
-    const narrative=replyReader.read(String(message.mes??''),replyReader.config(context)).narrative;
-    const clean=s=>s.replace(/[ *_~\n\t\r]/gu,'');
-    const text=clean(narrative);
-    return blocks.filter(row=>clean(row.text)&&text.includes(clean(row.text)));
+function liveSurface(holder,inventory,ctx,message){
+    return chooseReader(holder,inventory,root=>{
+        const visible=collectChatArtBlocks(root.ownerDocument,root,ctx);
+        return {visible,blocks:chatArtStory(visible,message,ctx)};
+    });
 }
+
+function atOffset(image,block,offset){
+    // Inline tools can wrap a mounted image. Compare against the surrounding
+    // text nodes rather than relying on a particular wrapper or sibling count.
+    if(!block.owner.contains(image))return false;
+    const left=block.parts.findLast(p=>p.start<offset);
+    const right=block.parts.find(p=>p.start>=offset&&p.node.data.length);
+    return (!left||left.start+left.node.data.length===offset&&(left.node.compareDocumentPosition(image)&4))&&
+        (!right||(right.node.compareDocumentPosition(image)&2));
+}
+
+function refreshChatArt(holder,entries,ctx,message){
+    const inventory=inspectReaders(holder);
+    const {root,visible,blocks,state}=entries.length?liveSurface(holder,inventory,ctx,message):{};
+    const plan=state==='ready'?locateChatArt(visible,entries,ctx,message,blocks):[];
+    const targets=new Map(plan.map(p=>[p.entry.id,p])),placed=new Set();
+    const origin=holder.ownerDocument.location.origin;
+    const pending=entries.filter(e=>!targets.has(e.id));
+    let tray=holder.querySelector(':scope > [data-avs-pending-art="1"]');
+    for(const container of [holder,...inventory.documents]){
+        for(const image of container.querySelectorAll('img[data-avs-art-id]')){
+            const id=image.dataset.avsArtId,location=targets.get(id);
+            let src;
+            try{src=new URL(image.src);}catch{continue;}
+            if(src.origin!==origin||!chatArtPath.test(src.pathname))continue;
+            const inTray=tray?.contains(image);
+            const entry=location?.entry??pending.find(e=>e.id===id);
+            const correct=location?!inTray&&root.contains(image)&&atOffset(image,visible[location.block],location.offset):inTray;
+            if(!placed.has(id)&&entry&&src.pathname==='/'+entry.path.replace(/^\//,'')&&correct){
+                placed.add(id);
+            }else (image.closest('.avs-inline-image-tools')??image).remove();
+        }
+    }
+    const missing=plan.filter(p=>!placed.has(p.entry.id));
+    if(missing.length)placeChatArt(root.ownerDocument,visible,entries,ctx,message,missing,origin);
+    if(pending.length){
+        const doc=holder.ownerDocument;
+        if(!tray){
+            tray=doc.createElement('div');tray.dataset.avsPendingArt='1';
+            const note=doc.createElement('small');
+            note.textContent='配图已保存，正文位置待确认。可在配图菜单中移动或移除。';
+            tray.append(note);holder.append(tray);
+        }
+        for(const entry of pending)if(!placed.has(entry.id))tray.append(artImage(doc,entry,origin));
+    }else tray?.remove();
+    // Stay subscribed while another swipe owns the attachments. A reader
+    // may change swipe in place without replacing the outer ST message.
+    const any=readChatArt(message).length || Array.isArray(message?.swipe_info)&&message.swipe_info.some(s=>readChatArt(s).length);
+    return any?inventory.documents:[];
+}
+
+function storyAnchor(rows,index,offset,fallback){
+    const anchor=makeChatArtAnchor(rows,index,offset);
+    anchor.context.story=1;
+    if(fallback)anchor.context.fallback=true;
+    return anchor;
+}
+
 function readChatArt(message) {
     return Array.isArray(message?.extra?.[chatArtKey]) ? message.extra[chatArtKey].filter(entry=>entry && typeof entry.id==='string') : [];
 }
@@ -232,7 +335,7 @@ export async function persistChatArt(context,target,update,verifySaved,host) {
     }
 }
 
-async function uploadChatArt(host,ctx,blob,id) {
+async function uploadChatArt(host,ctx,blob,id,beforeUpload) {
     const format=({'image/png':'png','image/jpeg':'jpg','image/webp':'webp'})[blob?.type];
     if (!format) throw Error('所选图片须为 PNG、JPEG 或 WebP。');
     const image=await new Promise((resolve,reject)=>{
@@ -241,6 +344,7 @@ async function uploadChatArt(host,ctx,blob,id) {
         reader.onerror=()=>reject(Error('无法读取图库图片。'));
         reader.readAsDataURL(blob);
     });
+    beforeUpload?.();
     const filename='avs-'+id;
     const response=await host.fetch('/api/images/upload',{
         method:'POST',headers:ctx.getRequestHeaders(),credentials:'same-origin',redirect:'error',
@@ -256,7 +360,7 @@ async function uploadChatArt(host,ctx,blob,id) {
 
 export function createChatArtView({host,field,context,busy,uniqueId,confirm,onInserted}) {
     const {document,Option}=host;
-    let capture, request, target, blocks=[], operating=false, registration, mustChoose=false;
+    let capture, request, target, blocks=[], operating=false, registration, mustChoose=false, observer, disposed=false;
     const uncertainTargets=new WeakMap();
     const modal=()=>field('chatArtDialog');
     const status=text=>{field('chatArtStatus').textContent=text;};
@@ -273,17 +377,68 @@ export function createChatArtView({host,field,context,busy,uniqueId,confirm,onIn
         try {
             await persistChatArt(context,attempted,update,createChatArtSaveVerifier(host,context(),attempted),host);
             uncertainTargets.delete(attempted.message);
+            observer?.refresh(attempted.index);
         } catch(error) {
             if (error.chatArtSaveUncertain) uncertainTargets.set(attempted.message,attempted);
             throw error;
         }
     }
 
+    // Read only the selected host floor. If the host cannot yield HTML, the
+    // visible ST message or the one recognised reader is still authoritative.
+    function readFloor(ctx,index){
+        mountFallback();
+        const message=ctx.chat[index];
+        const holder=document.querySelector?.('#chat > .mes[mesid="'+index+'"] .mes_text');
+        const display=message.extra?.display_text, raw=message.mes;
+        if(holder?.querySelectorAll){
+            if(holder.querySelector('#curEditTextarea'))return {blocks:[],state:'loading',fallback:true};
+            const inventory=inspectReaders(holder);
+            const view=liveSurface(holder,inventory,ctx,message);
+            // A formatter's pre-render HTML may include text that CSS or a
+            // sandbox removed. It cannot override an existing live surface.
+            if(view.state!=='empty'||holder.textContent?.trim()||holder.querySelector('iframe')){
+                return {blocks:view.blocks,state:view.state,fallback:true};
+            }
+        }
+        let html,fallback;
+        capture={index};
+        try{
+            const result=ctx.messageFormatting?.(display??raw,message.name,false,message.is_user,index,{},false);
+            fallback=capture.html===undefined;
+            html=capture.html??result;
+        }finally{capture=undefined;}
+        const visible=typeof html==='string'&&html.trim()?chatArtBlocks(document,html,ctx).blocks:[];
+        const rows=chatArtStory(visible,message,ctx);
+        return {blocks:rows,state:rows.length?'ready':'empty',fallback};
+    }
+
+    // Formatting hooks run before complex chat cards finish mounting. Watch
+    // for later reflows without ever assigning HTML to a live reply.
+    function mountFallback(){
+        if(observer||disposed||!host.MutationObserver)return;
+        const chat=document.querySelector?.('#chat');
+        if(!chat?.addEventListener)return;
+        observer=watchChatReaders(host,chat,(holder,index)=>{
+            const ctx=context(),message=ctx.chat?.[index];
+            const seen=new Set();
+            const entries=readChatArt(message).filter(e=>{
+                if(!/^[\w:-]{1,180}$/.test(e.id)||seen.has(e.id)||typeof e.path!=='string'||!chatArtPath.test(e.path)||
+                    e.swipe!=null&&e.swipe!==(message.swipe_id??0))return false;
+                seen.add(e.id);return true;
+            });
+            if(!entries.length&&!holder.querySelector('img[data-avs-art-id],[data-avs-pending-art],iframe'))return;
+            return refreshChatArt(holder,entries,ctx,message);
+        });
+    }
+
     function attach() {
         const ctx=context(), formatter=ctx.messageFormatter;
-        if (!formatter?.addHook || !ctx.messageFormatting || !ctx.updateMessageBlock || !ctx.saveChat || !ctx.getRequestHeaders) {
+        if (!ctx.updateMessageBlock || !ctx.saveChat || !ctx.getRequestHeaders) {
             throw Error('插入正文需要 SillyTavern 1.19.0 的消息排版接口。');
         }
+        mountFallback();
+        if(!formatter?.addHook)return;
         const binding=host[chatArtSlot] ??= {formatters:new WeakSet()};
         registration=binding;
         binding.apply=(html,meta)=>{
@@ -292,7 +447,7 @@ export function createChatArtView({host,field,context,busy,uniqueId,confirm,onIn
             if (capture?.index===index) {capture.html=html;return html;}
             const message=context().chat[index];
             const entries=readChatArt(message).filter(e=>e.swipe==null||e.swipe===(message?.swipe_id??0));
-            return entries.length ? renderChatArt(document,html,entries) : html;
+            return entries.length ? renderChatArt(document,html,entries,context(),message) : html;
         };
         if (!binding.formatters.has(formatter)) {
             formatter.addHook((html,meta)=>binding.apply?.(html,meta) ?? html,{stage:formatter.stage.AFTER_MARKDOWN,order:100});
@@ -300,44 +455,115 @@ export function createChatArtView({host,field,context,busy,uniqueId,confirm,onIn
             for (const [index,message] of ctx.chat.entries()) {
                 if (!readChatArt(message).length) continue;
                 const element=document.querySelector('#chat .mes[mesid="'+index+'"]');
-                if (element && !element.querySelector('#curEditTextarea')) {
+                if (element && !observer && !element.querySelector('#curEditTextarea')) {
                     guardChatScroll(host);
                     ctx.updateMessageBlock(index,message);
                 }
             }
         }
     }
-    function selectFloor() {
+    let retry;
+    function captureTarget(ctx,index,message,fallback) {
+        return {scope:archiveScope(ctx),index,message,fallback,policy:replyReader.policyKey(replyReader.config(ctx)),
+            raw:message.mes,display:message.extra?.display_text,swipe:message.swipe_id??0};
+    }
+    function mappedPosition(ctx,index,rows,image) {
+        if(!image.visualState||image.floor!==index)return;
+        const source=sourceAt(ctx,index);
+        if(!visualStatePassage(image.visualState,source))return;
+        const hit=locateStoryRange(rows,source,image.visualState.ranges);
+        if(hit.status==='exact')return {i:hit.block,offset:hit.offset};
+    }
+    // Automatic attachment only consumes an already saved, source-bound image.
+    // Keep the gallery receipt independent of an interrupted ST upload/save.
+    async function autoPlace(image,signal) {
+        if(disposed||operating||modal()?.open)throw Error('正文插图窗口正在使用或已关闭。');
+        operating=true;
+        clearTimeout(retry);
+        try {
+            signal?.throwIfAborted();
+            attach();
+            const ctx=context(), index=image.floor, message=ctx.chat?.[index], scope=archiveScope(ctx);
+            if(!scope||!Number.isInteger(index)||!isStory(message)||message.is_user||!image.visualState)
+                throw Error('缺少可验证的原楼层。');
+            request={...image,scope};
+            target=captureTarget(ctx,index,message);
+            if(unconfirmed())throw Error(uncertainNotice);
+            let anchor;
+            function verify(entries) {
+                signal?.throwIfAborted();
+                if(disposed)throw Error('工坊已关闭。');
+                const current=validateTarget(), view=readFloor(current,index);
+                validateTarget();
+                if(view.state==='loading'&&!anchor)return false;
+                const location=view.state==='ready'&&mappedPosition(current,index,view.blocks,image);
+                if(!location)throw Error('阅读区尚未就绪或原句不能唯一定位。');
+                const {i,offset}=location;
+                if(anchor&&(anchor.offset!==offset||resolveChatArtAnchor(view.blocks,anchor)!==i))
+                    throw Error('正文排版已变更。');
+                for(const row of entries){
+                    if(row.swipe!=null&&row.swipe!==target.swipe)continue;
+                    if(row.asset===image.asset)throw Error('这张图已在正文中。');
+                    if(row.anchor?.offset===offset&&resolveChatArtAnchor(view.blocks,row.anchor)===i)
+                        throw Error('原句位置已有配图。');
+                }
+                anchor=storyAnchor(view.blocks,i,offset,view.fallback);
+                return true;
+            }
+            for(let n=0;!verify(readChatArt(message));n++){
+                if(n>=12)throw Error('阅读区仍在载入。');
+                await new Promise(r=>setTimeout(r,250));
+            }
+            const id=uniqueId(),blob=await image.load();
+            verify(readChatArt(message));
+            const path=await uploadChatArt(host,ctx,blob,id,()=>verify(readChatArt(message)));
+            validateTarget();
+            let entry;
+            await saveEntries(entries=>{
+                verify(entries);
+                entry={id,asset:image.asset,path,label:image.label,anchor,swipe:target.swipe};
+                return [...entries,entry];
+            });
+            try{await onInserted?.(image,entry,target);}
+            catch{return '已插入第 '+index+' 楼，图库保护标记未保存。';}
+            return '已插入第 '+index+' 楼的原句末尾。';
+        } finally {operating=false;request=target=undefined;blocks=[];}
+    }
+    function selectFloor(attempt=0) {
+        clearTimeout(retry);
         const ctx=context(), index=Number(field('chatArtFloor').value), message=ctx.chat[index];
         if (!isStory(message)) throw Error('请选择有正文的楼层。');
-        const display=message.extra?.display_text, raw=message.mes;
-        capture={index,html:''};
-        try {
-            ctx.messageFormatting(display ?? raw,message.name,false,message.is_user,index,{},false);
-            blocks=storyBlocks(capture.html,document,ctx,message);
-        } finally {capture=undefined;}
-        // Formatting the first reply can resolve macros and update message.mes in ST.
-        target={scope:archiveScope(ctx),index,message,raw:message.mes,display:message.extra?.display_text,swipe:message.swipe_id ?? 0};
+        const {blocks:visible,fallback,state}=readFloor(ctx,index);
+        blocks=visible;
+        // ST can expand macros when formatting a floor for the first time.
+        target=captureTarget(ctx,index,message,fallback);
         const block=field('chatArtBlock');
         block.replaceChildren(...blocks.map(({text},i)=>new Option('第 '+(i+1)+' 段 · '+text.trim().replace(/\s+/g,' ').slice(0,40),String(i))));
         block.value='0';
         let location;
-        if(request.floor===index&&request.passage?.text){
-            const quote=request.passage.ranges?.at(-1)?.text??request.passage.text;
-            const found=blocks.flatMap((row,i)=>{
-                const pos=row.text.indexOf(quote);
-                return pos<0?[]:[{i,offset:pos+quote.length,unique:pos===row.text.lastIndexOf(quote)}];
-            });
-            if(found.length===1&&found[0].unique)location=found[0];
+        if(request.floor===index&&blocks.length){
+            if(request.visualState){
+                try{location=mappedPosition(ctx,index,blocks,request);}catch{/* Manual placement remains available. */}
+            }else location=chatArtQuote(blocks,request.passage);
         }
-        mustChoose=!!request.passage&&!location;
+        mustChoose=!!(request.visualState||request.passage)&&!location;
         if(location)block.value=String(location.i);
         selectBlock();
         if(location){
             field('chatArtText').setSelectionRange(location.offset,location.offset);
             field('chatArtPosition').value='cursor';
             status('已定位到所选原句末尾，可改位置。');
-        }else if(request.passage)status('原段无法唯一定位，请手动选择插入位置。');
+        }else if(blocks.length&&mustChoose)status('原段无法唯一定位，请手动选择插入位置。');
+        else if(state==='loading'){
+            status(attempt<12?'正在等待读取正文…':'正文尚未就绪，请结束编辑或在载入后重新读取。');
+            const pending=target;
+            if(attempt<12)retry=setTimeout(()=>{
+                if(!disposed&&modal()?.open&&pending===target&&!operating){
+                    try{validateTarget();selectFloor(attempt+1);}catch(error){status(error.message);}
+                }
+            },250);
+        }else if(state==='ambiguous')status('多个阅读区同时匹配。请只保留一个正文阅读区，再重新读取。');
+        if(unconfirmed())status(uncertainNotice);
         refreshAttached();
     }
     function selectBlock() {
@@ -346,11 +572,13 @@ export function createChatArtView({host,field,context,busy,uniqueId,confirm,onIn
         field('chatArtPosition').value='after';
         field('chatArtInsert').disabled=operating || !text || !!unconfirmed();
         field('chatArtPlace').hidden=!text;
-        status(unconfirmed() ? uncertainNotice : text ? '' : '此楼没有可定位的正文。');
+        if(!text)field('chatArtText').placeholder='没有可定位的正文。请切换楼层或核对正文读取规则。';
+        else field('chatArtText').placeholder='';
+        status(unconfirmed() ? uncertainNotice : text ? '' : '此楼没有可定位的正文。请检查是否只有状态、选项、代码，或正文被酒馆正则隐藏。');
     }
     function refreshAttached() {
         const list=field('chatArtAttached');
-        list.replaceChildren(...readChatArt(target?.message).map(entry=>{
+        list.replaceChildren(...readChatArt(target?.message).filter(e=>e.swipe==null||e.swipe===target?.swipe).map(entry=>{
             const row=document.createElement('div'), label=document.createElement('span'), button=document.createElement('button');
             row.className='studio-row';
             label.textContent=String(entry.label || 'AVS 配图');
@@ -369,7 +597,7 @@ export function createChatArtView({host,field,context,busy,uniqueId,confirm,onIn
                 const index=Number(field('chatArtBlock').value),text=blocks[index]?.text;
                 if(!text)throw Error('请选择有效正文。');
                 const mode=field('chatArtPosition').value;
-                const anchor=makeChatArtAnchor(blocks,index,mode==='before'?0:mode==='after'?text.length:chatArtCaret(text,field('chatArtText').selectionEnd));
+                const anchor=storyAnchor(blocks,index,mode==='before'?0:mode==='after'?text.length:chatArtCaret(text,field('chatArtText').selectionEnd),target.fallback);
                 await saveEntries(rows=>{
                     const original=rows.find(r=>r.id===entry.id);
                     if(!original||original.path!==entry.path||original.asset!==entry.asset)throw Error('原配图已变化，请重新打开。');
@@ -400,7 +628,7 @@ export function createChatArtView({host,field,context,busy,uniqueId,confirm,onIn
     function validateTarget() {
         const ctx=context(), current=target?.message;
         if (!current || request.scope!==archiveScope(ctx) || ctx.chat[target.index]!==current || current.mes!==target.raw ||
-            (current.swipe_id ?? 0)!==target.swipe || current.extra?.display_text!==target.display) {
+            (current.swipe_id ?? 0)!==target.swipe || current.extra?.display_text!==target.display || target.policy!==replyReader.policyKey(replyReader.config(ctx))) {
             throw Error('楼层或回复版本已变更，请重新打开插入窗口。');
         }
         return ctx;
@@ -432,6 +660,8 @@ export function createChatArtView({host,field,context,busy,uniqueId,confirm,onIn
                 target=undefined; blocks=[]; selectBlock(); refreshAttached(); status(error.message);
             }
         };
+        const refresh=field('chatArtRefresh');
+        if(refresh)refresh.onclick=()=>{if(!operating)field('chatArtFloor').onchange();};
         field('chatArtBlock').onchange=()=>{selectBlock();mustChoose=false;};
         field('chatArtPosition').onchange=()=>{mustChoose=false;};
         field('chatArtText').onpointerup=()=>{if(!operating){mustChoose=false;field('chatArtPosition').value='cursor';}};
@@ -444,14 +674,15 @@ export function createChatArtView({host,field,context,busy,uniqueId,confirm,onIn
             const position=field('chatArtPosition').value;
             const offset=position==='before' ? 0 : position==='after' ? text.length :
                 chatArtCaret(text,field('chatArtText').selectionEnd);
-            const anchor=makeChatArtAnchor(blocks,block,offset);
+            const anchor=storyAnchor(blocks,block,offset,target.fallback);
             const existing=readChatArt(target.message);
-            if (existing.some(entry=>entry.asset===request.asset && entry.anchor?.text===text &&
+            if (existing.some(entry=>(entry.swipe==null||entry.swipe===target.swipe)&&entry.asset===request.asset && entry.anchor?.text===text &&
                 entry.anchor?.block===block && entry.anchor?.offset===offset)) throw Error('这张图已插入所选位置。');
             status('保存图片并写入聊天…');
             const id=uniqueId(), blob=await request.load();
             validateTarget();
-            const path=await uploadChatArt(host,ctx,blob,id);
+            const path=await uploadChatArt(host,ctx,blob,id,validateTarget);
+            validateTarget();
             const entry={id,asset:request.asset,path,label:request.label,anchor,swipe:target.swipe};
             await saveEntries(entries=>[...entries,entry]);
             try { await onInserted?.(request,entry,target); }
@@ -462,6 +693,6 @@ export function createChatArtView({host,field,context,busy,uniqueId,confirm,onIn
             status('已插入第 '+target.index+' 楼。');
         });
     }
-    return {attach,bind,open,close(){if (modal()?.open) modal().close();},
-        dispose(){if (registration) registration.apply=undefined;}};
+    return {attach,bind,open,autoPlace,close(){clearTimeout(retry);if (modal()?.open) modal().close();},
+        dispose(){disposed=true;clearTimeout(retry);observer?.disconnect();if (registration) registration.apply=undefined;}};
 }

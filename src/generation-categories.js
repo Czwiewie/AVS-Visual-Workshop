@@ -1,4 +1,4 @@
-import {resolveNaiConnection,naiModelFormat,NAI_MODEL_IDS,imageConnectionBindingKey} from './nai-relay.js';
+import {resolveNaiConnection,naiRelayFormatHint,naiModelFormat,NAI_MODEL_IDS,imageConnectionBindingKey} from './nai-relay.js';
 
 export const GENERATION_CATEGORIES=['nai','comfy','other'];
 const NATIVE=['grok','gemini','seedream','qwen','minimax'];
@@ -65,7 +65,7 @@ function genericSource(value,previous={}) {
     }
     let mode=REFERENCE_MODES.includes(source.openaiReferenceMode)?source.openaiReferenceMode:undefined;
     const naiSource=source.otherProtocol==='nai' || source.imageProtocol==='nai' ||
-        !!naiModelFormat(source.otherModel ?? source.imageModel) || referenceMode(source).startsWith('nai-');
+        !!naiRelayFormatHint(source.otherModel ?? source.imageModel) || referenceMode(source).startsWith('nai-');
     if(!mode && naiSource && ['native','stream','generations'].includes(source.naiRelayTransport))mode=
         source.naiRelayTransport==='native'?'nai-native':source.naiRelayTransport==='stream'?'nai-stream':
             source.naiRelayPayload==='nai-extension'?'nai-envelope':'nai-json';
@@ -83,7 +83,7 @@ function generic(value={},defaults={},nai=false) {
         otherSize:text(value.otherSize,text(defaults.otherSize,'auto')),
         otherReply:text(value.otherReply,text(defaults.otherReply,'default')),
         otherReferenceBinding:binding(value.otherReferenceBinding)};
-    if(nai)Object.assign(result,{naiModel:model(naiModelFormat(value.otherModel) ?? value.naiModel,defaults.naiModel),
+    if(nai)Object.assign(result,{naiModel:model(naiRelayFormatHint(value.otherModel) || value.naiModel,defaults.naiModel),
         naiReferenceRelayBase:text(value.naiReferenceRelayBase)});
     return result;
 }

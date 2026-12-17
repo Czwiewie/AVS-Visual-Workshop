@@ -20,14 +20,15 @@ export function posterCharacter(summary, id) {
         profile.status?.user_blocked || profile.status?.detached_from_active_timeline) {
         throw Error('所选女性角色的视觉档案已不可用，请重新选择。');
     }
-    const {facts,items} = appearance(profile,false);
-    const worn = items.filter(item=>['worn','partial'].includes(item.wearState)).map(({slot,name,design,wearState,members,condition,location})=>({
-        slot,name,design,...(condition!==undefined && {condition}),
+    const {facts,literature,items} = appearance(profile,false);
+    const hasProse=!!(profile.visual72||profile.v72)&&Object.keys(literature).length>0;
+    const worn = items.filter(item=>['worn','partial'].includes(item.wearState)).map(({slot,name,design,wearState,members,condition,location,ownerId})=>({
+        slot,name,design,...(ownerId && {ownerId}),...(condition!==undefined && {condition}),
         ...(members?.length && {members:wearState==='partial' ? members : members.map(({location,...member})=>member)}),
         ...(wearState==='partial' ? {wearState,location} : {})
     }));
-    if (!Object.keys(facts).length && !worn.length) throw Error('这份角色档案还没有可用于绘制海报的外貌或穿搭。');
-    return {...listed,facts,worn};
+    if (!Object.keys(facts).length && !hasProse && !worn.length) throw Error('这份角色档案还没有可用于绘制海报的外貌或穿搭。');
+    return {...listed,facts,...(hasProse?{literature}:{}),worn,...((profile.visual72||profile.v72)&&{archiveFormat:72})};
 }
 
 export function posterOptions(connection, draw, design) {

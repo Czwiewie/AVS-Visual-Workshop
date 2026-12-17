@@ -148,5 +148,5 @@ export function qwenFinalImage(payload) {
             return {url:value};
         }
     }
-    throw Error('Qwen-Image 没有返回可用图片'+(reasons.length?' · '+reasons.join(' / '):'，请查看服务端结果或内容限制说明。'));
+    throw Error('Qwen-Image 没有返回可用图片'+(reasons.length?' · '+reasons.join(' / '):'，请查看服务端返回的任务状态。'));
 }

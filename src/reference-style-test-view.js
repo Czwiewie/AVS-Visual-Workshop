@@ -22,7 +22,7 @@ export function referenceStyleTestMarkup() {
     </details>`;
 }
 
-export function createReferenceStyleTestView({host,field,run,readInput,stage,notify,cancel,confirm,isCurrent=()=>true,store=createStyleTestStore(host)}) {
+export function createReferenceStyleTestView({host,inspectSample,field,run,readInput,stage,notify,cancel,confirm,isCurrent=()=>true,store=createStyleTestStore(host)}) {
     const {document,URL}=host;
     let current,records=[],running=false,disposed=false,selection=0;
     const fallback=new Map(),urls=new Set(),downloads=new Set();
@@ -74,6 +74,7 @@ export function createReferenceStyleTestView({host,field,run,readInput,stage,not
                 figure.append(node('p',({pending:'尚未提交',running:'正在生成',complete:'已返回图片，效果待评估',failed:'请求失败',cancelled:'已取消等待',unknown:'上次等待已中断，服务端状态未知'})[entry.status]));
                 if(entry.error)figure.append(node('p',entry.error));
                 if(entry.evidence)figure.append(node('p','请求图片数：'+entry.evidence.imageCount+'；接口：'+entry.path));
+                inspectSample?.(figure,'style',report,[pair.index,key],'第 '+pair.index+' 组 · '+label,entry.blob,{base:report.prompt});
                 row.append(figure);
             }
             results.append(row);

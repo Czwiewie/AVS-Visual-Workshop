@@ -101,7 +101,7 @@ export function passageKey(passage) {
 }
 
 export function appearance(view, includeScene = true) {
-    const {groups} = view?.visual59 ?? view?.visual58 ?? view?.v59 ?? view?.v58 ?? {};
+    const {groups} = view?.visual72 ?? view?.v72 ?? view?.visual59 ?? view?.visual58 ?? view?.v59 ?? view?.v58 ?? {};
     const assets = Array.isArray(view?.ng_items) ? view.ng_items : [];
     const facts={},literature={};
     for(const [group,fields]of Object.entries(groups??{})){
@@ -109,7 +109,7 @@ export function appearance(view, includeScene = true) {
         for(const [key,record]of Object.entries(fields??{})){
             const fact=typeof record?.fact==='string'?record.fact.trim():'';
             const prose=typeof record?.prose==='string'?record.prose.trim():'';
-            if(fact||prose)(facts[group]??={})[key]=fact||prose;
+            if(fact||(!(view?.visual72||view?.v72)&&prose))(facts[group]??={})[key]=fact||prose;
             if(prose)(literature[group]??={})[key]=prose;
         }
     }
@@ -120,9 +120,10 @@ export function appearance(view, includeScene = true) {
         designRecord:structuredClone(item.design??{}),
         members:(item.members??[]).map(member=>({label:member.label||member.member_id||'',wearState:member.wear_state||'unknown',condition:member.condition,location:member.location?.label||''})),
         memberRecords:structuredClone(item.members??[]),
+        ...(item.owner_id&&{ownerId:item.owner_id}),
         legalOwnerId:item.legal_owner_id,legalOwnerName:item.legal_owner_name
     }));
-    return {facts,literature,items};
+    return {facts,literature,items,...((view?.visual72||view?.v72)&&{archiveFormat:72})};
 }
 
 function archiveAliases(person) {
@@ -165,7 +166,7 @@ export async function optionalLooks(bridge, source, bindings = {}, useArchive = 
         const lastKnown = useArchive && !history && source.latest && safeRuntime(runtime) &&
             Number.isInteger(lastProcessed) && (source.passage ? lastProcessed < source.index : lastProcessed <= source.index);
         if(source.passage && useArchive && !history && !lastKnown && !active.length)return {results:[],failed:false};
-        // NG.1's compact roster contains names only. The matching historical
+        // compact roster contains names only. The matching historical
         // node carries aliases for *that* version, including other people.
         // Never fill a prior snapshot from a newer live identity.
         const snapshot = history && !current ? await bridge.historyDetail(history.node_key) : null;
@@ -199,7 +200,7 @@ export async function optionalLooks(bridge, source, bindings = {}, useArchive = 
                 Number(live.runtime?.last_processed_message_id) === lastProcessed &&
                 live.runtime?.active_head === runtime.active_head;
             const view = matchesFloor ? live.selected : historical.get(id);
-            if(useArchive&&(!view||(verified&&source.passage&&!view.v59&&!view.v58&&!view.visual59)))throw Error('角色 '+name+' 缺少对应时点的有效档案，请先核对来源。');
+            if(useArchive&&(!view||(verified&&source.passage&&!view.v72&&!view.visual72&&!view.v59&&!view.v58&&!view.visual59)))throw Error('角色 '+name+' 缺少对应时点的有效档案，请先核对来源。');
             const references=[...new Set([...aliases,...archiveAliases(view)])];
             return {id,name,...(references.length?{aliases:references}:{}),identity:fan,...appearance(view),...(view ? {archiveSource:{
                 kind:matchesFloor ? (current ? 'current' : 'last_known') : 'snapshot',
@@ -217,7 +218,7 @@ export async function optionalLooks(bridge, source, bindings = {}, useArchive = 
         const result = await Promise.race([read(), new Promise(resolve => { timer = setTimeout(() => resolve(timedOut), timeout); })]);
         if(result===timedOut){report('timeout');if(useArchive)throw Object.assign(Error('角色档案读取超时，本轮没有提交生图。'),{archiveReadReported:true});return[];}
         if(useArchive&&result.failed)throw Error(result.failure||'部分角色档案未能完整读取。');
-        const count = result.results.filter(person=>Object.keys(person.facts).length || person.items.length).length;
+        const count = result.results.filter(person=>Object.keys(person.facts).length || Object.keys(person.literature||{}).length || person.items.length).length;
         report(!useArchive ? 'disabled' : count ? 'read' : result.failed ? 'error' : 'empty',count,
             result.failed ? '部分角色档案未能读取。' : undefined);
         return result.results;

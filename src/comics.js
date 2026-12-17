@@ -1,3 +1,5 @@
+import {pageCells,pulseSheets,serialSheets,singlePage} from './comic/direction.js';
+import {printPanel} from './comic/print.js';
 import {passageKey} from './scene.js';
 import {placeComicLetters, comicMarginLetters, paintComicLetters} from './comic-lettering.js';
 import {normalizeScenePlan} from './planning.js';
@@ -10,6 +12,8 @@ import {mangaLetterOptions,layoutMangaLetters,mangaMarginLetters,paintMangaLette
 const comicGrid = (rows,columns) => Array.from({length:rows*columns},(_,i) =>
     [i%columns/columns,Math.floor(i/columns)/rows,1/columns,1/rows]);
 export const COMIC_LAYOUTS = {
+    serial:{name:'三格 · 日漫叙事',cells:singlePage},
+    pulse:{name:'四格 · 动作与余韵',cells:pulseSheets(1,'ltr')[0]},
     story:{name:'三格 · 大图开场',cells:[[0,0,1,0.5],[0,0.5,0.5,0.5],[0.5,0.5,0.5,0.5]]},
     two:{name:'两格 · 上下大图',cells:comicGrid(2,1)},
     four:{name:'四格 · 双列',cells:comicGrid(2,2)},
@@ -33,7 +37,9 @@ export function comicSpec(layout,pages,options={}) {
     const cells = COMIC_LAYOUTS[layout].cells.map(cell=>[...cell]);
     if(options.readingDirection==='rtl')cells.sort((a,b)=>a[1]-b[1]||b[0]-a[0]);
     if (cells.length*n > 12) throw Error('一次最多规划 12 格。请选择较少页数或格数。');
-    return {layout,pages:n,cells,count:cells.length*n,...(options.readingDirection?{readingDirection:options.readingDirection==='rtl'?'rtl':'ltr',
+    const sheets=layout==='serial'?serialSheets(n,options.readingDirection):layout==='pulse'?pulseSheets(n,options.readingDirection):undefined;
+    return {layout,pages:n,cells:sheets?.[0]??cells,count:cells.length*n,...(sheets?{sheets}:{}),
+        ...(options.ink===true?{ink:true}:{}),...(options.readingDirection?{readingDirection:options.readingDirection==='rtl'?'rtl':'ltr',
         letteringStyle:options.letteringStyle==='subtitle'?'subtitle':'manga',letterFlow:options.letterFlow==='horizontal'?'horizontal':'vertical'}:{})};
 }
 
@@ -47,13 +53,14 @@ export function comicFingerprint(record){
     const base=[record.layout,record.pages,record.panels.map(panel=>[panel.id,panel.scene,panel.letters])];
     if(record.documentVersion||record.panels.some(p=>p.continuity||p.blocking||p.artNeedsUpdate))base.push({readingDirection:record.readingDirection,letterFlow:record.letterFlow,letteringStyle:record.letteringStyle,
         continuity:record.panels.map(p=>[p.id,p.continuity??'',!!p.artNeedsUpdate,...(p.blocking?[p.blocking]:[])])});
+    if(record.ink)base.push('ink');
     return JSON.stringify(base);
 }
 
 export function comicPageAsset(record,page,id=record.historyId) {
     const {layout,cells}=comicSpec(record.layout,record.pages,record);
     const first=page*cells.length;
-    const content=JSON.stringify([layout,record.readingDirection,record.letteringStyle,record.letterFlow,record.panels.slice(first,first+cells.length)
+    const content=JSON.stringify([layout,...(record.ink?['ink']:[]),record.readingDirection,record.letteringStyle,record.letterFlow,record.panels.slice(first,first+cells.length)
         .map(panel=>[panel.imageId,panel.letters,panel.letterAreas])]);
     let hash=0x811c9dc5;
     for (let i=0;i<content.length;i++) hash=Math.imul(hash^content.charCodeAt(i),0x01000193);
@@ -72,16 +79,38 @@ export function comicLettering(raw) {
     });
 }
 
+// A literal source match always wins. Recover wrapping and typography changes only,
+// preserving original offsets for archive timing and sequential quote checks.
+function sourceSpan(visible,raw,start=0){
+    const quote=typeof raw==='string'?raw.trim():'';
+    if(!quote||visible.indexOf(quote,start)>=0)return quote;
+    const punctuation={'“':'"','”':'"','‘':"'",'’':"'",'，':',','。':'.','！':'!','？':'?','：':':','；':';'};
+    const normalize=c=>punctuation[c]??c;
+    const text=quote.replace(/\s/gu,'').split('').map(normalize).join('');
+    if(text.length<2)return quote;
+    const chars=[],pos=[];
+    for(let i=start;i<visible.length;i++){
+        const c=visible[i];
+        if(/\s/u.test(c))continue;
+        chars.push(normalize(c));pos.push(i);
+    }
+    const found=chars.join('').indexOf(text);
+    if(found<0)return quote;
+    const exact=visible.slice(pos[found],pos[found+text.length-1]+1);
+    return exact.includes('\n\n')?quote:exact;
+}
 export function normalizeComicPlan(raw,spec,source,looks,limit,natural,applyLooks) {
     if (!Array.isArray(raw?.panels) || raw.panels.length !== spec.count) {
         throw Error('分镜应包含 ' + spec.count + ' 格。可重试，或减少页数。');
     }
-    const visible = source.selectedText ?? source.visualText;
+    const visible = source.selectedText ?? source.visualText ?? source.text ?? '';
+    const directed=!!spec.readingDirection;
     // A selected person can appear in one frame and be off camera in another.
     const available=looks.map(person=>({...person,castRequired:false}));
     let lastOffset = 0;
     const panels = raw.panels.map((entry,index) => {
-        const scene = normalizeScenePlan(entry?.scene,visible,limit,!!source.cardCanon);
+        const sceneInput=directed&&entry?.scene?{...entry.scene,sourceQuote:sourceSpan(visible,entry.scene.sourceQuote,lastOffset)}:entry?.scene;
+        const scene = normalizeScenePlan(sceneInput,visible,limit,!!source.cardCanon);
         const offset = scene.sourceQuote && visible.indexOf(scene.sourceQuote,lastOffset);
         if (!scene.shot || !scene.sourceQuote || offset < 0) {
             throw Error('第 ' + (index+1) + ' 格缺少有效的镜头方案或顺序对应的正文。');
@@ -90,18 +119,32 @@ export function normalizeComicPlan(raw,spec,source,looks,limit,natural,applyLook
         if(entry.blocking)try{
             checkCast(scene,available,{...source,castChoices:source.castChoices??{}});
         }catch(error){throw Error('第 '+(index+1)+' 格，'+error.message);}
-        prepareIdentityRoles(scene,looks,source,natural);
-        applyLooks?.(scene,entry.scene);
+        // Never bind the role to a name first mentioned in a later panel.
+        const end=offset+scene.sourceQuote.length;
+        prepareIdentityRoles(scene,looks,{...source,selectedText:visible.slice(0,end)},natural);
+        applyLooks?.(scene,entry.scene,end,index);
         const characters = scene.characters.map((role,roleIndex) => {
             const {identity,useReferenceImage,...visibleRole} = role;
             const label=entry.scene.characters[roleIndex].label||entry.scene.characters[roleIndex].name||(spec.readingDirection?(looks.find(p=>p.id===role.archiveId)?.name||identity?.name||role.archiveId):'');
             if(spec.readingDirection&&!label)throw Error('第 '+(index+1)+' 格缺少稳定人物姓名 label，请重新规划分镜。');
             return {...visibleRole,...(label?{label:String(label).slice(0,120)}:{}),imageToken:useReferenceImage ? identity?.imageToken : undefined};
         });
-        const letters=comicLettering((entry.letters ?? []).map(letter=>spec.readingDirection&&letter.position?
-            {...letter,preferredPosition:letter.position,position:undefined,target:undefined}:spec.readingDirection?{...letter,target:undefined}:letter));
+        const rawLetters=entry.letters??[];
+        if(!Array.isArray(rawLetters))throw Error('第 '+(index+1)+' 格对白须为数组。');
+        const letters=comicLettering(rawLetters.map(letter=>{
+            if(!directed||!letter||typeof letter!=='object')return letter;
+            const safe={...letter,anchor:letter.anchor||'auto'};
+            if(safe.sourceQuote)safe.sourceQuote=sourceSpan(visible,safe.sourceQuote);
+            if(letter.position)safe.preferredPosition=letter.position;
+            delete safe.position;delete safe.target;
+            if(safe.speaker&&!characters.some(a=>a.id===safe.speaker)){
+                const found=characters.filter(a=>a.label===safe.speaker||a.archiveId===safe.speaker);
+                if(found.length===1)safe.speaker=found[0].id;
+            }
+            return safe;
+        }));
         for(const letter of letters)if(letter.sourceQuote&&!visible.includes(letter.sourceQuote))throw Error('第 '+(index+1)+' 格的文字来源不在所选正文中。');
-        const panel={id:'panel-'+(index+1),scene:{...scene,characters},letters,
+        const panel={id:'panel-'+(index+1),...(directed?{paced:true}:{}),scene:{...scene,characters},letters,
             ...(typeof entry.beat==='string'?{beat:entry.beat.trim().slice(0,600)}:{}),
             ...(typeof entry.continuity==='string'?{continuity:entry.continuity.trim().slice(0,1600)}:{})};
         try{return withPlannedBlocking(panel,entry.blocking);}
@@ -112,7 +155,7 @@ export function normalizeComicPlan(raw,spec,source,looks,limit,natural,applyLook
         if(!cast.has(id))cast.set(id,{id,label:role.label||id,appearance:role.positive});
         role.comicCastId=id;
     }
-    return {layout:spec.layout,pages:spec.pages,title:comicString(raw.title,54),panels,
+    return {layout:spec.layout,pages:spec.pages,...(spec.ink?{ink:true}:{}),title:comicString(raw.title,54),panels,
         ...(spec.readingDirection?{documentVersion:2,readingDirection:spec.readingDirection,letteringStyle:spec.letteringStyle,letterFlow:spec.letterFlow,
             cast:[...cast.values()],adaptation:typeof raw.adaptation==='string'?raw.adaptation.slice(0,2400):''}:{})};
 }
@@ -230,7 +273,7 @@ export async function drawComicPage(host,canvas,spec,page,panels,loadImage,stric
     ctx.fillStyle = '#fff';
     ctx.fillRect(0,0,pageWidth,pageHeight);
     const hitMap=[];
-    spec.cells.forEach((cell,index) => {
+    pageCells(spec,page).forEach((cell,index) => {
         const frame = comicCellRect(cell);
         const {x,y,width,height} = frame;
         const panel = cells[index];
@@ -243,9 +286,10 @@ export async function drawComicPage(host,canvas,spec,page,panels,loadImage,stric
                 ?layoutBalloonArt(ctx,frame,image,balloons?letters:letters.map(entry=>({...entry,style:'subtitle',flow:'horizontal'})),
                     panel.letterAreas,{...spec,characters:panel.scene?.characters,plainSubtitle:!balloons})
                 :layoutComicArt(ctx,frame,image,letters,panel.letterAreas);
-            ctx.fillStyle = COMIC_ART_EDGE;
+            ctx.fillStyle = spec.ink||['serial','pulse'].includes(spec.layout)?'#fff':COMIC_ART_EDGE;
             ctx.fillRect(x,y,width,height);
             ctx.drawImage(image,art.x,art.y,art.width,art.height);
+            if(spec.ink||['serial','pulse'].includes(spec.layout))printPanel(ctx,frame,art,spec.ink);
             if(positioned)paintMangaLetters(ctx,rows);else paintComicLetters(ctx,rows);
             hitMap.push({panelId:panel.id,art,frame,rows});
         } else {

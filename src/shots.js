@@ -1,3 +1,5 @@
+import {visibleSide} from './illustration/frame-evidence.js';
+import {exchangeCues} from './illustration/exchange.js';
 import {spaceResolver,naiSpace} from './illustration/nai-space.js';
 import {includesCue} from './illustration/nai-vocabulary.js';
 import {naiContacts} from './illustration/nai-contact.js';
@@ -72,7 +74,7 @@ const shotSentences = parts => parts.filter(Boolean).map(part => part.trim().rep
 const screenSide = role => role.side && role.side !== 'auto' ? role.side : '';
 const screenDepth = role => role.depth && role.depth !== 'auto' ? role.depth : '';
 
-export function renderShot(plan, protocol, preserveProps=protocol==='nai') {
+export function renderShot(plan, protocol, preserveProps=protocol==='nai', defaultArt=false, priority='') {
     if (!plan.shot) return renderSceneStructure(plan,protocol);
     assertCoherentFraming(plan.shot.framing);
     const tagMode = protocol === 'nai';
@@ -89,24 +91,33 @@ export function renderShot(plan, protocol, preserveProps=protocol==='nai') {
         rel.object && 'Object in this action: ' + rel.object + (roles.has(rel.holder) ? ' (held by ' + subject(rel.holder) + ')' : ''),
         rel.contact && 'Physical contact and object placement: ' + rel.contact
     ])).join(' ');
+    const exchange=defaultArt&&!tagMode?exchangeCues(plan,interactions):'';
     const providerDirections = {
         openai: 'Keep each named subject and the specified interaction distinct. Respect the planned framing and keep requested contact and key props visible.',
         gemini: 'Maintain identity across changes in wardrobe and viewpoint. Use the depth and subject assignments when interpreting the scene and any attached references.',
         grok: 'Use the stated left-to-right and foreground-to-background arrangement. Make it clear who initiates each action and who receives it.'
     };
+    const cameraWords=Object.entries({Framing:framing, Camera:camera, Layout:layout, Focus:focus, Lighting:lighting})
+        .map(([label,value]) => value && label + ': ' + value);
+    const ordered=priority?[...cameraWords,interactionsText,plan.base]:[plan.base,...cameraWords,interactionsText];
     const base = tagMode
         ? (plan.userDirected ? shotList(focus,framing,camera,layout,plan.base,lighting) :
             shotList(framing,camera,layout,plan.base,lighting,focus))
-        : shotSentences([plan.base,...Object.entries({Framing:framing, Camera:camera, Layout:layout, Focus:focus, Lighting:lighting})
-            .map(([label,value]) => value && label + ': ' + value), interactionsText,providerDirections[protocol]]);
+        : shotSentences([...ordered,exchange||providerDirections[protocol]]);
     const characters = plan.characters.map(role => {
-        const leftRight = screenSide(role), depth = screenDepth(role);
+        const leftRight = visibleSide(plan,role)||screenSide(role), depth = screenDepth(role);
         const fixed = role.drawIdentity ? identityCaption(role.drawIdentity,role.positive,!tagMode,role.appearanceChanged) : role.positive;
-        if (!tagMode) return {...role,positive:shotSentences([
-            fixed, leftRight && 'Position in the frame: ' + leftRight, depth && 'Depth: ' + depth,
-            role.outfit && 'Outfit at this instant: ' + role.outfit, role.pose && 'Pose and action: ' + role.pose,
-            role.expression && 'Expression: ' + role.expression, role.gaze && 'Gaze: ' + role.gaze
-        ])};
+        if (!tagMode) {
+            const wear=role.outfit && 'Outfit at this instant: ' + role.outfit;
+            const pose=role.pose && 'Pose and action: ' + role.pose;
+            const mood=role.expression && 'Expression: ' + role.expression;
+            const look=role.gaze && 'Gaze: ' + role.gaze;
+            const details=!priority?[wear,pose,mood,look]:priority==='gemini'?[pose,look,mood,wear]:
+                priority==='grok'?[pose,mood,look,wear]:[pose,wear,mood,look];
+            return {...role,positive:shotSentences([
+                fixed, leftRight && 'Position in the frame: ' + leftRight, depth && 'Depth: ' + depth,...details
+            ])};
+        }
         const own=contact?.local.get(role.id)??[];
         const pose=plan.sceneStructure?.poses?.find(p=>p.actor===role.id);
         const roleText=[fixed,role.pose,pose?.limbs,pose?.phase,pose?.support].filter(Boolean).join(', ').toLowerCase();
@@ -124,8 +135,8 @@ export function renderShot(plan, protocol, preserveProps=protocol==='nai') {
         });
         const details=own.filter(c=>!contains(c));
         const motion=role.naiMotion?.pose===role.pose&&role.naiMotion?.actions?.length;
-        return {...role,positive:shotList(fixed,...(motion&&contact?[role.pose,role.outfit]:[role.outfit,role.pose]),role.expression,role.gaze,
-            (contact&&role.frameCue) || leftRight && (leftRight === 'center' ? 'centered in the frame' : 'on the ' + leftRight),depth && 'in the ' + depth,...actions,...details)};
+        return {...role,positive:shotList(fixed,...(priority==='tags'||motion&&contact?[role.pose,role.outfit]:[role.outfit,role.pose]),role.expression,role.gaze,
+            (contact&&role.frameCue) || leftRight && (leftRight === 'center' ? 'centered in the frame' : /^(upper|lower)/.test(leftRight) ? 'in the '+leftRight+' of the frame' : 'on the ' + leftRight),depth && 'in the ' + depth,...actions,...details)};
     });
     if(!contact)return renderSceneStructure({...plan,base,characters},protocol);
     const rendered=naiSpace({...plan,base:resolve(base),characters:characters.map(c=>({...c,positive:resolve(c.positive,c.id)})),

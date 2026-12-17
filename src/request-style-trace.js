@@ -1,3 +1,5 @@
+import {compiledDefaultArtLabel} from './anime-art.js';
+
 // Evidence about the final client request only. This does not prove that a
 // server decoded an input, used its style, or produced a visually similar image.
 const explicitBoolean=value=>typeof value==='boolean';
@@ -91,7 +93,7 @@ function bodyImageCount(connection,request) {
 export function requestStyleTrace(connection,style,request) {
     const mode=style?.artist?'artist':style?.reference?'reference':'default';
     const name=mode==='artist'?(style.artist.name || style.name || '画师串'):
-        mode==='reference'?(style.name || '参考画风'):'默认画风';
+        mode==='reference'?(style.name || '参考画风'):compiledDefaultArtLabel(request?.prompt);
     const imageCount=bodyImageCount(connection,request);
     const declaredStyle=request?.styleImage===true;
     const characters=request?.referenceUsage?.characters;

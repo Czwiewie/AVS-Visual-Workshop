@@ -1,3 +1,4 @@
+import {autoReviewMarkup} from './art-review.js';
 import {NATIVE_IMAGE_PROVIDERS, nativeImageOptions} from './image-providers.js';
 import {FANDOM_WORK_TYPES} from './fandom.js';
 import {TASK_PRESETS, TASK_PRESET_LIMIT} from './task-presets.js';
@@ -86,7 +87,7 @@ export function connectionPanel(modelButtons) {
           <p class="studio-note">GPT、Gemini、Grok、Qwen、Seedream 与 MiniMax 在这里选择。NovelAI 中转请使用 NovelAI 类目。</p>
           <div class="studio-stack studio-generation-host" data-field="otherModelsHost">
           <div class="studio-stack" data-field="otherConnection" hidden>
-            <div data-field="naiRelayReferenceRow" hidden><label class="studio-check"><input type="checkbox" data-field="naiRelayReference" data-lock>此 NAI 中转明确支持原图精确参考</label><p class="studio-note">按接口说明开启，仅记住当前端点。未确认时不发送精确参考；本轮明确要求原图时会停止提示，不会悄悄改成文字出图。</p></div>
+            <div data-field="naiRelayReferenceRow" hidden><label class="studio-check"><input type="checkbox" data-field="naiRelayReference" data-lock>此 NAI 中转明确支持原图精确参考</label><p class="studio-note">按接口说明开启，只对当前端点、型号、格式和包装生效。旧版授权请重新勾选。未确认时不发送精确参考；本轮明确要求原图时会停止提示，不会悄悄改成文字出图。</p></div>
             <label>兼容协议<select data-field="otherProtocol" data-lock>
               <option value="openai">OpenAI 兼容图片生成</option>
               <option value="nai">NovelAI 参数接口（含中转）</option>
@@ -98,12 +99,14 @@ export function connectionPanel(modelButtons) {
             </select></label>
             <div class="studio-stack" data-field="compatibleConnection">
               <label>API 地址<input data-field="otherBase" type="url" data-lock></label>
-              <p class="studio-note" data-nai-only>NAI 中转请按服务商说明填写地址。原生转发可选 NovelAI 参数接口；常用 images/generations 中转可选 OpenAI 兼容，并在下方使用自动识别或 NovelAI 中转 JSON。可填写基础地址 /v1 或完整生图端点。原图精确参考还需服务商支持并在上方确认。</p>
+              <p class="studio-note" data-nai-only>原生转发支持域名、/ai 前缀和完整 /generate-image 端点。使用 /v1/images/generations 时可选 OpenAI 兼容并核对包装。获取模型是可选操作，原图参考需另行确认。</p>
               <label>API 密钥<input data-field="otherKey" type="password" autocomplete="off" data-lock></label>
               <div class="studio-row studio-actions"><label class="studio-grow">生图模型名<input data-field="otherModel" autocomplete="off" data-lock></label>
                 <button type="button" data-field="otherModels" data-lock>获取模型</button></div>
+              <button type="button" data-field="naiUseStandard" data-lock hidden>填入标准型号</button>
               <details class="studio-card studio-stack" data-field="otherReferenceModeRow"><summary>参考图与中转参数（可选）</summary><label>图片参数与参考图方式<select data-field="otherReferenceMode" data-lock><option value="auto">自动识别已知 GPT／NAI 图片模型</option><option value="nai-json">NovelAI 中转参数 JSON（images/generations）</option><option value="nai-envelope">NovelAI nai 扩展 JSON（images/generations，按服务商说明）</option><option value="nai-native">NovelAI 原生 JSON 转发（ai/generate-image）</option><option value="nai-stream">NovelAI 流式转发（ai/generate-image-stream）</option><option value="edits">服务商确认支持 GPT 格式图片文件上传（images/edits）</option><option value="qwen-json">服务商确认支持 Qwen 图片 JSON（images/generations）</option><option value="grok-json">服务商确认支持 Grok 图片 JSON（images/edits）</option><option value="seedream-json">服务商确认支持 Seedream JSON（images/generations）</option><option value="minimax-json">服务商确认支持 MiniMax H3 JSON（images/edits）</option></select></label><p class="studio-note">NAI 4.5／5 在自动识别下使用 NovelAI 中转参数 JSON，继续用当前地址与密钥；自定义别名可显式选择 NovelAI 中转 JSON，再用上方按钮选择4.5或5参数格式。nai 扩展包装请按服务商说明选择。兼容聊天、文生图和参考图是三项不同能力。同名 images/edits 也可能要求不同格式，请按服务商说明选择。仅记住当前地址与模型，换地址或模型后不继承；未确认的参考方式会停止，不会去掉原图或自动换协议重发。</p><p class="studio-note">Gemini 兼容文生图可继续使用本协议；参考图需服务商明确支持，Google 官方地址请使用 Gemini 原生图片接口。Grok、Qwen 的原生 JSON 与 GPT 图片文件格式不同；Seedream、MiniMax 中转可选择上方各自的 JSON 方式，完整参数也可使用对应原生协议。MiniMax H3 带图会强制扩写，不能锁定画师串；纯文字会关闭扩写。</p></details>
               <p class="studio-note" data-field="naiRelayStatus" role="status" hidden></p>
+              <button data-field="naiRelayCopy" type="button" hidden>复制脱敏诊断</button>
               <label data-field="otherSizeRow">画幅<select data-field="otherSize" data-lock>
                 <option value="auto">由服务商决定</option>
                 <option value="1024x1024">方形 · 1024 × 1024</option>
@@ -164,7 +167,14 @@ export function connectionPanel(modelButtons) {
           <div class="studio-row studio-actions"><label class="studio-grow">提示词模型名<input data-field="visionModel" autocomplete="off" data-lock></label>
             <button type="button" data-field="models" data-lock>获取模型</button></div>
           <label>提示词 API 密钥<input data-field="visionKey" type="password" autocomplete="off" data-lock></label>
-          <p class="studio-note">上传参考图片时，这个模型还需支持看图。</p>
+          <p class="studio-note">上传参考图或检查成图时需要支持读图。开启检查后，会把新图和本次出图提示词发送到上方线路，原图照常保存。</p>
+          ${autoReviewMarkup('settings')}
+          <details class="studio-card">
+            <summary>管理本机审图报告</summary>
+            <p class="studio-note">最多保存 80 份文字报告，含问题位置和建议。与原图分开保存，删除图片后报告仍可能保留。</p>
+            <button type="button" data-field="clearArtReports">清除全部审图报告</button>
+            <p role="status" class="studio-note" data-field="clearArtStatus"></p>
+          </details>
           <label class="studio-check"><input data-field="useVisionPreset" type="checkbox" data-lock>正文创作使用对话补全预设</label>
           <p class="studio-note">画风提取使用独立的看图分析规则，沿用上方支持看图的连接，不带入正文创作预设。</p>
           <div class="studio-row studio-actions" data-field="visionPresetRow" hidden>

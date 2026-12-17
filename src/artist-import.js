@@ -293,7 +293,9 @@ export function decodeArtistImport(input) {
             add({...value.content,name:value.name},{...context,producer:'shared-artist-recipe'});return;
         }
         if(record(value.nai) && Array.isArray(value.nai.artistPresets)) {
-            const global={...value.nai};delete global.artistPresets;
+            // Plan-based BaiBai profiles store the live text on each preset.
+            const global=Array.isArray(value.nai.plans)?{}:{...value.nai};
+            delete global.artistPresets;
             for(const item of value.nai.artistPresets) {
                 if(!record(item) || !positiveOf(item)?.trim()){warn(warnings,'EMPTY_ARTIST_SKIPPED');continue;}
                 const negative=typeof item.negative==='string' && item.negative.trim()?item.negative:firstText(global.undesiredContent,global.negativePrompt) ?? '';

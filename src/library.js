@@ -62,7 +62,9 @@ function versionPins(rows,existing=[]){
 }
 const comicPinned=record=>record?.panels?.some(p=>p.previousImageId||p.priorVersions?.length||
     record.keepDraft&&(!p.imageId||p.artNeedsUpdate));
-export function pictureLibrary(host, name) {
+export function pictureLibrary(host, name, onArtworkSaved) {
+    // Only fresh commits can trigger optional observation. Reads and metadata updates never do.
+    const saved=row=>{try{onArtworkSaved?.(row);}catch{/* Artwork has already committed. */}};
     const pending=pendingIllustrations(host,name);
     const imageIds = comic => new Set((comic?.panels ?? []).flatMap(panel => [panel.imageId,panel.previousImageId,...(panel.priorVersions??[]).map(v=>v.imageId)]).filter(Boolean));
     const currentImages = comic => comic?.panels?.some(panel=>panel.imageId);
@@ -182,7 +184,14 @@ export function pictureLibrary(host, name) {
                     }catch{transaction.abort();}
                 };
             };
-            transaction.oncomplete = () => resolve(next);
+            transaction.oncomplete = () => {
+                resolve(next);
+                if(!onArtworkSaved||!images.length)return;
+                for(const [id,blob] of images){
+                    const panel=next.panels.find(p=>p.imageId===id);
+                    if(panel?.generation)saved({...panel.generation,id,blob,scope:panel.generation.scope||next.scope});
+                }
+            };
             transaction.onabort = () => {
                 const error = conflict ? Error('此分镜已在另一个窗口修改。重新打开漫画可读取最新版。') :
                     transaction.error ?? Error('本机漫画保存失败。');
@@ -405,18 +414,21 @@ export function pictureLibrary(host, name) {
             });
             return old?.blob && old.text === source.text ? [{...old, index:source.index}] : [];
         },
-        add(record) {
-            return operation('gallery', 'readwrite', store => store.put({...record,retentionManaged:record.retentionManaged!==false}));
+        async add(record) {
+            const result=await operation('gallery', 'readwrite', store => store.put({...record,retentionManaged:record.retentionManaged!==false}));
+            saved(record);
+            return result;
         },
         async saveIllustrationOnce(record) {
             if (!record.id||!record.blob?.size) throw Error('缺少原图或作品编号。');
+            let fresh=false;
             const result=await operation('gallery','readwrite',(store,done)=>{
                 const read=store.get(record.id);
                 read.onsuccess=()=>{
                     const old=read.result;
                     if(old){done(old);return;}
                     const saved={...record,retentionManaged:true};
-                    try{store.add(saved);done(saved);}catch{store.transaction.abort();}
+                    try{store.add(saved);fresh=true;done(saved);}catch{store.transaction.abort();}
                 };
             });
             if(result.scope!==record.scope||result.source!==record.source||result.cardKey!==record.cardKey||
@@ -424,6 +436,7 @@ export function pictureLibrary(host, name) {
                 (result.seriesId||result.id)!==(record.seriesId||record.id)||
                 result.poster?.id!==record.poster?.id||result.poster?.scope!==record.poster?.scope||
                 JSON.stringify(record.group)!==JSON.stringify(result.group))throw Error('作品编号与当前聊天或版本不匹配。');
+            if(fresh)saved(result);
             return result;
         },
         getImage: id=>getRecord('gallery',id),

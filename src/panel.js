@@ -1,3 +1,5 @@
+import {migrationMarkup} from './artist-migration-view.js';
+import {endfieldMarkup} from './illustration/endfield-view.js';
 import {trialMarkup} from './illustration/nai-trial-view.js';
 import {layoutStrip} from './daily/interface.js';
 import {comfyParametersMarkup} from './comfy-parameters-view.js';
@@ -5,6 +7,7 @@ import {referenceStyleTestMarkup} from './reference-style-test-view.js';
 import {connectionPanel,generationCategoryNavigation} from './connection-panel.js';
 import {COMIC_LAYOUTS} from './comics.js';
 import {portraitWorkbenchMarkup} from './portrait-view.js';
+import {reworkMarkup} from './illustration/rework-view.js';
 import {artReviewMarkup} from './art-review.js';
 import {MODEL_NAMES} from './api.js';
 import {DRAW_BRIEF_FIELDS} from './planning.js';
@@ -50,6 +53,7 @@ function artistPanelMarkup() {
           <button type="button" data-field="artistManage" data-jump="styles" data-reveal="artist-editor" data-lock>编辑当前串</button>
         </div>
         <p class="studio-note" data-field="artistModeNote" hidden></p>
+        ${migrationMarkup()}
         <details class="studio-card studio-stack studio-artist-editor" data-panel="artist-editor" open>
           <summary>导入或粘贴画师串</summary>
           <div class="studio-row studio-actions">
@@ -119,7 +123,7 @@ export function workshopPanel(samplers) {
     const modelButtons = Object.entries(MODEL_NAMES).map(([id, label]) =>
         `<button type="button" data-nai-model="${id}" aria-pressed="false" data-lock>${label}</button>`).join('');
     return `
-    <header class="studio-brand-header"><button type="button" aria-label="返回" title="返回" data-field="pageBack">${studioIcon('back')}</button><span class="avs-sign"><span class="avs-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path d="m5.5 17 1.2-4 10-10a1.4 1.4 0 0 1 2 0L21 5.3a1.4 1.4 0 0 1 0 2l-10 10L5 19Zm9-11 4 4M4 22h16M5 3v5M2.5 5.5h5"/></svg></span><span class="avs-byline"><h2 class="avs-name">视觉工坊</h2><span class="avs-release"><b>AVS</b>R1.8.0-ng.21</span></span></span><button type="button" data-field="pageMenu" aria-label="切换页面" aria-controls="avs-top-nav avs-create-nav" aria-expanded="false" hidden>菜单</button><button type="button" class="studio-close" data-field="close" aria-label="关闭视觉工坊" title="关闭">${studioIcon('close')}</button></header>
+    <header class="studio-brand-header"><button type="button" aria-label="返回" title="返回" data-field="pageBack">${studioIcon('back')}</button><span class="avs-sign"><span class="avs-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path d="m5.5 17 1.2-4 10-10a1.4 1.4 0 0 1 2 0L21 5.3a1.4 1.4 0 0 1 0 2l-10 10L5 19Zm9-11 4 4M4 22h16M5 3v5M2.5 5.5h5"/></svg></span><span class="avs-byline"><h2 class="avs-name">视觉工坊</h2><span class="avs-release"><b>AVS</b>R1.9.3</span></span></span><button type="button" data-field="pageMenu" aria-label="切换页面" aria-controls="avs-top-nav avs-create-nav" aria-expanded="false" hidden>菜单</button><button type="button" class="studio-close" data-field="close" aria-label="关闭视觉工坊" title="关闭">${studioIcon('close')}</button></header>
     <nav id="avs-top-nav" class="studio-nav" aria-label="视觉工坊主分类">${tabButtons}</nav>
     <nav id="avs-create-nav" class="studio-subnav" data-field="creationNav" aria-label="创作类型">${creationButtons}</nav>
     <div class="studio-scroll" data-field="scroll">
@@ -151,6 +155,21 @@ export function workshopPanel(samplers) {
           <label data-field="focusGroup">画面重点（可选）<input data-field="focus" maxlength="400" placeholder="例如，画她走过雨后的桥" data-lock></label>
         <p class="studio-note" data-field="fandomStatus" role="status" hidden></p>
         <p class="studio-note" data-field="excerpt"></p>
+        <div data-field="autoInsertGroup">
+          <label class="studio-check"><input type="checkbox" data-field="autoInsertStory" data-lock>成图后自动插入原句末尾</label>
+          <p class="studio-note">开启后将单张剧情插画、单张清单插画及每组首图上传到当前酒馆并保存到聊天。自动任务同样适用。位置不确定时只保留在图库。</p>
+          <p class="studio-note" data-field="placementNotice" role="status" hidden></p>
+        </div>
+        <details class="studio-card avs-beats" data-field="beatBox" hidden>
+          <summary>自动选幕 · 查看本楼候选与分幕</summary>
+          <p class="studio-note">一键画会从整楼选一幕。点下方原句可改为只画这一段。</p>
+          <p class="studio-note" data-field="beatStatus" role="status" aria-live="polite"></p>
+          <div data-field="beatItems" class="studio-stack"></div>
+          <div data-field="beatBatchPanel" hidden>
+            <button type="button" data-field="beatBatch" data-lock>按剧情顺序分组</button>
+            <p class="studio-note">每幕一组，每组默认一张。仅添加到分组，审阅后再生图。</p>
+          </div>
+        </details>
         <div class="studio-row studio-actions" data-field="passageActions">
           <button type="button" data-field="replyReading">正文预览与规则</button>
           <button type="button" data-field="pickPassage" data-lock aria-expanded="false">指定正文片段</button>
@@ -205,6 +224,10 @@ export function workshopPanel(samplers) {
             <output data-field="versionLabel" aria-label="当前版本"></output>
             <button type="button" data-field="newerPreview">下一版</button>
           </div>
+          <details class="studio-card" hidden><summary>场景记录 · 原句与画面设计</summary>
+            <div class="studio-note avs-visual-state" data-field="previewVisualState"></div>
+          </details>
+          ${artReviewMarkup('preview')}
         </figure><details class="studio-group studio-stack">
           <summary>张数与快捷参数</summary>
           <div class="studio-grid studio-grid-compact" data-field="naiCanvasControls">
@@ -265,11 +288,12 @@ export function workshopPanel(samplers) {
         <label data-field="comicFocusBox">画面重点（选填）<input data-lock data-field="comicFocus" maxlength="400" placeholder="例如，突出她递出钥匙时的犹豫"></label>
         <p class="studio-note" data-field="comicFandomStatus" role="status" hidden></p>
         <label class="studio-check"><input type="checkbox" data-field="comicManual" data-lock>手动编写各格提示词</label><div class="studio-stack" data-field="comicManualBox" hidden><p class="studio-note">每格填写完整画面提示词；此模式不调用提示词 API 代写。对白与拟声词仍可在分镜编辑区添加。</p><div class="studio-stack" data-field="comicManualInputs"></div></div>
-        <details class="studio-card studio-stack"><summary>阅读与排字偏好 · 默认日式</summary><div class="studio-grid">
+        <details class="studio-card studio-stack"><summary>阅读、排字与黑白网点 · 默认日式</summary><div class="studio-grid">
           <label>阅读方向<select data-field="comicReading" data-lock><option value="rtl">日式 · 右到左</option><option value="ltr">左到右</option></select></label>
           <label>文字方向<select data-field="comicFlow" data-lock><option value="vertical">日式竖排</option><option value="horizontal">横排</option></select></label>
           <label>文字表现<select data-field="comicLetterStyle" data-lock><option value="manga">漫画气泡与拟声</option><option value="subtitle">白字黑描边字幕</option></select></label>
-          <button type="button" data-field="comicApplyLetterStyle" data-lock hidden>应用读序与文字样式 · 不生图</button>
+          <label class="studio-check"><input type="checkbox" data-lock data-field="comicInk">黑白网点印刷 · 保留彩色原图</label>
+          <button type="button" data-field="comicApplyLetterStyle" data-lock hidden>应用读序、排字与印刷效果 · 不生图</button>
         </div></details>
         <p class="studio-note avs-comic-count" data-field="comicEstimate" role="status"></p>
         <button type="button" class="studio-primary" data-field="comicPlan" data-lock>生成分镜草稿</button>
@@ -473,6 +497,7 @@ export function workshopPanel(samplers) {
           <p class="studio-note">支持 GPT、Gemini、Grok、Qwen、Seedream 与 MiniMax；可用选项随当前模型显示。</p>
           <div class="studio-stack studio-generation-host" data-field="otherStyleHost"><details class="studio-card studio-stack"><summary>文字画风模板（可选）</summary><div class="studio-stack" data-field="otherArtistHost"></div></details></div>
         </div>
+        ${endfieldMarkup()}
         <div class="studio-stack" data-field="generationStyleStaging" hidden>${artistPanelMarkup()}<div class="studio-group studio-stack" data-field="referenceStyleControls"><h4 class="studio-group-heading">参考图片</h4>
         
         
@@ -515,7 +540,7 @@ export function workshopPanel(samplers) {
         </details>
         <details class="studio-card studio-stack" data-panel="reference-editor">
           <summary>编辑或新建画风</summary>
-          <p class="studio-note">使用默认画风时，下方编辑栏为空。默认画风会在出图时自动加入。</p>
+          <p class="studio-note">其它模型默认采用《碧蓝航线》近年女角色立绘画法。赛璐璐定明暗，局部厚涂柔化过渡。保留原肤色、分层发束和衣料厚薄。只在露出的指趾、掌面和关节透出淡粉。自选画师串或参考画风优先。</p>
           <label>预设名称<input data-field="styleName" maxlength="70" data-lock></label>
           <div class="studio-grid" data-field="styleFields"></div>
           <details class="studio-card">
@@ -572,6 +597,10 @@ export function workshopPanel(samplers) {
           </div>
           <button class="studio-image-button" type="button" data-field="historyZoom" aria-label="查看原图"><img data-field="historyImage" alt="历史插画"></button>
           <p data-field="historyMeta"></p>
+          <details class="studio-card" hidden><summary>场景记录 · 原句与画面设计</summary>
+            <div class="studio-note avs-visual-state" data-field="historyVisualState"></div>
+          </details>
+          ${artReviewMarkup('history')}
           <p class="studio-note" data-field="workOriginState" hidden></p>
           <details class="studio-card avs-work-trace" data-role="workTrace">
             <summary>来源与版本</summary>
@@ -672,6 +701,7 @@ export function workshopPanel(samplers) {
         <header><h2 id="avs-chat-art-title">插入正文</h2><button type="button" data-field="chatArtBack" autofocus>返回</button></header>
         <div class="studio-scroll studio-stack">
           <p class="studio-note" data-field="chatArtTitle"></p>
+          <button type="button" data-field="chatArtRefresh">重新读取正文</button>
           <label>插到哪一楼<select data-field="chatArtFloor"></select></label>
           <div class="studio-grid" data-field="chatArtPlace">
             <label>正文段落<select data-field="chatArtBlock"></select></label>
@@ -712,6 +742,15 @@ export function workshopPanel(samplers) {
       </dialog>
 
       <section data-page="settings" hidden><div class="studio-page-head"><h3>连接与设置</h3><p class="studio-note">先设置生图连接。需要自动编写画面时，再设置提示词 API。</p></div>${connectionPanel(modelButtons)}</section>
+      <dialog class="studio-library-window" data-field="sampleDialog" aria-labelledby="avs-check-sample">
+        <header><h2 id="avs-check-sample">检查实测回图</h2><button type="button" data-field="sampleBack" autofocus>返回</button></header>
+        <div class="studio-scroll studio-stack">
+          <p data-field="sampleName"></p>
+          <p class="studio-note">只核对本张回图和提示词，不发送对照原画。不会填写评分或修改实测记录。</p>
+          ${artReviewMarkup('sample')}
+        </div>
+      </dialog>
+      ${reworkMarkup()}
       ${imageEditorMarkup()}
     </div>
     <footer class="studio-footer">

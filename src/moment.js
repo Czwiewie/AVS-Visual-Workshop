@@ -1,3 +1,4 @@
+import {beatNote} from './illustration/story-beats.js';
 import {chooseCast,checkCast} from './illustration/cast.js';
 
 // Only the chosen text and its past can describe an instant. None of these
@@ -36,6 +37,7 @@ export function momentReceipt(source,looks=[],enabled=true){
 }
 
 export function momentLabel(source,receipt=source?.moment){
+    if(receipt?.autoBeat)return beatNote(source,receipt);
     if(!source?.passage || !receipt)return '';
     const ranges=receipt.ranges.map(v=>(v.start+1)+'–'+v.end).join('、');
     const people=receipt.people.map(p=>p.name+'（第 '+p.floor+' 楼，编号 '+p.id.slice(-6)+'）'+(p.confirmedAs?' · 已选“'+p.confirmedAs.join('、')+'”':'')).join('、');

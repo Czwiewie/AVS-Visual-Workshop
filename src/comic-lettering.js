@@ -5,7 +5,8 @@ const comicLetterWeights = {dialogue:'700',thought:'600',caption:'600',sfx:'ital
 export function readComicAreas(raw) {
     if (raw?.usable !== true) return null;
     const areas = {};
-    for (const name of ['faces','bodies','props','spaces']) {
+    for (const name of ['faces','bodies','props','spaces','hands','contacts']) {
+        if((name==='hands'||name==='contacts')&&raw[name]===undefined)continue;
         if (!Array.isArray(raw[name]) || raw[name].length>24) return null;
         const valid = raw[name].every(box=>Array.isArray(box) && box.length===4 &&
             box.every(n=>Number.isInteger(n) && n>=0 && n<=1000) && box[2]>box[0] && box[3]>box[1]);
@@ -80,7 +81,7 @@ export function placeComicLetters(ctx,art,letters,areas) {
     if (!entries.length) return [];
     if (!areas?.spaces?.length) return null;
     const safety = Math.max(15,Math.min(art.width,art.height)*0.035);
-    const faces = areas.faces.map(box=>comicAreaRect(art,box,safety));
+    const faces = [...areas.faces,...(areas.hands??[]),...(areas.contacts??[])].map(box=>comicAreaRect(art,box,safety));
     const bodies = areas.bodies.map(box=>comicAreaRect(art,box,4));
     const props = areas.props.map(box=>comicAreaRect(art,box,6));
     const spaces = areas.spaces.map(box=>comicAreaRect(art,box));

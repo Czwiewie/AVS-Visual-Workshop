@@ -15,12 +15,12 @@ export const ARTIST_SOURCES = {
     koneMixes:{
         name:'Kone · V4.5 / V5 画师串合集',
         href:'https://kone.gg/s/wayward-wml/b8vrr_1t3BHsX29hd8-Qeb?p=1',
-        note:'整串配方 · 韩语。分列 V4.5、V5 正负面词和参数；含成人向样例。作者分享，需按当前模型试画。'
+        note:'整串配方 · 韩语。分列 V4.5、V5 正负面词和参数。作者分享，需按当前模型试画。'
     },
     koneV5:{
         name:'Kone · V5 画师串与调参分享',
         href:'https://kone.gg/s/somisoft/dBq-nMiDi6M-HWD2p6iQab?p=1',
-        note:'整串配方 · 韩语。V5 多画师权重与调参记录；含成人向样例。作者分享，效果需自行试画。'
+        note:'整串配方 · 韩语。V5 多画师权重与调参记录。作者分享，效果需自行试画。'
     },
     v5Notes:{
         name:'NovelAI Skills · V5 配方笔记',

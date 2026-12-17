@@ -1,3 +1,4 @@
+import {reviewWire} from './illustration/final-wire.js';
 import {decodeComfyWorkflow} from './comfy-workflow-import.js';
 import {comfyConnectionInfo,inspectComfyWorkflowSchema,comfyHistoryState} from './comfy-connection.js';
 const COMFY_JSON_LIMIT = 2 * 1024 * 1024;
@@ -304,10 +305,11 @@ export async function generateWithComfy(config,key,request,signal,readImage,onRe
         let submissionError = '';
         if (id == null) {
             comfyUrl(config.imageBase,'/prompt');
-            config.onRequest?.('image','/prompt',request.body,request.styleTrace);
+            const reviewedBody=request.body;
+            reviewWire(config,'/prompt',reviewedBody,request.styleTrace);
             combined.throwIfAborted();
             submissionPending = true;
-            const response=await comfyFetch(config.imageBase,'/prompt',key,combined,{body:request.body});
+            const response=await comfyFetch(config.imageBase,'/prompt',key,combined,{body:reviewedBody});
             if (!response.ok && response.status<500) submissionPending = false;
             const submitted=await comfyJson(response,key);
             id=submitted.prompt_id;

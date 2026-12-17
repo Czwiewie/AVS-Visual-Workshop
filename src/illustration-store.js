@@ -20,7 +20,7 @@ const sameSlot=(a,b)=>{
     return a.source===b.source&&a.replyRevision===b.replyRevision&&same(a.ranges,b.ranges)&&a.parentId===b.parentId;
 };
 
-// The v1 database also holds NG.5 receipts. Reserve and test a slot in a
+// The v1 database also holds earlier receipts. Reserve and test a slot in a
 // single indexed read/write transaction, including across open ST windows.
 export function pendingIllustrations(host,name) {
     let opening;

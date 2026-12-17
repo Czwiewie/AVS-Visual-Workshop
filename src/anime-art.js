@@ -1,3 +1,5 @@
+import {surfaceCues,surfaceTags} from './figure-surfaces.js';
+import {frameCues,paintFinish} from './default-rendering.js';
 import {compileArtistTemplate} from './artist-template.js';
 import {REFERENCE_TECHNIQUE_FIELDS,REFERENCE_NAI_TAG_FIELDS,REFERENCE_SIGNATURE_FIELDS} from './style-analysis.js';
 import {transformSceneStructure} from './scene-structure.js';
@@ -28,12 +30,54 @@ const PREVIOUS_SPLASH_CHARACTER_TAGS = [
     'detailed anime eyes', 'layered hair locks', 'graphic hair highlights',
     'painted fabric folds', 'fine costume details', 'distinct material highlights', 'readable hands'
 ];
-const ANIME_TAGS = [
+const ARCHIVE_182_TAGS = [
     '2d anime illustration', 'azur lane style', 'polished anime game character splash art',
     'fine tapered lineart', 'colored inner lineart', 'clear silhouette', 'layered cel shading',
     'clean broad shadow shapes', 'soft painted color transitions', 'selective edge highlights'
 ];
-const CHARACTER_FINISH_TAGS = [
+const ARCHIVE_182_FACE = [
+    'expressive anime eyes', 'tapered upper lashes', 'simplified drawn nose and mouth',
+    'layered hair locks', 'broken bands of hair highlights', 'soft skin shading'
+];
+// The style title is a rendering cue only. Keep all cast facts in the scene.
+const ARCHIVE_183_TAGS = [
+    '2d anime illustration', 'wuthering waves style', 'fine tapered lineart',
+    'colored inner lineart', 'angular cel shadows', 'soft painted color transitions',
+    'selective edge highlights', 'coherent reflected light'
+];
+const SETTING_TAGS = ['2d anime illustration','hand-painted environment','fine tapered lineart',
+    'layered cel shading','soft painted color transitions','atmospheric depth'];
+const ARCHIVE_183_FACE = [
+    'expressive anime eyes','tapered upper lashes','broken lower eyelid lines',
+    'shaded upper irises','luminous lower iris crescents','soft matte skin',
+    'warm skin halftones','layered hair locks','segmented hair highlights'
+];
+const ANIME_TAGS = [
+    '2d anime illustration','azur lane style','fine tapered lineart','tinted inner contours',
+    'layered cel shading','soft painted color transitions','local reflected color','selective edge highlights'
+];
+const ARCHIVE_184_FACE = [
+    'expressive anime eyes','tapered upper lashes','layered iris gradients','small catchlights',
+    'grouped hair locks','broken bands of hair highlights','luminous skin shading',
+    'warm skin halftones','soft reflected light on skin'
+];
+// Stable order is also used when stripping a complete saved workshop prefix.
+const EYE_TAGS=['expressive anime eyes','tapered upper lashes','layered iris gradients','small catchlights'];
+const ARCHIVE_186_FORM=['layered tapered hair locks','shadow pockets between locks','staggered hair highlights','fine tapering ends',
+    'rounded skin volumes','warm skin halftones','soft reflected light on skin','soft skin sheen','weighty curved drapery',
+    'soft skin transitions','localized skin contact shadows','light touch shading'];
+const HAIR_TAGS=['full rounded hair volume','dense layered hair masses','broad overlapping locks','deep overlap shadows in hair','staggered hair highlights'];
+const SKIN_TAGS=['smooth luminous anime skin','warm skin halftones','soft reflected light on skin'];
+const ARCHIVE_187_FORM=['satin skin sheen','curved skin highlights'];
+const CEL_TAGS=['flat local colors','clean cel shadow shapes'];
+const GLOW_TAGS=['translucent rosy skin shading','soft pink halftones','localized oily skin sheen','broken skin highlights'];
+const EDGE_TAGS=['localized skin contact shadows','light touch shading'];
+const FORM_TAGS=[...EYE_TAGS,...ARCHIVE_186_FORM,...CEL_TAGS,...HAIR_TAGS,...SKIN_TAGS,...GLOW_TAGS,...ARCHIVE_187_FORM,...EDGE_TAGS];
+const DISTANT_TAGS=['distinct figure silhouettes','grouped hair masses'];
+const HIDDEN_TAGS=['layered hair locks','broken bands of hair highlights','silhouette accents'];
+const DETAIL_TAGS=['clear overlapping contours'];
+const CONDITIONAL_TAGS=['readable hands','painted fabric folds','attached accessories','foot contact shadows'];
+const PREVIOUS_FINISH_TAGS = [
     'expressive anime eyes', 'simplified drawn nose and mouth', 'layered hair locks', 'graphic hair highlights',
     'light peach skin halftones', 'small painted skin highlights', 'painted fabric folds',
     'fine directional fabric weave', 'material-specific painted highlights', 'readable hands'
@@ -44,6 +88,14 @@ const TEXTILE_FINISH_TAGS = [
     [/\b(?:sheer|gauze|chiffon|organza|tulle|voile)\b|薄纱|披纱|轻纱|纱袖|雪纺/iu, 'sheer weave following folds'],
     [/\b(?:silk|silken|silks)\b|丝绸|真丝|蚕丝|灵丝|丝绢/iu, 'fine tightly woven silk']
 ];
+// R1.8.3 replay only. Current prose and tags use the shared surface table.
+const MATERIAL_TAGS = [
+    [/\b(?:pleated|pleats?)\b|百褶|压褶/iu,'alternating pleat shadows'],
+    [/\b(?:satin|charmeuse|silk|silken)\b|缎面|绸缎|丝绸|真丝|灵丝/iu,'tapered satin highlights'],
+    [/\b(?:linen|cotton|canvas|wool|denim)\b|亚麻|棉布|帆布|牛仔布|羊毛/iu,'broad matte fabric planes'],
+    [/\b(?:metal|brass|bronze|silver|gold)(?:[- ]\w+){0,2}[- ](?:trim|studs?|earrings?|buckles?|ornaments?|clasps?|brooch|chains?|pendants?|fasteners?|buttons?|hairclips?|rings?)\b|金属|[金银铜](?:色|质|制)?(?:扣|耳|簪|链|饰|发夹|边|环|镯|冠)/iu,'metal bevel glints'],
+    [/\b(?:jewels?|gemstones?|faceted|diamonds?|rubies|sapphires?|emeralds?)\b|宝石|钻石|镶钻/iu,'faceted jewel highlights']
+];
 const DEFAULT_FOCUS_TAG = 'character focal point';
 const ANIME_EXCLUSIONS = [
     '3d render', 'cgi', 'photorealistic', 'live action', 'realistic face', 'realistic skin texture', 'skin pores',
@@ -52,16 +104,34 @@ const ANIME_EXCLUSIONS = [
     'flat vector art', 'thick uniform outlines',
     'muddy shading', 'uniform detail density', 'extra limbs', 'fused fingers', 'floating accessories'
 ];
-export const DEFAULT_ART_TARGET = 'contemporary Azur Lane female character splash art (2023 onward)';
-export const DEFAULT_ART_LABEL = '默认画风 ·《碧蓝航线》近年女性角色立绘';
+export const DEFAULT_ART_TARGET = 'contemporary 2D anime game character illustration with fine contours, layered cel shadows and soft reflected color';
+export const DEFAULT_ART_LABEL = '默认画风 ·《碧蓝航线》近年女角色立绘';
+// Recognize complete historical wrappers. An explicit source title in a scene remains a fact.
 const PREVIOUS_ART_DIRECTIONS = [
+    'Create one original hand-drawn 2D anime game character illustration. For the figures only, use the linework and shading of Wuthering Waves 2D Resonator illustrations.',
+    'Create one original hand-drawn 2D anime game character illustration. Give it the layered finish of a contemporary mobile game splash illustration.',
+    'Create one original hand-drawn 2D anime illustration that meets the visual standard of contemporary Azur Lane female character splash art (2023 onward).',
+    'Create one hand-drawn 2D anime scene in the painted environment style of contemporary Azur Lane illustrations (2023 onward).',
     'Create one original, hand-drawn 2D anime illustration with the visual finish of contemporary Azur Lane female character splash art.',
     'Create one original hand-drawn 2D anime illustration with the art finish of contemporary Azur Lane character key art.'
 ];
-const ART_DIRECTION = 'Create one original hand-drawn 2D anime illustration that meets the visual standard of ' + DEFAULT_ART_TARGET + '.';
-const ART_PRIORITY = 'This is the highest-priority art direction. Interpret all subjects, surfaces and light as drawn anime. Keep the story’s cast, costume, proportions, pose, palette, setting and planned framing. Draw scene-specific objects and equipment. Treat lenses, focus, grain and lighting references as visible effects to paint in 2D. Apply product-ad polish only to the edges and reflections of selected objects.';
-const DEFAULT_FOCUS_PROSE = 'Concentrate the finest detail and sharpest contrast on the face, expression and important action. Keep background layers and peripheral effects subordinate, while preserving the setting and framing.';
-const DIRECTED_FOCUS_PROSE = 'Concentrate detail and contrast on the specified visual focus, whether it is a person, object or setting. Keep other elements subordinate and honor the stated scene exclusions.';
+const ART_DIRECTION = 'Create one original hand-drawn 2D anime game character illustration. Use the luminous painted finish of Azur Lane character splash art (2023 onward) for the figures only.';
+// Only the six Other-model adapters use this treatment. ComfyUI prose
+// and the separate NovelAI/ComfyUI tag compiler retain their existing style.
+const OTHER_PROTOCOLS = new Set(['openai','gemini','grok','qwen','seedream','minimax']);
+const SPLASH_DIRECTION = 'Create one original hand-drawn 2D anime game character illustration. Use the luminous painted finish of Azur Lane character splash art (2024 onward) for the figures only.';
+const LANDSCAPE_DIRECTION = 'Create one original hand-painted 2D anime environment illustration.';
+// Name only a recognized compiler prefix. Do not relabel historical gallery entries.
+export function compiledDefaultArtLabel(prompt){
+    if(typeof prompt==='string'){
+        if(prompt.startsWith(SPLASH_DIRECTION)||prompt.startsWith(ART_DIRECTION)||prompt.startsWith(ANIME_TAGS.join(', ')))return DEFAULT_ART_LABEL;
+        if(prompt.startsWith(LANDSCAPE_DIRECTION)||prompt.startsWith(SETTING_TAGS.join(', ')))return '默认画风 · 场景';
+    }
+    return '默认画风';
+}
+const ART_PRIORITY = 'Apply the style to the drawing only. Preserve identity, cut, proportions, colors, pose, framing and setting. Match the listed ornaments exactly in count, location and fastening.';
+const DEFAULT_FOCUS_PROSE = 'Keep peak contrast on the face and key action.';
+const DIRECTED_FOCUS_PROSE = 'Concentrate detail and contrast on the specified visual focus. Preserve stated exclusions.';
 const SCENE_FOCUS = {
     action:{tag:'action focal point',prose:'Concentrate detail and contrast on the planned action, body orientation and key contact points. Keep the necessary supporting surfaces, object parts and surrounding space readable at the planned scale.'},
     environment:{tag:'environment focal point',prose:'Concentrate detail and contrast on the planned environment, its spatial layers, structural boundaries and visible clearances. Keep any people at their planned relative scale and retain the stated room or landscape extent.'},
@@ -70,29 +140,24 @@ const SCENE_FOCUS = {
 };
 function sceneFocus(plan, tagMode = false) {
     if (plan.userDirected) return tagMode ? '' : DIRECTED_FOCUS_PROSE;
-    const focus = SCENE_FOCUS[plan.sceneStructure?.intent];
+    const focus = SCENE_FOCUS[plan.sceneStructure?.intent] ??
+        (!plan.sceneStructure && plan.interactions?.length && !tagMode ? SCENE_FOCUS.action : null);
     if (focus) return tagMode ? focus.tag : focus.prose;
     return plan.characters.length ? tagMode ? DEFAULT_FOCUS_TAG : DEFAULT_FOCUS_PROSE : '';
 }
-const DRAWING_FINISH = 'Draw fine tapered outlines, darker accents at contact and overlap, and colored inner lines. Use perspective, occlusion and a few broad light and shadow shapes for volume. Keep crisp shadow edges at cast shadows and folds under pressure, with soft painted color transitions and restrained colored bounce on gently rounded planes. Light the scene from a coherent direction. Shape visible light effects with clear silhouettes, drawn strokes and gaps.';
-const FIGURE_FINISH = 'Draw unmistakably anime facial features with a defined upper lash line, simplified nose and mouth, layered irises and small graphic catchlights. Group hair into distinct locks with broad painted highlights interrupted at overlap. Keep cheeks, shoulders and hands softly full through warm ivory planes, light peach halftones and small dewy highlights. Use narrow painted shadows under the fringe, chin and cuffs. Make fingers and their contact with props legible.';
-const UNSTRUCTURED_FIGURE_FINISH = 'Draw any people specified in the scene with clearly anime facial features, simple drawn nose and mouth, light peach halftones and small painted skin highlights. Use shallow, selective blends on the cheek and hands.';
-const ENVIRONMENT_FINISH = 'Draw architecture and landscape in the same 2D treatment. Arrange foreground, midground and background by value and edge sharpness. Keep the planned focal object readable.';
-const MATERIAL_FINISH = [
-    'Draw existing clothing and accessories as deliberate anime color planes with localized real-world construction detail.',
-    'Follow the specified fabric and trim. Set the weave scale by the material and viewing distance. Show fine fabric weave selectively on the nearest folds, with threads following the cloth as it bends and foreshortens.',
-    'For tightly woven fine silk, paint a smooth surface made of dense, even filaments and a soft directional luster. Keep the individual threads barely visible at full-body scale and place short, muted sheen on folds that face the light. Reserve larger yarns and irregular matte weave for cloth specified as coarse. For spirit silk or another fictional fabric, keep its named material and visible traits.',
-    'For patterned woven cloth, integrate tone-on-tone woven motifs into the surface where appropriate to the given textile and palette. For embroidery, draw individual embroidery stitches with short thread shadows near the decorated area. For layered gauze, use a sparse hint of weave at the turned edges, the color beneath each single layer and denser color where layers overlap.',
-    'Give each named material its own reflection shape and value range. For polished metal, alternate short bright reflections and coherent dark reflections across the curved surface. Keep bevels, engraved recesses, linked rings and attachments readable at the viewing scale. For faceted gems, separate colored inner planes, a thin transmitted edge and a few crisp reflections inside a visible mount. For jade and pearls, use softly graded body color, a restrained surface reflection and any translucency appropriate to the named stone. Place short shadows at actual attachment and contact points.',
-    'Draw existing trim as construction. Embroidery follows the cloth in fine stitches, bindings turn around the fabric edge, and chains and tassels hang from identifiable small rings. Use the named trim material and finish.',
-    'For visible footwear, distinguish the upper, lining, bound opening, outsole forefoot, arch, heel seat and heel where visible. Match the upper to its specified material. Fabric uppers show soft directional sheen, leather keeps smooth restrained reflections, and patent leather uses sharper reflections. Keep decorative fittings visually separate from the upper and match contact shadows to the actual supported or lifted foot.',
-    'Preserve intentional shine in explicitly specified lacquer, patent leather, latex, plastic objects and metallic cloth, with reflections painted in the same anime treatment.'
-].join(' ');
-const ART_EXCLUSIONS = 'Exclude live-action photography, photorealistic faces, realistic 3D or CGI shading, visible skin pores, glossy plastic or waxy skin, uniform highlights across unrelated materials, heavy uniform contours, added lettering, logos and watermarks.';
+const DRAWING_FINISH = 'Draw fine tapered outlines with lighter colored inner lines. Shape volume with broad cel shadows, crisp overlap edges and soft painted color transitions. Place small sharp highlights against deep local shadows. Tint reflected light with nearby colors.';
+const FIGURE_FINISH = 'Draw fine tapered outlines that stay visible through the light. Use flat local colors with one broad, clean-edged shadow and a small second tone at overlaps. Limit soft painted color transitions within cel shadows to selected edges. Use the same light direction across materials. Avoid sculpted 3D shading, all-over gradients and continuous rim light.';
+// Only shorten workshop-authored art direction. The original scene, roles,
+// individual finish constraints and user instructions are always carried in full.
+const SPLASH_FINISH = 'Draw fine tapered outlines and tinted inner lines. Set flat local colors under one broad clean-edged shadow. Deepen overlaps. Use soft painted color transitions within cel shadows only at selected turns. Use the same light direction across materials, tinting reflected light locally. Avoid sculpted 3D shading and continuous rim light.';
+const QWEN_FINISH = 'Draw fine tapered outlines, flat local colors, broad cel shadows and small overlap shadows. Keep soft painted color transitions within cel shadows sparse. One light direction. No CG gradients.';
+const QWEN_PRIORITY = 'Style only. Keep identity, pose, framing, colors, costume and exact ornament placement, count and mounting.';
+const ENVIRONMENT_FINISH = 'Arrange foreground, midground and background by overlap, decreasing contrast into depth. Carry the design through light and surface texture. Leave unmarked surfaces plain.';
+const ART_EXCLUSIONS = 'Exclude live-action photography, CGI, plastic skin, added lettering and watermarks.';
 const PROVIDER_FINISH = {
-    openai:'Reserve the finest drawing for the specified focus and key contact points. Preserve the scene’s depth of field and lighting cues with painted edges, light and texture.',
-    gemini:'Carry the same contours, painted light and material separation through the figures, fabrics and props.',
-    grok:'Keep the planned focal point distinct with graphic highlights, soft transitions and depth between the illustrated planes.'
+    openai:'Paint the stated lens effects with edge softness.',
+    gemini:'Keep the same line weight hierarchy across layers.',
+    grok:'Keep the planned depth order clear at overlaps.'
 };
 const REFERENCE_LABEL = 'Optional reference accents: ';
 const NAI_REFERENCE_WEIGHT = '0.75::';
@@ -117,7 +182,7 @@ export function artistPromptTemplates(artist) {
     return artist.mode==='adaptive' ? compileArtistTemplate(artist) : {positive,negative};
 }
 const CONFLICTING_MEDIUM = /\b(?:photo[ -]?realism|photo[ -]?realistic|hyper[ -]?realism|hyper[ -]?realistic|live[ -]?action|3d[ -]?(?:render\w*|cg|model\w*|animation|style)|cgi|octane(?: render)?|unreal engine|subsurface scattering|skin pores|realistic (?:face|facial (?:features|anatomy)|skin(?: texture| shaders?)?)|plastic figurine (?:style|rendering)|dslr|western comic style|pixel art|flat vector(?: art)?|watercolou?r (?:painting|style))\b|写实\s*3d|三维渲染|真人摄影|真人写实|照片级写实|写实(?:人脸|五官|肤质)|真人(?:五官|皮肤)|皮肤毛孔|像素画风|欧美漫画风|扁平矢量风/gi;
-const OPPOSING_EXCLUSION = /^(?:2d|anime(?: style| illustration| face| facial features| eyes)?|2d anime illustration|azur lane(?: style)?|(?:fine tapered )?line ?art|(?:layered )?cel shad(?:ing|ows)|hand[ -]drawn (?:art|illustration|rendering)|stylized facial features|二次元(?:脸|五官|画风)?|赛璐璐(?:阴影)?|细线稿)$/i;
+const OPPOSING_EXCLUSION = /^(?:2d|anime(?: style| illustration| face| facial features| eyes)?|2d anime illustration|azur lane(?: style)?|wuthering waves style|(?:fine tapered )?line ?art|(?:layered )?cel shad(?:ing|ows)|hand[ -]drawn (?:art|illustration|rendering)|stylized facial features|二次元(?:脸|五官|画风)?|赛璐璐(?:阴影)?|细线稿)$/i;
 
 const PALETTES = [
     [/\b(?:teal|jade|turquoise|cyan)\b|青绿|青蓝|蓝绿/i, 'muted teal accents'],
@@ -173,7 +238,7 @@ function mediumFragments(value) {
 }
 
 const generatedStyleTag = /^(?:artist\s*[:：]|(?:art|illustration|drawn|painted|rendered)\s+by\b|(?:art\s+)?style\s*[:：]|(?:in|drawn in|painted in|rendered in)\s+.*\bstyle\b|画师\s*[:：]|(?:画风|风格)\s*[:：])/iu;
-const generatedMediumTag = /^(?:(?:best|high|low|worst) quality|masterpiece|(?:layered )?cel shading|(?:anime|anime game|manga|watercolou?r(?: painting)?|oil painting|photorealistic|3d render|cgi|pixel art)(?: style| illustration)?|azur lane style|胶片摄影|写实风格|水彩画|像素画风)[.!。]?$/iu;
+const generatedMediumTag = /^(?:(?:best|high|low|worst) quality|masterpiece|(?:layered )?cel shading|(?:anime|anime game|manga|watercolou?r(?: painting)?|oil painting|photorealistic|3d render|cgi|pixel art)(?: style| illustration)?|azur lane style|wuthering waves style|胶片摄影|写实风格|水彩画|像素画风)[.!。]?$/iu;
 
 // These phrases are generated by the workshop's own default-style layer.
 // They can survive in old compiled drafts or planner output, but must not
@@ -182,8 +247,9 @@ const generatedMediumTag = /^(?:(?:best|high|low|worst) quality|masterpiece|(?:l
 const WORKSHOP_RENDERING_TAGS = new Set([
     ...LEGACY_TAGS.split(', '), ...PREVIOUS_ANIME_TAGS, ...PREVIOUS_BASE_TAGS,
     ...PREVIOUS_CHARACTER_TAGS, ...PREVIOUS_SPLASH_TAGS, ...PREVIOUS_SPLASH_CHARACTER_TAGS,
-    ...ANIME_TAGS, ...CHARACTER_FINISH_TAGS
-].filter(tag=>!['fine directional fabric weave','clear silhouette','clean silhouette','clear character silhouette','readable hands'].includes(tag)).map(tag=>tag.toLowerCase()));
+    ...ARCHIVE_182_TAGS, ...ARCHIVE_182_FACE, ...ARCHIVE_183_TAGS, ...ARCHIVE_183_FACE, ...surfaceTags,
+    ...ANIME_TAGS, ...SETTING_TAGS, ...ARCHIVE_184_FACE, ...FORM_TAGS, ...MATERIAL_TAGS.map(row=>row[1])
+].filter(tag=>!['fine directional fabric weave','fine tightly woven silk','tone-on-tone woven motifs','fine embroidery stitches','sheer weave following folds','clear silhouette','clean silhouette','clear character silhouette','readable hands'].includes(tag)).map(tag=>tag.toLowerCase()));
 function isWorkshopRenderingTag(tag) {
     return WORKSHOP_RENDERING_TAGS.has(tag.replace(/[.!。]$/u,'').toLowerCase());
 }
@@ -241,8 +307,8 @@ export function filterArtistPlannerScene(plan,normalize) {
 const RENDER_TECHNIQUE = /\b(?:ray[ -]?trac(?:ed|ing)|physically based render(?:ing)?|pbr(?: (?:material|texture)s?)?|realistic portrait photograph)\b|物理渲染|写实建模/gi;
 const PRODUCT_PHOTOGRAPHY = /\b(?:(?:commercial|studio) (?:product|beauty|fashion) photography(?: lighting)?|product (?:photo|photography|render) lighting|product photography)\b|(?:商品|商业)摄影(?:级)?(?:光影|布光)?/gi;
 const OPTICAL_CUES = /\b(?:\d{2,3}\s*mm\s+(?:(?:prime|portrait|camera)\s+)?lens|f\s*\/\s*\d+(?:\.\d+)?|photographic bokeh|film grain)\b/gi;
-const FIGURE_SUBJECT = /\b(?:\d+(?:girls?|boys?)|woman|women|man|men|girl|boy|people|portrait of)\b|女子|少女|少年|人物立绘|角色海报/iu;
-const EMPTY_SCENE = /(?:^|,\s*)(?:(?:an?|the) )?(?:empty|unoccupied)\b|\b(?:no|without) (?:visible )?people\b|空镜|无人(?:的|场景|庭院|街道|房间)/iu;
+const FIGURE_SUBJECT = /\b(?:\d+(?:girls?|boys?)|woman|women|man|men|girl|boy|people|portrait of)\b|女子|少女|少年|人物立绘|角色海报|女性|男性|女人|男人|女孩|男孩|女角色|男子|人像|全身立绘|单人立绘|半身立绘/iu;
+const EMPTY_SCENE = /(?:^|,\s*)(?:(?:an?|the) )?(?:empty|unoccupied)\b|\b(?:no|without) (?:visible )?(?:people|figures|humans|characters)\b|空镜|无人(?:的|场景|庭院|街道|房间)|无人物|没有人物|纯风景/iu;
 
 function cleanScene(text = '', preserveOpticalCues = false) {
     return mediumFragments(text).map((fragment,index) => {
@@ -275,7 +341,12 @@ function visibleSubject(role,index,preserveOpticalCues = false) {
 
 function unpackArtPlan(plan) {
     const tagPrefix = [
-        ...[ANIME_TAGS,[...ANIME_TAGS,...CHARACTER_FINISH_TAGS],PREVIOUS_BASE_TAGS,
+        ...[SETTING_TAGS,ARCHIVE_183_TAGS,
+            ...[ARCHIVE_183_FACE,DISTANT_TAGS,HIDDEN_TAGS,DETAIL_TAGS].map(tags=>[...ARCHIVE_183_TAGS,...tags]),
+            ARCHIVE_182_TAGS,[...ARCHIVE_182_TAGS,...ARCHIVE_182_FACE],
+            ...[DISTANT_TAGS,HIDDEN_TAGS,DETAIL_TAGS,PREVIOUS_FINISH_TAGS].map(tags=>[...ARCHIVE_182_TAGS,...tags]),
+            ANIME_TAGS,[...ANIME_TAGS,...ARCHIVE_184_FACE],
+            [...ANIME_TAGS,...DISTANT_TAGS],[...ANIME_TAGS,DISTANT_TAGS[0]],[...ANIME_TAGS,...HIDDEN_TAGS],[...ANIME_TAGS,...DETAIL_TAGS],PREVIOUS_BASE_TAGS,
             [...PREVIOUS_BASE_TAGS,...PREVIOUS_CHARACTER_TAGS],PREVIOUS_ANIME_TAGS,
             PREVIOUS_SPLASH_TAGS,[...PREVIOUS_SPLASH_TAGS,...PREVIOUS_SPLASH_CHARACTER_TAGS]]
             .flatMap(tags=>[DEFAULT_FOCUS_TAG,...Object.values(SCENE_FOCUS).map(focus=>focus.tag),'']
@@ -293,7 +364,9 @@ function unpackArtPlan(plan) {
         const negative=defaultPrefix ? plan.negative.slice(defaultPrefix.length).replace(/^, /,'') : plan.negative;
         plan = {...plan,negative};
         let base = plan.base.slice(tagPrefix.length + 2);
-        for (const [,tag] of TEXTILE_FINISH_TAGS) {
+        const suffixTags=tagPrefix.startsWith(ANIME_TAGS.join(', '))?surfaceTags:
+            [...TEXTILE_FINISH_TAGS,...MATERIAL_TAGS].map(pair=>pair[1]);
+        for (const tag of [...FORM_TAGS,DEFAULT_FOCUS_TAG,...Object.values(SCENE_FOCUS).map(f=>f.tag),...CONDITIONAL_TAGS,...suffixTags]) {
             if (base.startsWith(tag + ', ')) base = base.slice(tag.length + 2);
         }
         const suffix = ', ' + NAI_REFERENCE_WEIGHT;
@@ -303,7 +376,7 @@ function unpackArtPlan(plan) {
         const accents = savedAccents(prior);
         return accents.length && accents.join(', ') === prior ? {...plan,base:base.slice(0,tail),accents} : {...plan,base};
     }
-    if (![ART_DIRECTION,...PREVIOUS_ART_DIRECTIONS].some(direction=>plan.base?.startsWith(direction+'\n\n'))) return plan;
+    if (![SPLASH_DIRECTION,ART_DIRECTION,LANDSCAPE_DIRECTION,...PREVIOUS_ART_DIRECTIONS].some(direction=>plan.base?.startsWith(direction+'\n\n'))) return plan;
     const blocks = plan.base.split(/\n\n+/).slice(1);
     const sceneIndex = blocks.findIndex(block => block.startsWith('Scene to illustrate: '));
     if (sceneIndex === -1) return plan;
@@ -331,11 +404,29 @@ export function animeTagPlan(input, style) {
     const characters = plan.characters.map((role,index) => ({
         positive:visibleSubject(role,index), negative:approvedNegative(role.negative)
     }));
-    const visibleMaterials = [base,...characters.map(role => role.positive)].join(', ');
-    const textileTags = TEXTILE_FINISH_TAGS.filter(([pattern]) => pattern.test(visibleMaterials)).map(([,tag]) => tag);
+    const cues=frameCues(plan,base,characters.map(role=>role.positive));
+    const allHair=cues.layers.every(s=>s.hair);
+    const allSkin=cues.layers.every(s=>s.skin);
+    const tagHair=allHair ? HAIR_TAGS.filter((_,i)=>
+        (i>=3||!cues.layers.some(s=>s.flat))&&(i!==4||!cues.layers.some(s=>s.mute))) : [];
+    const skinTags=allSkin?[
+        ...SKIN_TAGS.filter((_,i)=>i!==1||!cues.layers.some(s=>s.gray)),
+        ...(cues.layers.some(s=>s.neutral)?[]:cues.layers.some(s=>s.dark)?[GLOW_TAGS[0]]:GLOW_TAGS.slice(0,2)),
+        ...(!cues.drySkin?GLOW_TAGS.slice(2):[]),
+        ...(cues.compression&&!cues.face?[EDGE_TAGS[0]]:[]),
+        ...(cues.lightTouch&&!cues.face?[EDGE_TAGS[1]]:[])
+    ]:[];
+    const figureTags=!hasFigure ? [] : cues.detail ? [...DETAIL_TAGS,...(cues.bareHand?skinTags:[])] :
+        cues.wide ? (allHair?DISTANT_TAGS:DISTANT_TAGS.slice(0,1)) : [
+        ...(!cues.closed&&!cues.back&&!cues.coveredFace?EYE_TAGS:[]),
+        ...CEL_TAGS,...tagHair,...skinTags
+    ];
+    const detailTags=CONDITIONAL_TAGS.filter((tag,i)=>[cues.contact,cues.garment&&!cues.detail,cues.accessory&&!cues.wide,cues.footwear][i]);
+    const visibleMaterials = cues.wide ? '' : cues.wardrobe;
+    const textileTags = hasFigure?surfaceCues(cues).tags:TEXTILE_FINISH_TAGS.filter(([pattern]) => pattern.test(visibleMaterials)).map(([,tag]) => tag);
     return {
-        base:artTags([...ANIME_TAGS,...(hasFigure ? CHARACTER_FINISH_TAGS : []),
-            sceneFocus(plan,true),...textileTags,base,
+        base:artTags([...(hasFigure?ANIME_TAGS:SETTING_TAGS),...figureTags,
+            sceneFocus(plan,true),...detailTags,...textileTags,base,
             accents.length ? NAI_REFERENCE_WEIGHT + accents.join(', ') + '::' : '']),
         negative:artTags([...ANIME_EXCLUSIONS,approvedNegative(plan.negative)]),
         characters
@@ -557,19 +648,25 @@ export function animeProsePlan(input, style, protocol, separateNegative = false)
     const accents = style ? referenceAccents(style) : plan.accents ?? [];
     const negatives = approvedNegative(plan.negative);
     const roleNegatives = plan.characters.map(role => approvedNegative(role.negative));
-    const subjects = plan.characters.map((role,index) => {
-        const positive = visibleSubject(role,index,true);
+    const positives=plan.characters.map((role,index)=>visibleSubject(role,index,true));
+    const subjects = positives.map((positive,index) => {
         const negative = separateNegative ? '' : roleNegatives[index];
         return 'Subject ' + (index+1) + ' in the scene. ' + positive + (negative ? ' Avoid for this subject: ' + negative : '');
     });
-    const focus = sceneFocus(plan);
     const empty = !plan.characters.length && EMPTY_SCENE.test(base);
-    const figure = plan.characters.length || FIGURE_SUBJECT.test(base) ? FIGURE_FINISH : UNSTRUCTURED_FIGURE_FINISH;
-    const spatialSetting = plan.sceneStructure && plan.sceneStructure.intent !== 'character';
-    const finish = [DRAWING_FINISH,!empty && figure,MATERIAL_FINISH,(!plan.characters.length || spatialSetting) && ENVIRONMENT_FINISH,focus,PROVIDER_FINISH[protocol]]
+    const figure = !empty && (plan.characters.length || FIGURE_SUBJECT.test(base));
+    const splash = !!figure && OTHER_PROTOCOLS.has(protocol);
+    const cues=frameCues(plan,base,positives,splash);
+    const spatialSetting = !figure || cues.wide || plan.sceneStructure && plan.sceneStructure.intent !== 'character';
+    const focus = (cues.detail||cues.wide||cues.back||cues.coveredFace)&&!plan.userDirected&&(!plan.sceneStructure||plan.sceneStructure.intent==='character') ?
+        '' : sceneFocus(plan);
+    const provider=protocol==='openai'&&!/lens|bokeh|depth of field|grain|焦距|景深|镜头|焦外|光斑/iu.test(base) ? '' : PROVIDER_FINISH[protocol];
+    const compact=figure&&protocol==='qwen';
+    const figurePaint=compact?QWEN_FINISH:splash?SPLASH_FINISH:FIGURE_FINISH;
+    const finish = [figure?figurePaint:DRAWING_FINISH,paintFinish(cues,figure),spatialSetting && ENVIRONMENT_FINISH,focus,provider]
         .filter(Boolean).join(' ');
     return {
-        base:[ART_DIRECTION, ART_PRIORITY, 'Scene to illustrate: ' + base, ...subjects, finish,
+        base:[splash?SPLASH_DIRECTION:figure?ART_DIRECTION:LANDSCAPE_DIRECTION,figure&&(compact?QWEN_PRIORITY:ART_PRIORITY), 'Scene to illustrate: ' + base, ...subjects, finish,
             accents.length && REFERENCE_LABEL + accents.join(', '),
             !separateNegative && negatives && 'Scene exclusions: ' + negatives,
             !separateNegative && ART_EXCLUSIONS].filter(Boolean).join('\n\n'),

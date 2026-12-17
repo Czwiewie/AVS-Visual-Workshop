@@ -1,3 +1,5 @@
+import {portraitWarnings} from './portrait/quality.js';
+import {KEY_ART,keyArtBrief,keyArtMode} from './portrait/key-art.js';
 import {portraitMark} from './daily/interface.js';
 import {portraitOwner,sharingMode,createPortraitReuse,referenceSourceMarkup,portraitText,resetPortraitDraft,transferLayout,checkPortraitPixels} from './portrait/reuse.js';
 import {exportPortraitDesign,importPortraitDesign} from './portrait-transfer.js';
@@ -17,6 +19,9 @@ export function portraitWorkbenchMarkup(){
         <button type="button" data-field="portraitDetach" data-lock>改为独立作品</button>
       </div>
       <div data-field="portraitCompositionBox" class="studio-stack">
+        <label>画面设计<select data-field="portraitKeyArt" data-lock>${Object.entries(KEY_ART).map(([k,m])=>`<option value="${k}">${m.label}</option>`).join('')}</select></label>
+        <p class="studio-note" data-field="portraitKeyArtHint"></p>
+        <button type="button" data-lock data-field="portraitStartBrief">按当前构图填入海报要求</button>
         <div class="avs-portrait-intent">
           <strong>构图</strong>
           <button type="button" data-lock data-field="portraitRecommend" hidden>恢复推荐</button>
@@ -42,6 +47,7 @@ export function portraitWorkbenchMarkup(){
       <button type="button" class="studio-primary" data-field="portraitAnalyze" data-lock>编写提示词并审阅</button>
       <p class="studio-note" data-field="portraitAnalysisStatus" role="status"></p>
       <div class="studio-stack" data-field="portraitPreview" hidden>
+        <div class="studio-note" role="status" data-field="portraitQuality" hidden></div>
         <p class="studio-note" data-field="portraitSummary"></p><pre class="studio-prompt-view" data-field="portraitAdopted"></pre>
         <details class="studio-card"><summary>编辑提示词方案 · 修改后更新发送预览</summary><div class="studio-stack" data-field="portraitPlanEditor"></div></details>
         <button type="button" data-field="portraitRecompile" data-lock>更新并审阅提示词</button>
@@ -102,16 +108,22 @@ export function createPortraitView({host,field,library,scope,person,busy,run,uni
         const fields=Object.fromEntries([...wrapper().querySelectorAll('[data-portrait-design]')].map(el=>[el.dataset.portraitDesign,el.value]));
         const outfitId=field('portraitOutfit').value,prior=t.draft.design;
         const brief=field('posterBrief').value,manual=field('portraitManual').checked;
+        const keyArt=field('portraitKeyArt').value||'auto';
         const composition=prior.compositionMode==='manual'||manual?prior.composition:recommendPortrait(brief);
         const aspect=prior.aspectMode==='manual'||manual?field('portraitAspect').value:PORTRAIT_COMPOSITIONS[composition].aspect;
         const outfit=outfitId===prior.outfitId&&prior.outfit?prior.outfit:t.outfits.find(o=>o.outfit_id===outfitId);
-        return portraitDesign({manual,brief,fields,aspect,aspectMode:prior.aspectMode,
+        return portraitDesign({manual,brief,keyArt,fields,aspect,aspectMode:prior.aspectMode,
             composition,compositionMode:prior.compositionMode,outfitId,
             outfit:outfitId&&outfitId!=='design'?outfit:undefined,promptOverrides:t.draft.planEdits});
     }
     function paintComposition(t){
         const d=t.draft.design,preset=PORTRAIT_COMPOSITIONS[d.composition],auto=d.compositionMode!=='manual';
         field('portraitCompositionBox').hidden=!!d.manual;
+        field('portraitKeyArt').value=d.keyArt||'auto';
+        field('portraitStartBrief').hidden=!!d.manual||!!d.brief?.trim()||!valid(t);
+        const art=KEY_ART[keyArtMode(d)];
+        field('portraitKeyArtHint').textContent=((d.keyArt||'auto')==='auto'?'推荐「'+art.label+'」':'')+art.hint;
+
         field('portraitAspect').value=d.aspect;
         for(const b of wrapper().querySelectorAll('[data-portrait-composition]'))
             b.setAttribute('aria-pressed',String(b.dataset.portraitComposition===d.composition));
@@ -160,7 +172,15 @@ export function createPortraitView({host,field,library,scope,person,busy,run,uni
                 (ref.analysis?.signature===referenceSignature(ref)?'提取：'+Object.values(ref.analysis.features).join('；'):'尚未分析最新要求。');card.append(note);return card;
         }));
     }
+    function checkPortrait(t){
+        const note=field('portraitQuality');if(!note)return;
+        const draft=t.draft,plan=draft.result?.plan;
+        const messages=!plan||draft.design.manual?[]:portraitWarnings({...portraitPlanValues(plan),...draft.planEdits},draft.design);
+        note.hidden=!messages.length;
+        note.textContent=messages.length?'构图提醒 · '+messages.join(' '):'';
+    }
     function paintPlan(t){
+        checkPortrait(t);
         if(!t.draft.result?.plan)field('portraitPlanEditor').replaceChildren();
         const result=t.draft.result;field('portraitPreview').hidden=!result?.plan;if(!result?.plan)return;
         field('portraitSummary').textContent=result.summary??'';field('portraitAdopted').textContent=(result.adopted??[]).join('\n');
@@ -169,7 +189,7 @@ export function createPortraitView({host,field,library,scope,person,busy,run,uni
         const values={...portraitPlanValues(result.plan),...t.draft.planEdits};
         field('portraitPlanEditor').replaceChildren(...Object.entries(PORTRAIT_PLAN_FIELDS).map(([key,title])=>{
             const label=document.createElement('label'),input=document.createElement('textarea');label.textContent=title;input.value=values[key]??'';input.rows=2;input.dataset.portraitPlan=key;input.dataset.lock='';input.disabled=busy();
-            input.oninput=input.onchange=()=>{(t.draft.planEdits??={})[key]=input.value;changed(t,true);};label.append(input);return label;
+            input.oninput=input.onchange=()=>{(t.draft.planEdits??={})[key]=input.value;checkPortrait(t);changed(t,true);};label.append(input);return label;
         }));
     }
     async function activate(){
@@ -469,6 +489,15 @@ export function createPortraitView({host,field,library,scope,person,busy,run,uni
         for(const button of wrapper().querySelectorAll('[data-portrait-composition]'))
             button.onclick=()=>selectComposition(button.dataset.portraitComposition);
         field('portraitRecommend').onclick=()=>selectComposition();
+        field('portraitKeyArt').onchange=designChanged;
+        field('portraitStartBrief').onclick=()=>{
+            const t=current,brief=field('posterBrief');
+            if(!valid(t)||busy()||field('portraitManual').checked||brief.value.trim())return;
+            brief.value=keyArtBrief(t.draft.design);
+            // Trigger the same draft and readiness flow as a typed brief.
+            if(host.Event&&brief.dispatchEvent)brief.dispatchEvent(new host.Event('input',{bubbles:true}));
+            else designChanged();
+        };
         for(const input of wrapper().querySelectorAll('[data-portrait-design]'))input.oninput=input.onchange=designChanged;
         field('posterBrief').oninput=field('posterBrief').onchange=designChanged;
         field('portraitAspect').onchange=()=>{if(!valid(current)||busy())return;current.draft.design.aspectMode='manual';designChanged();};

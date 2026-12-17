@@ -106,7 +106,7 @@ function choicesFor(ctx,entry,index,art,areas,options) {
     const nominal=clamp(Math.min(art.width,art.height)*.063,25,42)*(entry.scale??1)*(sfx?1.45:1);
     const flow=entry.flow&&entry.flow!=='auto'?entry.flow:options.letterFlow??'vertical';
     const faces=[...(areas?.faces??[]),...(areas?.subjects??[]).filter(s=>s.face).map(s=>s.face)].map(b=>box(art,b,10));
-    const hands=(areas?.props??[]).map(b=>box(art,b,7));
+    const hands=[...(areas?.props??[]),...(areas?.hands??[]),...(areas?.contacts??[])].map(b=>box(art,b,7));
     const bodies=(areas?.bodies??[]).map(b=>box(art,b));
     const spaces=(areas?.spaces??[]).map(b=>box(art,b));
     const candidates=[];
@@ -122,7 +122,10 @@ function choicesFor(ctx,entry,index,art,areas,options) {
             const focus=entry.target?point(art,entry.target):effect?.point?point(art,effect.point):target;
             const anchors=entry.position?[point(art,entry.position)]:[];
             if(!anchors.length){
-                for(const space of spaces)for(const dx of [0,1])for(const dy of [0,.5,1])anchors.push({x:space.x+dx*(space.width-row.width),y:space.y+dy*(space.height-row.height)});
+                for(const space of spaces){
+                    const pad=Math.ceil(Math.max(2,row.size*.065)+(row.style==='thought'?.035*Math.max(row.width,row.height):0))+1;
+                    for(const dx of [0,.5,1])for(const dy of [0,.5,1])anchors.push({x:space.x+pad+dx*(space.width-row.width-2*pad),y:space.y+pad+dy*(space.height-row.height-2*pad)});
+                }
                 for(const y of [.035,.18,.38,.62,.82])for(const x of [.035,.25,.52,.82])anchors.push({x:art.x+x*(art.width-row.width),y:art.y+y*(art.height-row.height)});
                 if(sfx&&focus)for(const [dx,dy] of [[-1.2,-.7],[.5,-.7],[-1.2,.3],[.5,.3],[-.6,-1.3],[-.6,.6]])anchors.unshift({x:focus.x+dx*row.width,y:focus.y+dy*row.height});
                 if(entry.preferredPosition)anchors.unshift(point(art,entry.preferredPosition));
@@ -144,6 +147,9 @@ function choicesFor(ctx,entry,index,art,areas,options) {
                 if(tailHit)candidate.target=undefined;
                 const body=bodies.reduce((n,b)=>n+overlap(bounds,b)/(bounds.width*bounds.height),0);
                 const quiet=spaces.some(b=>inside(bounds,b));
+                // A scan may report both safe space and an overlapping subject. Honour
+                // the subject first. Only a located sound may sit outside quiet space.
+                if(!entry.position&&(body>0||(!quiet&&!(sfx&&focus))))continue;
                 const fx=(bounds.x+row.width/2-art.x)/art.width,fy=(bounds.y+row.height/2-art.y)/art.height;
                 const preferredX=entry.anchor?.endsWith('l')?0:entry.anchor?.endsWith('r')?1:options.readingDirection==='ltr'?0:1;
                 const preferredY=entry.anchor?.startsWith('b')?1:0;
@@ -188,7 +194,34 @@ export function layoutMangaLetters(ctx,art,letters,areas,options={}) {
     }
     return layouts[0].rows.map(r=>({...r,manga:true}));
 }
+// The new three-panel layout gives short dialogue its own patch of paper if
+// no safe placement is known. It needs no vision request and cannot cover art.
+function paperBalloons(ctx,frame,letters,options){
+    if(!letters.length||letters.length>3||letters.some(l=>l.anchor==='margin'||l.position||l.rotation||l.width||l.type==='sfx'||l.style==='subtitle'))return;
+    const gap=18,w=(frame.width-gap)/letters.length,height=Math.floor(frame.height*.32);
+    for(let size=clamp(Math.round(frame.width*.056),27,40);size>=21;size-=2){
+        const rows=[];
+        for(const [i,entry] of letters.entries()){
+            const role=options.characters?.find(r=>r.id===entry.speaker);
+            const label=role?.label||(/^p\d+$/.test(entry.speaker??'')?'角色'+entry.speaker.slice(1):entry.speaker);
+            const text=label&&entry.type!=='caption'?label+'：'+entry.text:entry.text;
+            const flow=entry.flow&&entry.flow!=='auto'?entry.flow:options.letterFlow??'vertical';
+            const row=measure(ctx,{...entry,text},size*(entry.scale??1),w-gap,height-gap,flow);
+            if(!row)break;
+            const side=options.readingDirection==='ltr'?i:letters.length-1-i;
+            rows.push({...row,x:frame.x+gap/2+side*w+(w-row.width)/2,rotation:0,manga:true,entryIndex:i,entry,margin:true});
+        }
+        if(rows.length!==letters.length)continue;
+        const span=Math.max(...rows.map(r=>r.height))+gap;
+        for(const row of rows)row.y=frame.y+(span-row.height)/2;
+        return {rows,height:span};
+    }
+}
 export function mangaMarginLetters(ctx,frame,letters,options={}) {
+    if(['serial','pulse'].includes(options.layout)&&options.letteringStyle==='manga'){
+        const paper=paperBalloons(ctx,frame,letters,options);
+        if(paper)return paper;
+    }
     for(let size=clamp(frame.width*.035,20,30);size>=16;size-=2){
         const rows=[];let y=frame.y+8;
         for(let i=0;i<letters.length;i++){
@@ -245,7 +278,7 @@ export function paintMangaLetters(ctx,rows) {
         const outlined=['effect','subtitle'].includes(style);ctx.fillStyle=outlined?'#fff':'#111';ctx.strokeStyle='#111';ctx.lineWidth=outlined?Math.max(3,size*.13):0;
         if(row.vertical){
             row.lines.forEach((col,i)=>Array.from(col).forEach((ch,j)=>{
-                const px=x+w-row.pad-row.step*(i+.5),py=y+row.pad+row.step*(j+.5);
+                const px=x+w-row.pad-row.step*(i+.5),py=y+(h-row.step*Array.from(col).length)/2+row.step*(j+.5);
                 if(/[ー―（）「」『』【】]/u.test(ch)){ctx.save();ctx.translate(px,py);ctx.rotate(Math.PI/2);ctx.fillText(ch,0,0);ctx.restore();}
                 else if(/[、。，．]/u.test(ch))ctx.fillText(ch,px+size*.2,py-size*.18);
                 else ctx.fillText(ch,px,py);

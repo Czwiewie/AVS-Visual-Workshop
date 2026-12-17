@@ -1341,7 +1341,7 @@ dialog.studio-prompt-review[open] :is(header,footer) button,dialog.studio-prompt
 #avs-illustration-studio [data-field="chatArtAttached"] .studio-row>span {flex-basis:100%}
 #avs-illustration-studio [data-field="chatArtAttached"] .studio-row>button {flex:1 1 98px;min-height:44px}
 
-/* NG2 illustration revisions */
+/* illustration revisions */
 #avs-illustration-studio [data-field="revisionDialog"] :is(button,select,.studio-check),
 #avs-illustration-studio :is([data-field="result"],[data-field="historyDetail"]) .studio-actions > :is(button,a) {
     min-height:44px;
@@ -1356,7 +1356,7 @@ dialog.studio-prompt-review.avs-borrow-choice input[type=checkbox] {flex:0 0 22p
 #avs-illustration-studio [data-field=borrowStyleBar] [data-field=borrowedStyleNote] {overflow-wrap:anywhere;min-width:0}
 #avs-illustration-studio :is([data-field=borrowPictureStyle],[data-field=borrowPreviewStyle],[data-field=clearBorrowedStyle]) {min-height:44px}
 
-/* NG.2 — scoped group editing */
+/* scoped group editing */
 #avs-illustration-studio .avs-batch-actions {
     display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;align-items:end;
 }
@@ -1373,7 +1373,7 @@ dialog.studio-prompt-review.avs-borrow-choice input[type=checkbox] {flex:0 0 22p
 #avs-illustration-studio .avs-group-warning {border-left:3px solid #da892a;padding-left:8px}
 #avs-illustration-studio .studio-dock-slot :is([data-field="reviewGroups"],[data-field="recoverGroups"]),
 #avs-illustration-studio .avs-group-board [data-field="groupSwitch"] {min-height:44px;white-space:normal;height:auto;}
-/* NG.3 poster controls stay within the workshop's scroll region. */
+/* poster controls stay within the workshop's scroll region. */
 #avs-illustration-studio .avs-portrait-intent {display:flex;align-items:center;justify-content:space-between;gap:8px;}
 #avs-illustration-studio .avs-portrait-choices {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;}
 #avs-illustration-studio .avs-portrait-options {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end;gap:8px;}
@@ -1420,7 +1420,7 @@ dialog.studio-prompt-review.avs-portrait-pick-dialog input[type=checkbox]{width:
 #avs-illustration-studio .avs-comic-count{padding:9px 10px;border-inline-start:3px solid #159bc7;background:rgba(24,160,210,.07);margin:0}
 #avs-illustration-studio [data-field="comicHistoryResume"]{min-height:44px;height:auto;white-space:normal}
 
-/* NG.4: storyboard cards scale to their text. Scroll only in the existing page body. */
+/* storyboard cards scale to their text. Scroll only in the existing page body. */
 #avs-illustration-studio .studio-storyboard[data-avs-board] {
     display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:auto;max-height:none;
     height:auto;overflow:visible;gap:9px;min-width:0;overflow-wrap:anywhere;
@@ -1457,7 +1457,7 @@ dialog.studio-prompt-review.avs-portrait-pick-dialog input[type=checkbox]{width:
 #avs-illustration-studio [data-avs-board] .avs-board-details>summary {padding:12px 3px;color:var(--academy-blue);}
 #avs-illustration-studio [data-avs-board] .avs-board-form {padding:0 2px 12px;}
 
-/* NG.5 · gallery and task actions are confined to AVS dialogs. */
+/* gallery and task actions are confined to AVS dialogs. */
 #avs-illustration-studio .avs-daily-list,
 #avs-illustration-studio [data-field=workRows] .studio-row {
     display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.4rem),1fr));gap:9px;min-width:0;
@@ -1689,7 +1689,7 @@ html[data-avs-theme=night] :is(#avs-illustration-studio,.studio-prompt-review,.a
 @media(prefers-reduced-motion:reduce){:is(#avs-illustration-studio,.studio-prompt-review,.avs-studio-feedback) :is(button,summary,select,textarea,input){transition:none!important;animation:none!important}}
 }
 
-/* NG.8. Keep all geometry and control styles inside AVS. */
+/* Keep all geometry and control styles inside AVS. */
 @layer avsWindow8 {
 #avs-illustration-studio{
  --studio-page-padding:clamp(12px,3.7vw,20px)!important;
@@ -1782,7 +1782,7 @@ html[data-avs-theme=night] :is(#avs-illustration-studio,.studio-prompt-review,.a
 #avs-illustration-studio .avs-comic-origin:not(:has(button:not([hidden]))){grid-template-columns:1fr}
 #avs-illustration-studio [data-field=comicPickPassage]{color:var(--ink-accent)!important;background:var(--ink-haze)!important;border:0!important;font-weight:600!important}
 #avs-illustration-studio .avs-format{grid-template-columns:minmax(0,2.1fr) minmax(75px,1fr)!important}
-#avs-illustration-studio .avs-layout-strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+#avs-illustration-studio .avs-layout-strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 #avs-illustration-studio [data-layout-choice]{display:grid;place-items:center;min-height:56px!important;padding:6px!important;background:var(--a-paper)!important;border-color:var(--a-stroke)!important;color:var(--a-sub)!important}
 #avs-illustration-studio [data-layout-choice] svg{height:37px;width:32px;pointer-events:none;fill:currentColor;opacity:.75}
 #avs-illustration-studio :is([data-layout-choice],[data-portrait-composition])[aria-pressed=true]{
@@ -1812,7 +1812,7 @@ html[data-avs-theme=night] :is(#avs-illustration-studio,.studio-prompt-review,.a
 #avs-illustration-studio[data-compact] .studio-subnav:not([hidden]){margin-top:3px!important}
 #avs-illustration-studio[data-compact] > footer{padding-block:5px!important;min-height:0!important;max-height:max(60px,calc(var(--avs-visible-height,100dvh)*.32))!important}
 #avs-illustration-studio[data-compact][data-menu-open]>footer{display:none!important}
-@media(max-width:355px){#avs-illustration-studio .avs-layout-strip{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:355px){#avs-illustration-studio .avs-layout-strip{grid-template-columns:repeat(4,minmax(0,1fr))}
 #avs-illustration-studio .studio-subnav svg{display:none!important}}
 @media(hover:hover){#avs-illustration-studio :is(.avs-shortcuts button,.studio-subnav button,.avs-shelf,[data-layout-choice],[data-portrait-composition]):not([aria-pressed=true],:disabled):hover{background:var(--a-soft)!important;color:var(--a-main)!important;box-shadow:inset 0 0 0 1px var(--a-main)!important}}
 }
@@ -1945,3 +1945,69 @@ html:has(:is(#avs-illustration-studio[open],#avs-mascot-v4-root .dialog[open],#a
 #avs-illustration-studio .avs-trial ul {padding-inline-start:1.3em;margin:6px 0;}
 #avs-illustration-studio .avs-trial li {list-style:disc;margin:3px 0;}
 #avs-illustration-studio .avs-trial p {white-space:pre-wrap;}
+
+/* Frame comparisons stay inside the workshop's scrolling body. */
+#avs-illustration-studio .avs-ef{min-width:0;overflow-wrap:anywhere}
+#avs-illustration-studio .avs-ef summary{cursor:pointer;font-weight:650;padding-block:12px;min-height:44px}
+#avs-illustration-studio .avs-ef :is(select,button){min-width:0;max-width:100%;min-height:44px}
+#avs-illustration-studio .avs-ef [hidden]{display:none!important}
+#avs-illustration-studio .ef-result{display:grid;gap:10px;grid-template-columns:minmax(0,1fr);border-top:1px solid var(--a-stroke);padding:10px 0}
+#avs-illustration-studio .ef-result h4{margin:0}
+#avs-illustration-studio .ef-mode{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+#avs-illustration-studio .ef-mode button[aria-pressed=true]{background:var(--a-main,#166a99)!important;color:var(--a-paper,#fff)!important}
+#avs-illustration-studio :is(.ef-split,.ef-single){display:grid;grid-template-columns:minmax(0,1fr);background:white;gap:3px}
+#avs-illustration-studio .ef-split{grid-template-columns:repeat(2,minmax(0,1fr))}
+#avs-illustration-studio :is(.ef-split,.ef-single) img{display:block;width:100%;height:auto;aspect-ratio:1;object-fit:contain}
+#avs-illustration-studio .ef-result label{display:grid;grid-template-columns:minmax(0,1fr) minmax(90px,36%);gap:6px;align-items:center;padding:6px 0}
+#avs-illustration-studio .ef-result a{color:var(--a-main,currentColor);text-decoration:underline}
+
+/* AE7: keep evidence readable inside narrow gallery and panel dialogs. */
+#avs-illustration-studio .avs-inspect { text-align: start; overflow-wrap: anywhere; max-width: 100%; }
+#avs-illustration-studio .avs-inspect :is(p,button,summary,strong) { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+#avs-illustration-studio .avs-inspect button { width: 100%; height: auto; }
+#avs-illustration-studio .avs-inspect canvas { display:block; width:100%; height:auto; border-radius:8px; }
+#avs-illustration-studio .avs-inspect [hidden] { display:none !important; }
+#avs-illustration-studio .avs-inspect-line { border-top:1px solid var(--academy-edge); padding:8px 0; }
+#avs-illustration-studio .avs-inspect-issue { border-inline-start:3px solid var(--academy-ink); }
+
+/* AE8 • inspect one bounded rework job on phone or desktop. */
+#avs-illustration-studio .avs-repair .studio-scroll {min-height:0;overflow:auto;padding:12px;overscroll-behavior:contain;}
+#avs-illustration-studio .avs-repair :is(p,label,strong,button){white-space:normal;overflow-wrap:anywhere;min-width:0;height:auto;}
+#avs-illustration-studio .avs-repair [hidden] {display:none !important;}
+#avs-illustration-studio .avs-repair canvas {display:block;max-width:100%;max-height:31dvh;width:auto;height:auto;margin:auto;object-fit:contain;}
+#avs-illustration-studio .avs-repair textarea {min-width:0;width:100%;resize:vertical;}
+#avs-illustration-studio .avs-repair-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;text-align:center;}
+#avs-illustration-studio .avs-repair-pair img {width:100%;display:block;object-fit:contain;max-height:46dvh;}
+
+/* Endfield first-return comparison. Avoid wide tables in a narrow host. */
+#avs-illustration-studio .ef-board{min-width:0;border-block:1px solid var(--a-stroke)}
+#avs-illustration-studio .ef-track{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:8px 0;border-top:1px solid var(--a-stroke)}
+#avs-illustration-studio .ef-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+#avs-illustration-studio .ef-tiles>:is(button,span){display:flex;flex-direction:column;align-items:center;justify-content:center;white-space:normal;gap:4px;font-size:13px;line-height:1.4;text-align:center;padding:6px 2px;min-width:0}
+#avs-illustration-studio .ef-tiles>span{background:color-mix(in srgb,currentColor 5%,transparent);border-radius:8px}
+#avs-illustration-studio .ef-tiles>:only-child{grid-column:1 / -1}
+#avs-illustration-studio .ef-tiles img{display:block;width:100%;max-height:48vh;object-fit:contain;background:white}
+
+#avs-illustration-studio .avs-beats{min-width:0;overflow-wrap:anywhere}
+#avs-illustration-studio .avs-beats summary{cursor:pointer;font-weight:650;min-height:42px;padding-block:10px}
+#avs-illustration-studio .avs-beats [data-field=beatItems] button{display:grid;gap:4px;text-align:left;white-space:normal;overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr);height:auto;line-height:1.5;padding:9px 12px}
+#avs-illustration-studio .avs-beats button span{font-weight:400;font-size:13px}
+
+#avs-illustration-studio .avs-visual-state {
+    white-space:pre-wrap; overflow-wrap:anywhere; max-height:42dvh; overflow:auto;
+}
+#chat .mes_text > [data-avs-pending-art="1"] {
+    display:grid; gap:8px; min-width:0; max-width:100%; margin-block:10px;
+    padding:10px; border:1px dashed currentColor; border-radius:10px;
+}
+#chat .mes_text > [data-avs-pending-art="1"] img {max-width:100%; height:auto;}
+
+#avs-illustration-studio .avs-beats [data-field=beatItems] button strong {
+    font-size:14px; white-space:normal; line-height:1.45; overflow-wrap:anywhere;
+}
+#avs-illustration-studio .avs-beats [data-repeat-floor] strong {font-weight:500;}
+#avs-illustration-studio .avs-beats [data-field=beatBatch] {
+    display:block; width:100%; margin-top:10px; min-height:44px; height:auto;
+    padding:9px 10px; overflow-wrap:anywhere; white-space:normal; line-height:1.45;
+}
+#avs-illustration-studio .avs-beats [data-field=beatStatus] {overflow-wrap:anywhere;}
