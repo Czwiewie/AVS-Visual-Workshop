@@ -1,3 +1,5 @@
+import {beatHint} from './sequence.js';
+import {pacingWarnings} from './direction.js';
 import {panelBlocking,setPanelBlocking,continuityIssues,currentFrameNotes,blockingSummary} from './continuity.js';
 
 const short=(value,length=42)=>{
@@ -60,7 +62,7 @@ export function createComicBoard({host,field,busy,current,select,save,status}){
         const {record,panel:id,page}=target,panels=record.panels;
         const index=panels.findIndex(p=>p.id===id);
         if(index<0)return;
-        const frame=panels[index],start=page*size,end=start+size;
+        const frame=panels[index],start=page*size,end=Math.min(start+size,panels.length);
         const s=state(target,size),drafts=s.drafts;
         const eligible=()=>target===current()&&target.record===record&&target.panel===id;
         const active=()=>eligible()&&!busy()&&!pending;
@@ -95,7 +97,8 @@ export function createComicBoard({host,field,busy,current,select,save,status}){
             const card=button(list,null,()=>go(i));mark(card,'avsFrame',i);
             card.setAttribute?.('aria-pressed',String(index===i));
             const top=node(card,'span','avs-board-title');
-            const role=block.role||panel.beat;
+            const hint=beatHint(panel,panels[i-1]);
+            const role=block.role||panel.beat||hint;
             node(top,'strong','','第 '+(i-start+1)+' 格'+(role?' · '+short(role,18):''));
             const rescue=target.rescue?.index===i?target.rescue.state:null;
             const progress=rescue==='accepted'?'待取回':rescue==='unknown'?'待核对':rescue==='ready'||target.pending?.has(panel.imageId)?'待保存':!panel.imageId?'待画':panel.artNeedsUpdate?'已改稿':'已画';
@@ -106,6 +109,7 @@ export function createComicBoard({host,field,busy,current,select,save,status}){
             const action=block.actors.filter(a=>a.action).map(a=>a.label+' '+a.action).join('，');
             const context=[short(scene.shot?.framing,36),short(names.join('、'),42)].filter(Boolean).join(' · ');
             if(context)node(card,'span','studio-note',context);
+            if(hint&&role!==hint)node(card,'span','studio-note',hint);
             node(card,'span','',short(action||scene.sourceQuote||scene.base||panel.beat,58)||'待补画面');
             const lines=(panel.letters??[]).filter(l=>l.text?.trim()).map(l=>{
                 const person=l.speaker&&cast.find(r=>r.id===l.speaker||r.archiveId===l.speaker);
@@ -113,6 +117,8 @@ export function createComicBoard({host,field,busy,current,select,save,status}){
                 return speaker?speaker+' · '+l.text:l.text;
             });
             if(lines.length)node(card,'span','avs-board-line',short(lines.join('　'),52));
+            const warning=pacingWarnings(panels,i);
+            if(warning)node(card,'span','avs-board-warning',warning);
             const conflict=issues.find(v=>v.to===i&&!v.explained);
             if(conflict)node(card,'span','avs-board-warning','待核对 · '+short(conflict.message,46));
             else if(block.change)node(card,'span','studio-note','已说明 · '+short(block.change,42));
