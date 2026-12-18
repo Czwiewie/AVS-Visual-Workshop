@@ -6,7 +6,7 @@ export function workQueueMarkup() {
     return `<div class="avs-daily-list" data-field="pendingPanels"></div><div class="studio-stack" data-field="pendingImages" aria-live="polite"></div><details class="studio-group studio-stack" data-field="workQueueBox" open>
       <summary>待画清单</summary>
       <p class="studio-note">仅显示本聊天。加入清单保留画风和参数。提交后逐项审阅，刷新不会自动出图。</p>
-      <div class="studio-row"><button type="button" data-field="workAdd">将当前画面加入清单</button>
+      <div class="studio-row avs194-pair"><button type="button" data-field="workAdd">将当前画面加入清单</button>
         <button type="button" data-field="workSubmit">提交待画清单</button>
         <button type="button" data-field="workPause">暂停后续任务</button></div>
       <p class="studio-note" role="status" data-field="workStatus"></p>
