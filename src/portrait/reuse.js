@@ -88,7 +88,7 @@ export function addPortraitReference(t,value,id){
 }
 
 export function referenceSourceMarkup(){
-    return `<div class="studio-row avs-portrait-pick">
+    return `<div class="studio-row avs-portrait-pick avs194-pair">
         <button type="button" data-field="portraitGalleryOpen" data-lock>从作品库选图</button>
         <label class="studio-file-button">从设备选图<input type="file" accept="image/png,image/jpeg,image/webp,image/avif" data-field="portraitFileOpen" data-lock></label>
     </div>
