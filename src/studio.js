@@ -113,7 +113,7 @@ export function compareStudioVersions(a, b) {
 }
 export function installStudio(host, owner, kind, css) {
     const {document, Option, MutationObserver, Image, URL} = host;
-    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.9.3';
+    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.9.8';
     const existing = host[slot];
     if (existing) {
         const order = compareStudioVersions(version, existing.version);
@@ -2364,7 +2364,7 @@ export function installStudio(host, owner, kind, css) {
         const chosen=text('taskSourceKind');
         if(['draw','comic','poster'].includes(chosen))lastCreationKind=chosen;
         field('workBriefBox').hidden=lastCreationKind!=='draw';
-        field('workAdd').textContent='将本次'+({draw:'插画',comic:'漫画',poster:'海报'}[lastCreationKind] || '插画')+'加入清单';
+        field('workAdd').textContent='将'+({draw:'插画',comic:'漫画',poster:'海报'}[lastCreationKind] || '插画')+'加入清单';
     }
     function go(page, posterId, origin) {
         if(!Object.hasOwn(STUDIO_PAGES,page))page='draw';
@@ -2777,7 +2777,14 @@ export function installStudio(host, owner, kind, css) {
         }
     }
     function lock(value) {
-        for (const element of dialog.querySelectorAll('[data-lock]')) element.disabled = value;
+        for (const element of dialog.querySelectorAll('[data-lock]')) {
+            element.disabled = value;
+            if (element.type === 'file') {
+                const label = element.closest?.('label.studio-file-button,label.studio-file,label.studio-reference-entry');
+                if (value) label?.setAttribute('aria-disabled', 'true');
+                else label?.removeAttribute('aria-disabled');
+            }
+        }
         groups.lock(value);
         if (!value && passagePicker.source) passagePicker.refresh();
         if (!value && typeof comicPicker!=='undefined' && comicPicker.source) comicPicker.refresh();

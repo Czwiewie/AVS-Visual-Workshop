@@ -31,16 +31,20 @@ export function portraitWorkbenchMarkup(){
         </div>
         <p class="studio-note" role="status" data-field="portraitCompositionHint"></p>
       </div>
-      <div class="avs-portrait-options">
+      <div class="avs194-field">
         <label hidden>拍摄造型<select data-field="portraitOutfit" data-lock><option value="">当前穿搭</option><option value="design">按参考与要求设计</option></select></label>
-        <label>画面方向<select data-field="portraitAspect" data-lock><option value="portrait">竖向</option><option value="landscape">横向</option><option value="square">正方形</option></select></label>
-        <div class="studio-stack"><button type="button" data-field="portraitWardrobeOpen" data-lock>选择套装</button><button type="button" data-field="portraitOutfitClear" data-lock hidden>恢复当前穿搭</button></div>
+        <label for="avs194-portrait-aspect">画面方向</label>
+        <div class="avs-portrait-options avs194-pair">
+          <select id="avs194-portrait-aspect" data-field="portraitAspect" data-lock><option value="portrait">竖向</option><option value="landscape">横向</option><option value="square">正方形</option></select>
+          <button type="button" data-field="portraitWardrobeOpen" data-lock>选择套装</button>
+        </div>
+        <button type="button" data-field="portraitOutfitClear" data-lock hidden>恢复当前穿搭</button>
       </div>
       <p data-field="portraitOutfitSelected" class="studio-note"></p><p data-field="portraitWardrobeStatus" class="studio-note"></p>
       <label class="studio-check"><input type="checkbox" data-field="portraitManual" data-lock>手动编写提示词</label>
       <p class="studio-note" data-field="portraitModeStatus">按角色档案编写，审阅后再生成。</p>
       <details class="studio-card"><summary>分项编辑镜头、姿势、光影与造型</summary><div class="studio-stack">${Object.entries(PORTRAIT_FIELDS).map(([key,label])=>`<label>${label}<textarea rows="2" data-portrait-design="${key}" data-lock placeholder="填写的内容优先保留；留空由 AI 设计"></textarea></label>`).join('')}</div></details>
-      <details class="studio-card studio-stack"><summary>复用创作模板（可选）</summary><label>已有模板<select data-field="portraitTemplate"><option value="">请选择模板</option></select></label><div class="studio-row"><button type="button" data-field="portraitTemplateLoad" data-lock>载入模板</button><button type="button" data-field="portraitTemplateDelete" data-lock>删除模板</button></div><label>模板名称（选填）<input data-field="portraitTemplateName" data-lock placeholder="留空使用本次需求摘要"></label><button type="button" data-field="portraitTemplateSave" data-lock>将当前设计和参考另存模板</button><div class="studio-row"><button type="button" data-field="portraitDesignExport" data-lock>导出当前海报设计</button><label class="studio-file-button">导入海报设计<input type="file" data-field="portraitDesignImport" accept="application/json,.json" data-lock></label></div><button type="button" data-field="portraitTemplateUndo" data-lock hidden>撤销本次模板载入</button></details><h4>参考图片</h4>${referenceSourceMarkup()}
+      <details class="studio-card avs194-template"><summary>复用创作模板（可选）</summary><label>已有模板<select data-field="portraitTemplate"><option value="">请选择模板</option></select></label><div class="studio-row avs194-pair"><button type="button" data-field="portraitTemplateLoad" data-lock>载入模板</button><button type="button" data-field="portraitTemplateDelete" data-lock>删除模板</button></div><label>模板名称（选填）<input data-field="portraitTemplateName" data-lock placeholder="留空使用本次需求摘要"></label><button type="button" data-field="portraitTemplateSave" data-lock>存为新模板</button><div class="studio-row avs194-pair"><button type="button" data-field="portraitDesignExport" data-lock>导出海报设计</button><label class="studio-file-button">导入海报设计<input type="file" data-field="portraitDesignImport" accept="application/json,.json" data-lock></label></div><button type="button" data-field="portraitTemplateUndo" data-lock hidden>撤销本次模板载入</button></details><h4 class="avs194-reference">参考图片</h4>${referenceSourceMarkup()}
       <details class="studio-card"><summary>按用途批量添加（12 类）</summary><div class="studio-reference-entries">${Object.entries(PORTRAIT_REFERENCE_TYPES).map(([key,label])=>`<label class="studio-reference-entry">${studioIcon(key)}<strong>${label}</strong><span>添加图片 · 可多张</span><input type="file" accept="image/png,image/jpeg,image/webp,image/avif" multiple data-portrait-upload="${key}" aria-label="${label}参考图片，可多张" data-lock></label>`).join('')}</div>
       </details><details class="studio-reference-help"><summary>参考图用法与容量</summary><p class="studio-note">同图可复用到多个分类；综合入口可自由指定任意内容、整体场景或人物替换。涂选只用于提取，不修改原图或角色档案。最多 24 个参考任务、总原图 96 MiB，单图 16 MiB。</p></details>
       <div class="studio-stack" data-field="portraitReferences"></div>

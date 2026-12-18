@@ -123,7 +123,7 @@ export function workshopPanel(samplers) {
     const modelButtons = Object.entries(MODEL_NAMES).map(([id, label]) =>
         `<button type="button" data-nai-model="${id}" aria-pressed="false" data-lock>${label}</button>`).join('');
     return `
-    <header class="studio-brand-header"><button type="button" aria-label="返回" title="返回" data-field="pageBack">${studioIcon('back')}</button><span class="avs-sign"><span class="avs-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path d="m5.5 17 1.2-4 10-10a1.4 1.4 0 0 1 2 0L21 5.3a1.4 1.4 0 0 1 0 2l-10 10L5 19Zm9-11 4 4M4 22h16M5 3v5M2.5 5.5h5"/></svg></span><span class="avs-byline"><h2 class="avs-name">视觉工坊</h2><span class="avs-release"><b>AVS</b>R1.9.3</span></span></span><button type="button" data-field="pageMenu" aria-label="切换页面" aria-controls="avs-top-nav avs-create-nav" aria-expanded="false" hidden>菜单</button><button type="button" class="studio-close" data-field="close" aria-label="关闭视觉工坊" title="关闭">${studioIcon('close')}</button></header>
+    <header class="studio-brand-header"><button type="button" aria-label="返回" title="返回" data-field="pageBack">${studioIcon('back')}</button><span class="avs-sign"><span class="avs-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path d="m5.5 17 1.2-4 10-10a1.4 1.4 0 0 1 2 0L21 5.3a1.4 1.4 0 0 1 0 2l-10 10L5 19Zm9-11 4 4M4 22h16M5 3v5M2.5 5.5h5"/></svg></span><span class="avs-byline"><h2 class="avs-name">视觉工坊</h2><span class="avs-release"><b>AVS</b>R1.9.8</span></span></span><button type="button" data-field="pageMenu" aria-label="切换页面" aria-controls="avs-top-nav avs-create-nav" aria-expanded="false" hidden>菜单</button><button type="button" class="studio-close" data-field="close" aria-label="关闭视觉工坊" title="关闭">${studioIcon('close')}</button></header>
     <nav id="avs-top-nav" class="studio-nav" aria-label="视觉工坊主分类">${tabButtons}</nav>
     <nav id="avs-create-nav" class="studio-subnav" data-field="creationNav" aria-label="创作类型">${creationButtons}</nav>
     <div class="studio-scroll" data-field="scroll">
@@ -259,8 +259,9 @@ export function workshopPanel(samplers) {
       </dialog>
 
       <section data-page="comic" hidden><div class="studio-page-head avs-section-title"><h3>剧情漫画</h3><p class="studio-note">先看分镜，再逐格画</p></div><div class="studio-group studio-stack avs-create-form">
-        <div class="avs-comic-origin"><label>剧情来源楼层<select data-field="comicFloor" data-lock></select></label>
-        <button type="button" data-field="comicPickPassage" data-lock aria-expanded="false">选择正文片段</button></div>
+        <div class="avs194-field"><label for="avs194-comic-source">剧情来源楼层</label>
+        <div class="avs-comic-origin avs194-pair"><select id="avs194-comic-source" data-field="comicFloor" data-lock></select>
+        <button type="button" data-field="comicPickPassage" data-lock aria-expanded="false">选择正文片段</button></div></div>
         <div class="avs-comic-row">
           <p class="studio-note" data-field="comicSource"></p>
           <button type="button" data-field="comicClearPassage" data-lock hidden>改用整楼</button>

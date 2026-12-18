@@ -1782,9 +1782,15 @@ html[data-avs-theme=night] :is(#avs-illustration-studio,.studio-prompt-review,.a
 #avs-illustration-studio .avs-comic-origin:not(:has(button:not([hidden]))){grid-template-columns:1fr}
 #avs-illustration-studio [data-field=comicPickPassage]{color:var(--ink-accent)!important;background:var(--ink-haze)!important;border:0!important;font-weight:600!important}
 #avs-illustration-studio .avs-format{grid-template-columns:minmax(0,2.1fr) minmax(75px,1fr)!important}
-#avs-illustration-studio .avs-layout-strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+#avs-illustration-studio .avs-layout-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+@media(min-width:500px){#avs-illustration-studio .avs-layout-strip{grid-template-columns:repeat(8,minmax(0,1fr))}}
+@supports(container-type:inline-size){
+ #avs-illustration-studio .studio-scroll [data-page="comic"]{container-type:inline-size;container-name:avs-comic-form}
+ @container avs-comic-form (max-width:393px){#avs-illustration-studio .avs-layout-strip{grid-template-columns:repeat(4,minmax(0,1fr))}}
+ @container avs-comic-form (max-width:193px){#avs-illustration-studio .avs-layout-strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
+}
 #avs-illustration-studio [data-layout-choice]{display:grid;place-items:center;min-height:56px!important;padding:6px!important;background:var(--a-paper)!important;border-color:var(--a-stroke)!important;color:var(--a-sub)!important}
-#avs-illustration-studio [data-layout-choice] svg{height:37px;width:32px;pointer-events:none;fill:currentColor;opacity:.75}
+#avs-illustration-studio [data-layout-choice] svg{height:37px;width:32px;max-width:100%;pointer-events:none;fill:currentColor;opacity:.75}
 #avs-illustration-studio :is([data-layout-choice],[data-portrait-composition])[aria-pressed=true]{
  border-color:var(--ink-accent)!important;box-shadow:inset 0 0 0 .5px var(--ink-accent)!important;
  background:var(--ink-haze)!important;color:var(--ink-accent)!important;font-weight:700!important
@@ -1812,7 +1818,7 @@ html[data-avs-theme=night] :is(#avs-illustration-studio,.studio-prompt-review,.a
 #avs-illustration-studio[data-compact] .studio-subnav:not([hidden]){margin-top:3px!important}
 #avs-illustration-studio[data-compact] > footer{padding-block:5px!important;min-height:0!important;max-height:max(60px,calc(var(--avs-visible-height,100dvh)*.32))!important}
 #avs-illustration-studio[data-compact][data-menu-open]>footer{display:none!important}
-@media(max-width:355px){#avs-illustration-studio .avs-layout-strip{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:355px){
 #avs-illustration-studio .studio-subnav svg{display:none!important}}
 @media(hover:hover){#avs-illustration-studio :is(.avs-shortcuts button,.studio-subnav button,.avs-shelf,[data-layout-choice],[data-portrait-composition]):not([aria-pressed=true],:disabled):hover{background:var(--a-soft)!important;color:var(--a-main)!important;box-shadow:inset 0 0 0 1px var(--a-main)!important}}
 }
