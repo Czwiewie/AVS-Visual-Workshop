@@ -113,7 +113,7 @@ export function installPanelLinks(host,reduced) {
         }
         const original=button||cancel;
         if(!bar||!original)return;
-        if(bar.childElementCount===0){const span=doc.createElement('span');span.textContent=bar.textContent;bar.replaceChildren(span);}
+        if(bar.childElementCount===0){const span=doc.createElement('span');span.textContent=bar.textContent;if(bar.replaceChildren)bar.replaceChildren(span);else{bar.textContent='';bar.appendChild(span);}}
         const step=()=>{
             const list=panel.querySelector('[data-reference-back]:not([hidden]),.avs4l-detail-head>button');
             if(list?.getClientRects().length){list.click();return}
