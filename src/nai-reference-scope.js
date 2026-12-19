@@ -26,6 +26,6 @@ export function naiRelayReport(input,approval) {
         '接口末段 '+path,
         '参数格式 '+(route.naiModel===NAI_MODEL_IDS[1]?'5 Full':'4.5 Full'),
         '型号 '+(naiModelFormat(route.imageModel)?'标准':'中转别名'),
-        '包装 '+(route.naiRelayPayload==='nai-extension'?'nai.parameters':'parameters'),
+        '包装 '+(route.naiRelayPayload==='native-full'?'原生完整参数':route.naiRelayPayload==='nai-extension'?'nai.parameters':'parameters'),
         '原图授权 '+(approval===scope?'已确认':'未确认')].join('\n');
 }

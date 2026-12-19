@@ -1,8 +1,9 @@
 import {resolveNaiConnection,naiRelayFormatHint,naiModelFormat,NAI_MODEL_IDS,imageConnectionBindingKey} from './nai-relay.js';
 
 export const GENERATION_CATEGORIES=['nai','comfy','other'];
+const isNaiProtocol=value=>value==='nai'||value==='nai-baibai';
 const NATIVE=['grok','gemini','seedream','qwen','minimax'];
-const REFERENCE_MODES=['edits','gpt-json','qwen-json','grok-json','seedream-json','minimax-json','nai-json','nai-envelope','nai-native','nai-stream'];
+const REFERENCE_MODES=['edits','gpt-json','qwen-json','grok-json','seedream-json','minimax-json','nai-json','nai-envelope','nai-native','nai-native-full','nai-stream'];
 const DRAW_FIELDS=['width','height','seed','sampler','steps','scale','rescale','count','quality'];
 const object=value=>!!value && typeof value==='object' && !Array.isArray(value);
 const text=(value,fallback='')=>typeof value==='string'?value:fallback;
@@ -52,16 +53,20 @@ export function assertGenerationCategory(value,expected) {
 
 function genericCategory(value) {
     const source=genericSource(value);
-    return generationCategory({...source,imageProvider:'other',imageProtocol:source.otherProtocol==='nai'?'nai':'openai',
+    return generationCategory({...source,imageProvider:'other',imageProtocol:isNaiProtocol(source.otherProtocol)?source.otherProtocol:'openai',
         imageModel:source.otherModel,imageBase:source.otherBase,openaiReferenceMode:referenceMode(source)});
 }
 
 function genericSource(value,previous={}) {
     const source=object(value)?value:{},next={...previous,...source};
-    if(['nai','openai'].includes(source.imageProtocol)) {
+    if(['nai','nai-baibai','openai'].includes(source.imageProtocol)) {
         if(!own(source,'otherBase') && own(source,'imageBase'))next.otherBase=source.imageBase;
         if(!own(source,'otherModel') && own(source,'imageModel'))next.otherModel=source.imageModel;
         if(!own(source,'otherProtocol'))next.otherProtocol=source.imageProtocol;
+    }
+    if(next.otherProtocol==='nai-baibai' || ['baibai','native-full'].includes(source.naiRelayPayload)){
+        const key=imageConnectionBindingKey(next.otherBase,next.otherModel);
+        return {...next,otherProtocol:'openai',otherReferenceBinding:key?{key,mode:'nai-native-full'}:null};
     }
     let mode=REFERENCE_MODES.includes(source.openaiReferenceMode)?source.openaiReferenceMode:undefined;
     const naiSource=source.otherProtocol==='nai' || source.imageProtocol==='nai' ||
@@ -78,7 +83,7 @@ function genericSource(value,previous={}) {
 
 function generic(value={},defaults={},nai=false) {
     value=genericSource(value);
-    const result={otherProtocol:nai && value.otherProtocol==='nai'?'nai':'openai',
+    const result={otherProtocol:nai && isNaiProtocol(value.otherProtocol)?value.otherProtocol:'openai',
         otherBase:text(value.otherBase),otherModel:text(value.otherModel),
         otherSize:text(value.otherSize,text(defaults.otherSize,'auto')),
         otherReply:text(value.otherReply,text(defaults.otherReply,'default')),
@@ -122,7 +127,7 @@ export function createGenerationCategories(stored={},defaults={}) {
     state.categories.nai.relay.naiReferenceRelayBase=text(stored.naiReferenceRelayBase);
     state.categories.other.protocol=protocol(stored.otherProtocol);
     const legacy=genericSource(stored);
-    const hasGeneric=!!(legacy.otherBase || legacy.otherModel || legacy.otherReferenceBinding || legacy.otherProtocol==='nai');
+    const hasGeneric=!!(legacy.otherBase || legacy.otherModel || legacy.otherReferenceBinding || isNaiProtocol(legacy.otherProtocol));
     if(hasGeneric) {
         if(genericCategory(stored)==='nai')state.categories.nai.relay=generic(stored,defaults,true);
         else state.categories.other.generic=generic(stored,defaults);
@@ -146,7 +151,7 @@ export function captureGenerationCategory(state,current,values={}) {
         // Retain partially edited aliases in the explicitly selected NAI bank.
         // A missing/stale wrapper remains pending and assertGenerationCategory
         // must reject it before planning or generation; no binding is guessed.
-        const relay=hasRoute && values.imageProvider==='other' && ['nai','openai'].includes(rawProtocol);
+        const relay=hasRoute && values.imageProvider==='other' && ['nai','nai-baibai','openai'].includes(rawProtocol);
         if(relay) {saved.service='relay';saved.relay=generic(genericSource(values,saved.relay),{},true);}
         else if(hasRoute && generationCategory(values)==='nai' && values.imageProvider!=='other') {
             saved.service='official';saved.official={naiModel:model(values.naiModel,saved.official.naiModel)};

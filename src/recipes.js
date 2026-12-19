@@ -48,8 +48,11 @@ export function readRecipe(raw) {
             config.naiRelayTransport=value.naiRelayTransport;
         }
         if(value.naiRelayPayload!==undefined) {
-            if(!['native','nai-extension'].includes(value.naiRelayPayload))throw Error('配方的NAI中转参数包装无效。');
-            config.naiRelayPayload=value.naiRelayPayload;
+            const payload=value.naiRelayPayload==='baibai'?'native-full':value.naiRelayPayload;
+            if(payload==='native-full' && (route!=='nai-compatible'||value.naiRelayTransport!=='native'))
+                throw Error('完整参数配方须使用 NovelAI 原生中转。');
+            if(!['native','nai-extension','native-full'].includes(payload))throw Error('配方的NAI中转参数包装无效。');
+            config.naiRelayPayload=payload;
         }
     } else if (Object.hasOwn(NATIVE_IMAGE_PROVIDERS,route)) {
         if (!NATIVE_IMAGE_PROVIDERS[route].customModels && !Object.hasOwn(NATIVE_IMAGE_PROVIDERS[route].models,model)) throw Error('配方模型与原生线路不匹配。');

@@ -1,4 +1,4 @@
-import {naiRelayAddress} from './nai-relay.js';
+import {naiRelayAddress,imageConnectionBindingKey} from './nai-relay.js';
 import {arr,str,baseUrl,readBaiSource,contentId,baiTasks,baiChannels} from './bai-source.js';
 import {qualityDefaults,negativeDefaults,builtInPrompt} from './bai-defaults.js';
 import {frame,baiComfy,buildBaiWorkflow} from './bai-comfy.js';
@@ -146,6 +146,17 @@ export function useBaiChannel(settings,bank,channelId){
     return {...settings,baiChannel:{bank:bank.id,id:row.id},...(row.id==='main'?{}:{visionBase:row.url,visionModel:row.model}),
         visionPresetName:named?str(row.pref?.presetName):'',useVisionPreset:named&&!!row.pref.presetName};
 }
+// Applying an imported native endpoint should retain its original request
+// format. Keep explicit non-native leaves and previously chosen AVS modes.
+function importedRoute(current,base,model){
+    const previous={otherProtocol:'nai',otherReferenceBinding:null};
+    const existing=current.generationCategories?.categories?.nai?.relay;
+    if(existing?.otherBase===base && existing.otherProtocol==='nai')return previous;
+    if(current.otherBase===base && current.otherProtocol==='nai')return previous;
+    if(/\/(?:images(?:\/(?:generations|edits))?|generate-image-stream)\/*$/.test(base))return previous;
+    const key=imageConnectionBindingKey(base,model);
+    return {otherProtocol:'openai',otherReferenceBinding:key?{key,mode:'nai-native-full'}:null};
+}
 function setCategory(next,category,fields){
     const sel=selectGenerationCategory(captureGenerationCategory(createGenerationCategories(next),category,fields),category);
     return {...next,...fields,...sel.fields,generationCategories:sel.state};
@@ -165,7 +176,7 @@ export function useBaiPlan(current,bank,id,{wide=false,tasks=false,refs=false}={
         if(!p.medium&&existing.negative!==artist.negative&&!Object.values(negativeDefaults).includes(existing.negative))entry.negative=existing.negative;
         next.artistStrings=next.artistStrings.map(item=>item.id===entry.id?entry:item);
         const route=p.base===official?{imageProvider:'official',naiBase:official}:
-            {imageProvider:'other',otherBase:p.base,otherProtocol:'nai',otherModel:p.model,naiReferenceRelayBase:'',otherReferenceBinding:null};
+            {imageProvider:'other',otherBase:p.base,...importedRoute(current,p.base,p.model),otherModel:p.model,naiReferenceRelayBase:''};
         next=setCategory(next,'nai',{...route,naiModel:p.family,draw,applyStyle:true,selectedStyle:''});
         next.artistByProtocol={...next.artistByProtocol,nai:entry.id};
         next.naiAdvancedByModel={...next.naiAdvancedByModel,[p.family]:{...recipe.naiAdvanced}};
@@ -329,5 +340,5 @@ export function useBaiRoute(current,bank,key){
     }
     const model=current.naiModel||model5;
     return setCategory({...current,baiActive:null},'nai',r.url===official?{imageProvider:'official',naiBase:official,naiModel:model}:
-        {imageProvider:'other',otherProtocol:'nai',otherBase:r.url,naiModel:model,otherModel:model,otherReferenceBinding:null,naiReferenceRelayBase:''});
+        {imageProvider:'other',...importedRoute(current,r.url,model),otherBase:r.url,naiModel:model,otherModel:model,naiReferenceRelayBase:''});
 }

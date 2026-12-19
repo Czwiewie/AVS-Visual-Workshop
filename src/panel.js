@@ -124,7 +124,7 @@ export function workshopPanel(samplers) {
     const modelButtons = Object.entries(MODEL_NAMES).map(([id, label]) =>
         `<button type="button" data-nai-model="${id}" aria-pressed="false" data-lock>${label}</button>`).join('');
     return `
-    <header class="studio-brand-header"><button type="button" aria-label="返回" title="返回" data-field="pageBack">${studioIcon('back')}</button><span class="avs-sign"><span class="avs-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path d="m5.5 17 1.2-4 10-10a1.4 1.4 0 0 1 2 0L21 5.3a1.4 1.4 0 0 1 0 2l-10 10L5 19Zm9-11 4 4M4 22h16M5 3v5M2.5 5.5h5"/></svg></span><span class="avs-byline"><h2 class="avs-name">视觉工坊</h2><span class="avs-release"><b>AVS</b>R1.10.3</span></span></span><button type="button" data-field="pageMenu" aria-label="切换页面" aria-controls="avs-top-nav avs-create-nav" aria-expanded="false" hidden>菜单</button><button type="button" class="studio-close" data-field="close" aria-label="关闭视觉工坊" title="关闭">${studioIcon('close')}</button></header>
+    <header class="studio-brand-header"><button type="button" aria-label="返回" title="返回" data-field="pageBack">${studioIcon('back')}</button><span class="avs-sign"><span class="avs-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path d="m5.5 17 1.2-4 10-10a1.4 1.4 0 0 1 2 0L21 5.3a1.4 1.4 0 0 1 0 2l-10 10L5 19Zm9-11 4 4M4 22h16M5 3v5M2.5 5.5h5"/></svg></span><span class="avs-byline"><h2 class="avs-name">视觉工坊</h2><span class="avs-release"><b>AVS</b>R1.10.3-AE2</span></span></span><button type="button" data-field="pageMenu" aria-label="切换页面" aria-controls="avs-top-nav avs-create-nav" aria-expanded="false" hidden>菜单</button><button type="button" class="studio-close" data-field="close" aria-label="关闭视觉工坊" title="关闭">${studioIcon('close')}</button></header>
     <nav id="avs-top-nav" class="studio-nav" aria-label="视觉工坊主分类">${tabButtons}</nav>
     <nav id="avs-create-nav" class="studio-subnav" data-field="creationNav" aria-label="创作类型">${creationButtons}</nav>
     <div class="studio-scroll" data-field="scroll">
@@ -452,7 +452,7 @@ export function workshopPanel(samplers) {
         </details><details class="studio-card studio-stack" data-field="naiReferencePanel" data-generation-control="nai" hidden>
           <summary>NovelAI 精确参考</summary>
           <label>原图上传格式<select data-field="naiReferenceUpload" data-lock><option value="auto">自动选择</option><option value="multipart">表单上传（multipart/form-data）</option><option value="json">JSON 上传（Base64）</option></select></label>
-          <p class="studio-note">自动选择时，官方直连用表单，中转用 JSON。表单将完整图片和参数一起发送。/images/generations 仅支持 JSON。</p>
+          <p class="studio-note">自动选择时，官方直连和「原生完整参数」用表单，其他中转用 JSON。表单将完整图片和参数一起发送。/images/generations 仅支持 JSON。</p>
           <label class="studio-check"><input type="checkbox" data-field="naiReferenceEnabled" data-lock>允许在单人画面中发送人物参考图</label>
           <p class="studio-note">每张使用精确参考的插画额外消耗 Anlas。设定一次后可继续一键出图。</p>
           <div class="studio-grid" data-field="naiReference45">

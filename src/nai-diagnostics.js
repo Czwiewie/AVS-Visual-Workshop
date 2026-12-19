@@ -19,7 +19,9 @@ function modelRejected(detail){
 
 function parameterAdvice(c){
     if(c.imageProvider==='official')return '请核对当前 NAI 型号允许的参数、画幅和参考图格式。';
-    if(c.naiRelayTransport==='native'||c.naiRelayTransport==='stream'||['nai-native','nai-stream'].includes(c.openaiReferenceMode))
+    if(c.naiRelayPayload==='native-full'||c.imageProtocol==='nai-baibai')
+        return '当前使用原生完整参数。请先核对站点开放的型号和画幅，再检查步数、参考图与额外参数。';
+    if(c.naiRelayTransport==='native'||c.naiRelayTransport==='stream'||['nai-native','nai-native-full','nai-stream'].includes(c.openaiReferenceMode))
         return '请核对中转是否接受原生 NAI 参数、所选 4.5／5 格式及附加字段。仅支持 OpenAI 图片接口时，请确认站点要求的 JSON 包装。';
     const envelope=c.naiRelayPayload==='nai-extension'||c.openaiReferenceMode==='nai-envelope';
     return envelope?
@@ -68,7 +70,7 @@ export function explainNaiFailure(error,connection){
     if(status===400||status===415||status===422||/unknown (?:field|parameter)|unsupported (?:field|parameter)|unrecognized (?:field|request argument)|extra inputs are not permitted|不支持的(?:参数|字段)|未知字段/.test(detail))
         return parameterAdvice(c);
     if(/failed to fetch|networkerror|network request failed|\bload failed\b/.test(detail))return cors;
-    if(/接口返回(?:了)?网页/.test(msg))return '接口返回了网页。请核对最终生图地址，确认站点提供 API 直连，未跳转至登录页。';
+    if(/(?:接口|中转)返回(?:了)?网页/.test(msg))return '接口返回了网页。请核对最终生图地址，确认站点提供 API 直连，未跳转至登录页。';
     if(/NovelAI (?:SSE )?(?:图像流|图像帧|最终帧)/.test(msg))return '未读到有效的 NAI 最终帧。请确认线路完整转发流式响应。'+uncertain;
     if(/响应没有可用的图片|生图服务返回了(?:空响应|不完整的 JSON)|Base64 图片无效/.test(msg))
         return '未读到有效图片。请确认服务商直接返回图片、ZIP、可读取的图片链接或 Base64 数据。'+uncertain;

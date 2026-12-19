@@ -1084,10 +1084,22 @@ export function generate(config, key, requestData, signal, onReceiving, taskId) 
     const address = protocol==='minimax' ? minimaxBaseAddress(base) : previousPath === IMAGE_PATHS.openai ? base.trim().replace(/\/images\/(?:generations|edits)\/*$/,'') :
         protocol==='nai' ? (path===IMAGE_PATHS.nai?base.trim().replace(/(\/generate-image)-stream\/*$/,'$1'):base) :
         protocol==='gemini' ? base.trim().replace(/\/(?:interactions|models\/[^/]+:generateContent)\/*$/,'') : base;
-    reviewWire(config,path,body,requestData?.styleTrace,()=>assertNaiArtistRequest(config,requestData,body));
+    // Validate the reviewed AVS representation before dropping duplicate role
+    // fields. reviewWire also guards the final, transmitted object against edits.
+    const reviewed=body;
+    if(protocol==='nai' && config.naiRelayPayload==='native-full'){
+        if(path!==IMAGE_PATHS.nai)throw Error('原生完整参数与本次请求路径不一致。请按当前连接重新准备。');
+        assertNaiArtistRequest(config,requestData,reviewed);
+        body=naiRelayWireBody({...config,naiImportedQuality:requestData.naiImportedQuality ?? config.naiImportedQuality},reviewed);
+    }
+    reviewWire(config,path,body,requestData?.styleTrace,()=>assertNaiArtistRequest(config,requestData,reviewed));
     return request(endpoint(address,path), key, body, signal, async (r, requestSignal) => {
         onReceiving();
-        const contentType = r.headers.get('content-type') || '';
+        const advertised = r.headers.get('content-type') || '';
+        // A native non-streaming response may be ZIP even when the relay
+        // copied parameters.stream into Content-Type. Detect framed MessagePack
+        // by prefix on this route so ZIP and raw images can still be decoded.
+        const contentType = protocol==='nai' && config.naiRelayPayload==='native-full' && /msgpack/i.test(advertised) ? '' : advertised;
         const readError = error => serviceError(null,error,key);
         const stream = protocol === 'nai' ? naiStreamParser(contentType,readError) : undefined;
         let bytes = await imageResponseBytes(r,MAX_RESPONSE_BYTES,requestSignal,
@@ -1290,16 +1302,76 @@ export async function availableModels(base, key, signal, suffix = '/chat/complet
         suffix === IMAGE_PATHS.openai && completion.pathname.endsWith(IMAGE_EDIT_PATH) ? IMAGE_EDIT_PATH : suffix;
     completion.pathname = completion.pathname.slice(0, -currentPath.length) + '/models';
     const headers = key ? {Authorization:'Bearer ' + key} : {};
-    const r = await fetch(completion, {headers, signal:AbortSignal.any([signal,AbortSignal.timeout(25000)]),
+    const r = await fetch(completion, {method:'GET',headers, signal:AbortSignal.any([signal,AbortSignal.timeout(25000)]),
         redirect:'error', credentials:'omit'});
-    if (!r.ok) throw Error('模型列表响应 HTTP ' + r.status);
-    const payload = await r.json();
-    if (suffix===IMAGE_PATHS.nai) {
+    if (!r.ok) throw Object.assign(Error('模型列表响应 HTTP ' + r.status),{status:r.status});
+    const image = suffix===IMAGE_PATHS.nai || suffix===IMAGE_PATHS.openai;
+    if(image && /text\/html/i.test(r.headers?.get?.('content-type')||''))
+        throw Error('模型列表接口返回了网页，请核对 API 地址和登录状态。');
+    let payload;
+    try {payload=await r.json();}
+    catch(error){
+        if(!image || signal.aborted || error.name!=='SyntaxError')throw error;
+        throw Error('模型列表不是有效的 JSON，请核对 API 地址。');
+    }
+    if (image) {
+        if(payload?.error || payload?.success===false)throw Error('模型列表请求被拒绝，请核对密钥和访问权限。');
         const items=Array.isArray(payload)?payload:payload?.data?.models ?? payload?.data ?? payload?.models ?? payload?.result?.models;
-        if(!Array.isArray(items))throw Error('中转没有提供模型列表。可手填生图型号或使用标准型号。');
-        return [...new Set(items.map(item=>typeof item==='string'?item:item?.id??item?.name??item?.model)
-            .filter(item=>typeof item==='string'&&item.trim()&&item.length<=180&&!/[\r\n]/.test(item)).map(item=>item.trim()))].sort();
+        if(!Array.isArray(items))throw Error('中转没有提供可识别的模型列表。可手填生图型号或使用标准型号。');
+        const ids=items.map(item=>typeof item==='string'?item:item?.id??item?.name??item?.model)
+            .filter(item=>typeof item==='string'&&item.trim()&&item.length<=180&&!/[\x00-\x1f\x7f]/.test(item)).map(item=>item.trim());
+        if(items.length && !ids.length)throw Error('无法识别列表中的模型名称，可手填型号。');
+        return [...new Set(ids)].sort();
     }
     if (!Array.isArray(payload.data)) throw Error('接口未返回兼容的模型列表，可手填模型名。');
     return [...new Set(payload.data.map(item => item.id).filter(id => typeof id === 'string'))].sort();
+}
+
+// Only a bare origin can have two common list paths. Explicit API and tenant
+// prefixes are authoritative. A missing list never authorizes a generation.
+export async function discoverImageModels(base,key,signal,{preferV1=false}={}) {
+    const address=new URL(base.trim());
+    const path=address.pathname.replace(/\/+$/,'');
+    const suffix=/\/(?:ai|generate-image(?:-stream)?)$/.test(path)?IMAGE_PATHS.nai:IMAGE_PATHS.openai;
+    endpoint(base,suffix);
+    // Treat the supported /images shorthand as an endpoint, preserving its tenant.
+    const explicit=path.endsWith('/images')?address.origin+path+'/generations':base;
+    const paths=path?[explicit]:preferV1?[address.origin+'/v1',base]:[base,address.origin+'/v1'];
+    const missing=[];
+    for(const target of paths){
+        signal.throwIfAborted();
+        try {
+            const models=await availableModels(target,key,signal,suffix);
+            signal.throwIfAborted();
+            return {models,reason:models.length?'':'站点返回空列表'};
+        }catch(error){
+            signal.throwIfAborted();
+            if(error.status!==404 && error.status!==405)throw error;
+            missing.push(error.status);
+        }
+    }
+    return {models:[],reason:'站点未提供列表（HTTP '+[...new Set(missing)].join('/')+'）'};
+}
+
+// Explicit, local presets. The caller never treats these as provider data.
+// Keep both OpenAI and native options for a root, and respect complete URLs.
+export function localImageModelChoices(base,protocol) {
+    const path=new URL(base).pathname.replace(/\/+$/,'');
+    const stream=/\/generate-image-stream$/.test(path);
+    const native=/\/(?:ai|generate-image)$/.test(path);
+    const generations=/\/(?:images(?:\/generations)?|v\d+)$/.test(path);
+    const choices=[];
+    if(!/\/(?:edits|images\/edits)$/.test(path)){
+        const add=(mode,leaf)=>MODELS.forEach(model=>choices.push({
+            model,mode,label:MODEL_NAMES[model]+' · '+leaf
+        }));
+        if(stream)add('nai-stream','generate-image-stream');
+        else {
+            if(!generations || (protocol==='nai' && !/\/images(?:\/generations)?$/.test(path)))
+                add('nai-native-full',/\/generate-image$/.test(path)&&!path.endsWith('/ai/generate-image')?'/generate-image':'/ai/generate-image');
+            if(!native)add('nai-json',path?'images/generations':'/v1/images/generations');
+        }
+    }
+    choices.push({label:'手动填写模型名'});
+    return choices;
 }

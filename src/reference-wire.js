@@ -143,7 +143,7 @@ export function useMultipart(c,body){
         if(c.naiReferenceUpload==='multipart')throw abort('当前接口使用 /images/generations，请选择「JSON 上传（Base64）」或「自动选择」。');
         return false;
     }
-    return c.naiReferenceUpload==='multipart'||c.imageProvider==='official';
+    return c.naiReferenceUpload==='multipart'||c.imageProvider==='official'||c.naiRelayPayload==='native-full';
 }
 export function naiMultipart(body){
     const {director_reference_images:images,...params}=body.parameters;
