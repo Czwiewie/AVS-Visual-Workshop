@@ -1,4 +1,5 @@
 import {sourceAt,priorContext,withPassages} from '../scene.js';
+import {progressRecipe,progressFingerprint} from '../comic/production.js';
 import {comicSourceKey,comicFingerprint} from '../comics.js';
 import {archiveScope} from '../identity.js';
 import {fandomCardKey} from '../fandom.js';
@@ -33,6 +34,7 @@ export async function localTask(host,input){
         if(s.source.moment?.ranges)s.source.moment.ranges=s.source.moment.ranges.map(({start,end})=>({start,end}));
         if(s.kind==='comic'){
             s.localAnchor.storyboard=await signature(host,[row.id,s.comicFingerprint]);
+            if(s.comicFlow?.version===1)s.localAnchor.progress=progressRecipe(s.comicFingerprint);
             delete s.comicFingerprint;
         }
         delete s.comicSource;delete s.generationBaseline;
@@ -77,7 +79,11 @@ export async function rehydrateTask(host,snapshot,context,current,checkpoint,pic
         const record=await pictures.getComic(s.comicSource);
         if(!record||record.historyId!==s.comicHistory)throw Error('漫画已变化，请从原分镜继续。');
         s.comicFingerprint=comicFingerprint(record);
-        if(a.storyboard!==await signature(host,[checkpoint.id,s.comicFingerprint]))throw Error('分镜与清单记录不符，请按最新分镜重新审阅。');
+        if(a.storyboard!==await signature(host,[checkpoint.id,s.comicFingerprint])){
+            const original=s.comicFlow?.version===1&&progressFingerprint(record,comicFingerprint,a.progress,checkpoint.checkpointData);
+            if(!original||a.storyboard!==await signature(host,[checkpoint.id,original]))
+                throw Error('分镜与清单记录不符，请按最新分镜重新审阅。');
+        }
     }
     // A pending result can be saved even when the service is unavailable.
     // Accepted jobs validate their own original endpoint in the receipt store.

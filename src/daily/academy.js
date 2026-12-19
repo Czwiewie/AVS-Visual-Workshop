@@ -428,8 +428,8 @@ dialog.avs-art-viewer>div{background:#121925;border-radius:6px}
 #avs-v4-api-modal .avs-api-status{color:var(--a-sub)!important}
 #avs-v4-api-modal .avs-api-status[data-level=error]{color:var(--avs-theme-red)!important}
 #avs-v4-floating-inspector .avs4l-card{border-radius:6px!important}
-#avs-illustration-studio .studio-setup-actions{padding:0!important;background:none!important;border:0!important}
-#avs-illustration-studio .studio-setup-shortcuts{padding:0!important;background:none!important;border:0!important}
+#avs-illustration-studio .studio-setup-actions{padding:5px 0!important;background:var(--a-paper)!important;border:0!important}
+#avs-illustration-studio .studio-setup-shortcuts{padding:0!important;background:var(--a-paper)!important;border:0!important}
 #avs-illustration-studio [data-page=settings] .studio-page-head .studio-note{display:none!important}
 #avs-illustration-studio [data-page=settings] [tabindex="-1"]:focus-visible{outline:2px solid var(--school)!important;outline-offset:1px!important}
 #avs-illustration-studio .studio-action-dock button:not([disabled]):not(.studio-primary){background:var(--a-input)!important;color:var(--a-main)!important}

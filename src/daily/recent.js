@@ -60,15 +60,19 @@ export function createRecentWorks({document,field,context,pictures,restyle,eligi
                 const row=await pictures.getComicHistory(entry.historyId);
                 if(!same())return;
                 if(!row?.record||row.record.scope!==filter.scope||row.record.cardKey!==filter.cardKey)continue;
-                let label='';
+                let label='',location='第 '+(entry.index+1)+' 格';
                 try{
                     resumeComicSource(context(),row);
                     const hold=await pictures.comicRecovery.view({key:row.sourceKey,record:row.record,cardKey:filter.cardKey,reply:row.record.sourceRevision});
                     if(!same()||!hold||entry.panelId!==hold.panelId)continue;
                     label=entry.volatile?'仅当前页可取，请先下载':({ready:'只补保存',accepted:'按原编号取回',unknown:'确认受理情况'})[hold.state]||'查看进度';
+                    if(hold.sheet){
+                        location='第 '+(hold.sheet.page+1)+' 页整图';
+                        if(hold.state==='ready'&&!entry.volatile)label='拆页或保留原页';
+                    }
                 }catch{label='请核对原楼层和回复版本';}
                 if(!same())return;
-                action('漫画 · '+(row.title||row.record.title||'分镜')+' · 第 '+(entry.index+1)+' 格 · '+label,
+                action('漫画 · '+(row.title||row.record.title||'分镜')+' · '+location+' · '+label,
                     root,()=>openComic(row.id,entry.panelId),same);
             }
         }catch{if(same())root.textContent='无法读取待处理画格。请从原漫画查看，勿重复生成。';}
