@@ -87,7 +87,7 @@ export function createReviewSession({storage,scope,connection,analyze}){
         try{
             valid(task);
             const brief=reviewBrief(row);
-            const result=await analyze(config,row.blob,brief,signal,()=>valid(task));
+            const result=await analyze(config,row.blob,brief,signal,()=>valid(task),row.imageProtocol);
             valid(task);
             const report={key,date:Date.now(),basis:brief.basis,limited:brief.limited,automatic:!!auto||task.followUp,
                 summary:result.summary,checks:result.checks,issues:result.issues};

@@ -5,7 +5,7 @@ import {normalCue,readTerms} from './nai-terms.js';
 // No user input or provider endpoint is sent to a tokenizer service.
 // A suggested target helps the planner distribute the *remaining* space.
 // Only the final review inspects the actual combined outgoing strings.
-export async function distributionHint(config,template){
+export async function distributionHint(config,template,kind){
     if((config.imageProtocol||'nai')!=='nai'||!template)return '';
     const model=naiModelFormat(config.imageModel||config.naiModel);
     let size='';
@@ -15,6 +15,14 @@ export async function distributionHint(config,template){
             const surface=readTerms(template.positiveTemplate.replaceAll('{{scene}}','')+', '+(config.naiImportedQualityText||''));
             const left=Math.max(0,480-count(surface.plain).tokens);
             size=' Approximate working space after the selected style: '+left+' T5 pieces per image, shared across positive base and ALL roles. This is a soft planning target. Protect all essential details even when space is short.';
+            if(kind&&left){
+                // Reserve room for the renderer's per-panel instructions in the *planning* budget.
+                const reserve=Math.min(Math.round(left*.38),kind==='panel'?105:kind==='poster'?48:32);
+                const base=Math.floor((left-reserve)*(kind==='panel'?.36:kind==='poster'?.31:.4));
+                size+=' For this '+kind+' allow roughly '+base+' for common scenery and framing, '+
+                    (left-reserve-base)+' shared between all visible people and their actions, reserving '+reserve+
+                    ' for framing and final composition. A close detail can spend the people share on the visible object and contact.';
+            }
         }
     }else if(model===NAI_MODEL_IDS[1])size=' V5 Full: keep the base concise. Do not use a shared V4.5 ceiling for character fields.';
     return '\nDistribute information per frame.'+size+

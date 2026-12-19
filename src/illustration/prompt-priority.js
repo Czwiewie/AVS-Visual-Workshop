@@ -19,10 +19,10 @@ const recipes={
     nai5:'Use isolated character captions. Give each figure its own identity and current action, with common camera and spatial relationships in the base. No duplicated global costume cues.',
     nai:'Use short separate character captions and one shared base.'
 };
-export async function providerHint(config,template){
+export async function providerHint(config,template,kind){
     const {key,protocol}=promptRoute(config);
     const nai=protocol==='nai';
-    const measured=nai?await distributionHint({...config,imageProtocol:'nai'},template):'';
+    const measured=nai?await distributionHint({...config,imageProtocol:'nai'},template,kind):'';
     const common='\nWrite for the selected image route. '+(recipes[key]||recipes.openai)+
         ' Keep every visible subject, unique prop, direction and contact state. Remove repetition before secondary background detail. Do not copy this instruction or any length target into scene fields.';
     if(nai)return measured+common;
@@ -113,7 +113,8 @@ function compactFinish(plan,base,people){
 export function fitDefaultText(config,scene,style,original,suffix='',images=false){
     const full=original+suffix;
     const baseResult={prompt:full,compact:false};
-    if(style||!freshFit(scene)||!scene.characters?.length||!measurePrompt(config,full,images).over)return baseResult;
+    const manualLegacy=config.minimaxLegacyFit===true&&promptRoute(config).key==='legacy';
+    if(style||(!manualLegacy&&!freshFit(scene))||!scene.characters?.length||!measurePrompt(config,full,images).over)return baseResult;
     // Recognize only the internal default compiler's exact paragraph layout.
     // A reference block, embedded line break or unknown wrapper opts out.
     const blocks=original.split('\n\n'),n=scene.characters.length;
