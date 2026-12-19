@@ -2017,3 +2017,61 @@ html:has(:is(#avs-illustration-studio[open],#avs-mascot-v4-root .dialog[open],#a
     padding:9px 10px; overflow-wrap:anywhere; white-space:normal; line-height:1.45;
 }
 #avs-illustration-studio .avs-beats [data-field=beatStatus] {overflow-wrap:anywhere;}
+
+/* Transfer actions share equal touch areas with the native file picker. */
+#avs-illustration-studio .studio-bai:not([hidden]){border-block:1px solid var(--a-stroke);padding-block:14px;gap:10px;min-width:0}
+#avs-illustration-studio .studio-bai :is(label,summary,select,strong,details,div,p){min-width:0;max-width:100%;overflow-wrap:anywhere}
+#avs-illustration-studio .studio-bai :is(p,pre){white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+#avs-illustration-studio .studio-bai pre{max-height:240px;overflow:auto;color:var(--a-text);background:var(--a-input);padding:10px;font:12px/1.65 var(--academy-font);border-radius:10px}
+#avs-illustration-studio .studio-bai strong{color:var(--a-main);font-size:14px;line-height:1.6}
+#avs-illustration-studio .studio-bai [hidden]{display:none!important}
+#avs-illustration-studio .studio-bai [role=status]:empty{display:none}
+#avs-illustration-studio .studio-bai-pair{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px;align-items:stretch}
+#avs-illustration-studio .studio-bai-pair>:is(button,label.studio-file,select){width:100%!important;min-width:0!important;margin:0!important;min-height:44px!important;height:auto!important;white-space:normal!important;padding:8px 4px!important;line-height:1.45!important;font-weight:600!important;font-size:12.5px!important}
+#avs-illustration-studio .studio-bai-pair>label.studio-file{display:flex!important;position:relative;align-items:center;justify-content:center;text-align:center;cursor:pointer;overflow:hidden}
+#avs-illustration-studio .studio-bai-pair>label.studio-file:focus-within{outline:2px solid var(--a-main)}
+#avs-illustration-studio [data-field=schoolBackup] .studio-note{margin-block:0!important}
+#avs-illustration-studio .studio-setup-actions .studio-setup-shortcuts{isolation:isolate;background:var(--a-input)!important}
+
+#avs-illustration-studio .studio-setup-actions:has(.studio-setup-shortcuts){background:var(--a-paper)!important;top:calc(-1 * var(--studio-page-padding,12px))!important;padding:6px 0!important;}
+#avs-illustration-studio [data-field=schoolBackup]{scroll-margin-top:62px}
+.studio-prompt-review .avs-inputs{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:10px 0 12px;margin:0 0 8px;border-block:1px solid color-mix(in srgb,currentColor 16%,transparent);font-size:13px;color:inherit}
+.studio-prompt-review .avs-inputs strong{font-size:13px;font-weight:650;color:inherit}
+.studio-prompt-review .avs-inputs .avs-count{font-size:11px;letter-spacing:.02em;opacity:.85}
+.studio-prompt-review .avs-inputs>small,.studio-prompt-review .avs-inputs>p{grid-column:1/-1;color:inherit}
+.studio-prompt-review .avs-input-scroll{grid-column:1/-1;display:flex;gap:10px;overflow-x:auto;overscroll-behavior-inline:contain;scroll-snap-type:x proximity;scrollbar-width:thin;padding-block:2px 6px}
+.studio-prompt-review .avs-input-scroll figure{flex:0 0 min(132px,60%);display:grid;align-content:start;gap:3px;scroll-snap-align:start;margin:0;color:inherit}
+.studio-prompt-review .avs-input-scroll img{width:100%;height:104px;object-fit:contain;border-radius:10px;border:1px solid color-mix(in srgb,currentColor 15%,transparent);background:repeating-conic-gradient(#8882 0 25%,#8881 0 50%) 0 0/16px 16px}
+.studio-prompt-review .avs-input-scroll figcaption{font-size:13px;font-weight:600;color:inherit;overflow-wrap:anywhere}
+.studio-prompt-review .avs-input-scroll small{font-size:11px;line-height:1.42;color:inherit;opacity:.86}
+#avs-illustration-studio .avs-node-map {border-top:1px solid color-mix(in srgb,currentColor 20%,transparent);padding-top:10px}
+
+
+/* 漫画页带。读序沿页内分割线，页码按顺序递增。 */
+#avs-illustration-studio .avs-director-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#avs-illustration-studio :is(.avs-director-strip,.avs-page-leaves,[data-field=comicFixedBox]) {min-width:0;max-width:100%;width:100%}
+#avs-illustration-studio .avs-page-leaves {position:relative;display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:4px 1px;overscroll-behavior-inline:contain}
+#avs-illustration-studio .avs-page-leaves button {display:grid;justify-items:center;flex:0 0 auto;min-width:88px;height:auto!important;max-height:none!important;scroll-snap-align:start;padding:7px 4px;gap:3px;font-size:12px;line-height:18px;border-radius:10px}
+#avs-illustration-studio .avs-page-leaves button>span {font-size:12px;line-height:1.5;white-space:nowrap;padding-inline:3px;font-variant-numeric:tabular-nums}
+#avs-illustration-studio [data-field=comicRescue] .studio-row {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,134px),1fr));gap:8px;align-items:stretch}
+#avs-illustration-studio [data-field=comicRescue] .studio-row>button {width:100%;min-height:44px;height:auto!important;white-space:normal;line-height:1.45;padding:8px}
+#avs-illustration-studio [data-field=comicRescue] .studio-row>button:only-child,
+#avs-illustration-studio [data-field=comicRescue] .studio-row>button:nth-child(3) {grid-column:1/-1}
+#avs-illustration-studio [data-field=comicPageOnly] {width:100%;min-height:44px;white-space:normal}
+#avs-illustration-studio .avs-page-leaves svg {display:block;width:48px;height:67px}
+#avs-illustration-studio .avs-page-leaves [aria-pressed=true] {box-shadow:inset 0 0 0 2px currentColor}
+#avs-illustration-studio [data-field=comicCheckList] button {text-align:start;white-space:normal;overflow-wrap:anywhere;min-height:44px;height:auto!important}
+#avs-illustration-studio [data-field=comicTurn]:empty {display:none}
+
+/* A detail is part of the scrolling column, including narrow phone views. */
+#avs-illustration-studio [data-field="lessonBox"] .avs-learn-image,
+#avs-illustration-studio [data-field="lessonBox"] [data-field="lessonSend"],
+#avs-illustration-studio [data-field="lessonBox"] [data-field="lessonRemove"] {
+    width:100%;
+    min-height:44px;
+    margin-block:4px;
+}
+#avs-illustration-studio [data-field="naiEditionControls"] .studio-check { min-height:44px; }
+#avs-illustration-studio [data-field="lessonBox"] [data-field="lessonText"] { overflow-wrap:anywhere; }
+.avs-edition-note {max-width:100%;overflow-wrap:anywhere}
+.avs-edition-note button {width:100%;min-height:44px;margin-block:6px}

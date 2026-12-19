@@ -5,7 +5,7 @@ const STATES={held:'待确认',queued:'排队中',running:'绘制中',completed:
 export function workQueueMarkup() {
     return `<div class="avs-daily-list" data-field="pendingPanels"></div><div class="studio-stack" data-field="pendingImages" aria-live="polite"></div><details class="studio-group studio-stack" data-field="workQueueBox" open>
       <summary>待画清单</summary>
-      <p class="studio-note">仅显示本聊天。加入清单保留画风和参数。提交后逐项审阅，刷新不会自动出图。</p>
+      <p class="studio-note">仅显示本聊天。保留画风、参数和漫画复核选项。提交后逐项审阅，刷新不会自动出图。</p>
       <div class="studio-row avs194-pair"><button type="button" data-field="workAdd">将当前画面加入清单</button>
         <button type="button" data-field="workSubmit">提交待画清单</button>
         <button type="button" data-field="workPause">暂停后续任务</button></div>
@@ -42,6 +42,14 @@ export function createWorkQueueView({host,field,queue,capture,settings,saveSetti
             description.textContent=(row.checkpointData?.receiptId?'请在上方处理待存图。已存过可核对入库进度，不会重画。':
                 row.state==='completed'?'已保存到作品库。':(row.restored?'刷新后保留的任务。请确认连接。 ':'')+
                 (row.checkpointData?.completed?'已保存 '+row.checkpointData.completed+' 张。 ':'')+(row.error || ''));
+            if(row.snapshot?.kind==='comic'){
+                const f=row.snapshot.comicFlow;
+                const mode=f?.version===1?({smart:'自动分配',individual:'逐格精绘',hybrid:'按页判断'})[f.mode]:'旧任务逐格';
+                const review=f?.audit?'按页复核':(f?.autoScan??row.snapshot.comicAutoScan)?'识别落字区':'不自动读图';
+                const count=row.checkpointData?.completed;
+                description.textContent=[mode,review,count?'已存 '+count+' 格':'',
+                    row.state==='completed'?'已入漫画库':row.error||(row.restored?'已恢复，等待确认':'')].filter(Boolean).join(' · ');
+            }
             const button=(label,fn)=>{const node=document.createElement('button');node.type='button';node.textContent=label;
                 node.onclick=async()=>{try{await fn();}catch(error){onError(error);}};actions.append(node);};
             if (['held','failed','cancelled'].includes(row.state)) button(row.checkpointData?.receiptId?'核对入库进度':row.comfyTask?'取回原任务':row.state==='held'?'开始':'重试',()=>start(row));

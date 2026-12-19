@@ -30,7 +30,7 @@ export function createWorkspaceLayout({host,field,page,busy,portraitAction}){
         for(const [name,slot]of slots){hidden(slot,!show.has(name));field(name).classList.toggle('studio-primary',name===primary);slot.dataset.primary=String(name===primary);}
         const dock=field('actionDock');dock.dataset.activePage=current;
         dock.dataset.single=String(show.size===1);
-        const plan=field('comicPlan'),planLabel=!field('comicEditor').hidden?'重新分镜':'生成分镜草稿';if(plan.textContent!==planLabel)plan.textContent=planLabel;
+        const plan=field('comicPlan'),planLabel=!field('comicEditor').hidden?'重新分镜':field('comicRoute')?.value==='auto'?'自动编排漫画':'生成分镜草稿';if(plan.textContent!==planLabel)plan.textContent=planLabel;
         const analyze=field('portraitAnalyze'),analyzeLabel=field('portraitManual').checked?'审阅手动提示词':primary==='portraitAnalyze'?'编写提示词并审阅':'重新编写并审阅';if(analyze.textContent!==analyzeLabel)analyze.textContent=analyzeLabel;
         const footer=dock.parentElement;
         const hasOther=!field('cancel').hidden||!field('retryDrawing').hidden||!field('progressBox').hidden||!!field('status').textContent;

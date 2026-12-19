@@ -1,16 +1,19 @@
+import {baiMarkup,createBaiView} from './bai-view.js';
 import {exportWorkshopArchive,parseWorkshopArchive,importWorkshopArchive,WORKSHOP_BACKUP_LIMIT} from './workshop-transfer.js';
 
 export function storageMarkup(){return `
   <details class="studio-card studio-stack">
     <summary>备份迁移与空间管理</summary>
-    <p class="studio-note">只备份视觉工坊配置及画风原图，不包含角色档案、世界书或生成历史；NAI 氛围参考库请在其管理区另行导出。密钥不会导出，导入后自动出图保持关闭。</p>
-    <div class="studio-row"><button type="button" data-field="storageExport" data-lock>导出完整工坊配置</button>
-      <label class="studio-file">读取备份<input type="file" accept=".json,application/json" data-field="storageImport" data-lock></label></div>
+    <p class="studio-note">包含工坊设置、画风原图、已绑定的人物原图和柏宝绘迁移附件。密钥、角色档案和生成历史不随包迁移。原生氛围库请单独导出。</p>
+    <div class="studio-bai-pair"><button type="button" data-field="storageExport" data-lock>导出工坊备份</button>
+      <label class="studio-file">导入工坊备份<input type="file" accept=".json,application/json" data-field="storageImport" data-lock></label></div>
     <div data-field="storageImportPreview" hidden class="studio-stack">
       <p data-field="storageImportSummary" class="studio-note"></p>
       <label>如何导入<select data-field="storageImportMode" data-lock><option value="merge">合并：保留本机同编号内容，加入新条目</option><option value="replace">替换：使用备份中的工坊设置</option></select></label>
       <button type="button" data-field="storageApply" data-lock>确认导入</button>
     </div>
+    <p data-field="storageStatus" class="studio-note" role="status"></p>
+    ${baiMarkup()}
     <p data-field="storageSummary" class="studio-note" role="status"></p>
     <button type="button" data-field="storageRefresh" data-lock>查看图库占用</button>
     <label>自动保留历史<select data-field="storageRetention" data-lock><option value="0">关闭自动清理</option><option value="1">保留最近 1 天</option><option value="3">保留最近 3 天</option><option value="7">保留最近 7 天</option><option value="30">保留最近 30 天</option></select></label>
@@ -18,10 +21,9 @@ export function storageMarkup(){return `
     <label>清理早于<input type="date" data-field="storageCleanupBefore" data-lock></label>
     <p class="studio-note">仅清理本版已管理的历史，保留收藏、已标记插入正文和参考原图。不会删除酒馆正文里的服务器图片；旧版本未知引用的历史保留。</p>
     <button type="button" data-field="storageCleanup" data-lock>预览并确认清理</button>
-    <p data-field="storageStatus" class="studio-note" role="status"></p>
   </details>`;}
 
-export function createStorageView({host,field,library,settings,save,replaceSettings,download,confirm,changed=()=>{},context=()=>({}),busy=()=>false}){
+export function createStorageView({host,field,library,settings,save,replaceSettings,download,confirm,changed=()=>{},context=()=>({}),busy=()=>false,sessionKey,openStyles}){
     let parsed,operating=false,disposed=false,version=0,timer,channel,lastSweep=0;
     const state=message=>{if(!disposed)field('storageStatus').textContent=message;};
     const format=bytes=>(bytes/1024/1024).toFixed(1)+' MiB';
@@ -38,13 +40,15 @@ export function createStorageView({host,field,library,settings,save,replaceSetti
     async function run(action){
         if(operating||busy()||disposed)return;
         operating=true;
-        const locks=['storageExport','storageImport','storageApply','storageCleanup','storageRefresh','storageImportMode','storageRetention','storageCleanupKind','storageCleanupBefore'];
-        for(const name of locks)field(name).disabled=true;
+        const locks=['baiApply','baiLive','baiFile','baiCancel','baiUse','baiUseRoute','baiUseTask','baiUseChannel','baiExport','storageExport','storageImport','storageApply','storageCleanup','storageRefresh','storageImportMode','storageRetention','storageCleanupKind','storageCleanupBefore'];
+        for(const name of locks)if(field(name))field(name).disabled=true;
         try{await action();}catch(error){state(error.message);}finally{
             operating=false;
-            if(!disposed)for(const name of locks)field(name).disabled=busy();
+            if(!disposed)for(const name of locks)if(field(name))field(name).disabled=busy();
         }
     }
+    const bai=createBaiView({host,field,settings,context,library,run,save,replaceSettings,changed,download,sessionKey,openStyles,disposed:()=>disposed,
+        resetNative:()=>{parsed=undefined;field('storageImportPreview').hidden=true;state('');}});
     function protectedAssets(){
         return (context().chat??[]).flatMap(message=>(message.extra?.avsInlineArt??[]).map(entry=>entry.asset)).filter(value=>typeof value==='string');
     }
@@ -77,6 +81,7 @@ export function createStorageView({host,field,library,settings,save,replaceSetti
         timer=host.setInterval?.(()=>void autoSweep(),3600000);
         host.document.addEventListener('visibilitychange',visible);
         queueMicrotask(()=>void autoSweep());
+        bai.bind();
         field('storageExport').onclick=()=>run(async()=>{
             state('正在整理工坊配置与参考原图…');
             const blob=await exportWorkshopArchive(settings(),library);
@@ -90,17 +95,21 @@ export function createStorageView({host,field,library,settings,save,replaceSetti
             return run(async()=>{
                 parsed=undefined;field('storageImportPreview').hidden=true;
                 if(file.size>WORKSHOP_BACKUP_LIMIT)throw Error('备份超过 128 MiB。');
-                const value=parseWorkshopArchive(await file.text());
+                bai.close();
+                const data=(await file.text()).replace(/^\uFEFF/,'');
+                let raw;try{raw=JSON.parse(data);}catch{throw Error('无法读取 JSON 文件。');}
+                if(raw?.format!=='avs-workshop-backup'){bai.inspect(raw);return;}
+                const value=parseWorkshopArchive(data);
                 if(disposed)return;parsed=value;
                 const s=value.summary;
-                field('storageImportSummary').textContent='画师串 '+s.artists+' 条 · 参考画风 '+s.styles+' 份 · 配方 '+s.recipes+' 套 · 工作流 '+s.workflows+' 套 · 参考原图 '+s.images+' 张。'+value.warnings.join(' ');
+                field('storageImportSummary').textContent='画师串 '+s.artists+' 条 · 参考画风 '+s.styles+' 份 · 配方 '+s.recipes+' 套 · 工作流 '+s.workflows+' 套 · 参考原图 '+s.images+' 张 · 柏宝绘 '+(value.settings.baiPacks?.length??0)+' 份。'+value.warnings.join(' ');
                 field('storageImportPreview').hidden=false;state('备份已读取，尚未修改本机配置。');
             });
         };
         field('storageApply').onclick=()=>run(async()=>{
             if(!parsed)throw Error('请先读取备份。');
             const archive=parsed,mode=field('storageImportMode').value;
-            if(!await confirm(mode==='replace'?'使用这份备份替换工坊设置？现有生成图片和 V4.2.1 角色档案不变。':'合并这份工坊备份？同编号条目保留本机内容。',{title:'确认导入',accept:'导入',danger:mode==='replace'}))return;
+            if(!await confirm(mode==='replace'?'使用这份备份替换工坊设置？现有生成图片和角色档案不变。':'合并这份工坊备份？同编号条目保留本机内容。',{title:'确认导入',accept:'导入',danger:mode==='replace'}))return;
             if(disposed||parsed!==archive)return;
             const previous=settings();
             await importWorkshopArchive({archive,current:previous,library,mode,
@@ -123,5 +132,5 @@ export function createStorageView({host,field,library,settings,save,replaceSetti
             changed({history:true});channel?.postMessage({type:'history-cleaned'});state('已清理 '+result.images+' 张插图、'+result.comics+' 部漫画，释放约 '+format(result.bytes)+'。');await refresh();
         });
     }
-    return {bind,refresh,get busy(){return operating;},dispose(){disposed=true;++version;parsed=undefined;if(timer!=null)host.clearInterval?.(timer);host.document.removeEventListener('visibilitychange',visible);channel?.close();}};
+    return {bind,refresh,sync:bai.sync,get busy(){return operating;},dispose(){disposed=true;bai.releaseArt();++version;parsed=undefined;if(timer!=null)host.clearInterval?.(timer);host.document.removeEventListener('visibilitychange',visible);channel?.close();}};
 }

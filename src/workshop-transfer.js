@@ -1,3 +1,9 @@
+import {lessonLibrary} from './comic/lessons.js';
+import {editionSettings} from './nai-edition.js';
+import {packPortraits,checkPortraits} from './reference-detail.js';
+import {inspectRaster,browserDecoder} from './reference-wire.js';
+import {validateBaiPacks} from './bai-pack.js';
+import {BAI_ENCODING} from './bai-assets.js';
 import {validateComfyProfileList} from './comfy-profiles.js';
 import {serializeStyleProfiles} from './style-profiles.js';
 import {DRAW_BRIEF_FIELDS,readDrawBrief} from './planning.js';
@@ -10,15 +16,16 @@ const MAX_BYTES=128*1024*1024;
 const MAX_IMAGE_BYTES=16*1024*1024;
 const forbidden=new Set(['__proto__','prototype','constructor']);
 const secret=/^(?:(?:api|nai|vision|image|other|comfy|grok|gemini|seedream|qwen|minimax)[_-]?key|(?:access|refresh)[_-]?token|.*(?:password|authorization|secret|credential)s?|key|token)$/i;
-const arrays=new Set(['styles','artistStrings','drawingPresets','expertRecipes','comfyProfiles','comfyWorkflows','styleProfiles','connectionProfiles']);
-const maps=new Set(['artistByProtocol','styleBindings','styleProfileByCard','identityBindings','fandomByCard','recipeAccents','taskPresets','naiAdvancedByModel']);
+const arrays=new Set(['baiPacks','styles','artistStrings','drawingPresets','expertRecipes','comfyProfiles','comfyWorkflows','styleProfiles','connectionProfiles']);
+const maps=new Set(['baiTaskMap','baiPreferred','artistByProtocol','styleBindings','styleProfileByCard','identityBindings','fandomByCard','recipeAccents','taskPresets','naiAdvancedByModel']);
 const settingsKeys=new Set([
-    'visionBase','visionModel','naiBase','naiModel','comfyBase','comfyPromptMode','imageProvider','otherProtocol','otherBase','otherModel','otherSize','otherReply',
+    'baiPacks','baiPreferred','baiPreferences','baiActive','baiTaskMap','baiChannel',
+    'analysisQuality','minimaxLegacyFit','visionBase','visionModel','naiBase','naiModel','comfyBase','comfyPromptMode','imageProvider','otherProtocol','otherBase','otherModel','otherSize','otherReply',
     'geminiTransport','grokBase','grokModel','grokAspect','grokResolution','grokQuality','geminiBase','geminiModel','geminiAspect','geminiResolution',
     'seedreamBase','seedreamModel','seedreamAspect','seedreamResolution','seedreamWatermark','qwenBase','qwenModel','qwenAspect','qwenResolution',
     'minimaxBase','minimaxModel','minimaxAspect','minimaxResolution','minimaxWatermark',
     'styles','selectedStyle','style','styleName','artistStrings','artistByProtocol','drawingPresets','expertRecipes','recipeAccents','draw','preferences',
-    'taskPresets','useVisionPreset','visionPresetName','naiReference','sendNaiStyle','naiStyleReference','comicAutoScan','identityBindings','fandomByCard',
+    'taskPresets','useVisionPreset','visionPresetName','naiReference','sendNaiStyle','naiStyleReference','comicAutoScan','naiStudio','comicLessons','identityBindings','fandomByCard',
     'comfyWorkflow','comfyProfiles','activeComfyProfile','comfyWorkflows','selectedComfyWorkflow','styleProfiles','activeStyleProfile','styleBindings','styleProfileByCard',
     'storagePreferences','galleryFilter','automaticDrawing','queuePreferences','queue','connectionProfiles','workBrief','generationCategories',
     'naiAdvanced','naiAdvancedByModel','naiAdjustment','naiImportedQuality','naiImportedQualityText'
@@ -113,6 +120,8 @@ function validateSettings(input){
         settings[key]=value;
     }
     // Migrating a preference must never arm paid automatic work on a new device.
+    if(Object.hasOwn(settings,'naiStudio'))settings.naiStudio={...editionSettings(settings.naiStudio),relayPages:false,zoom:false};
+    if(Object.hasOwn(settings,'comicLessons'))settings.comicLessons=lessonLibrary(settings.comicLessons);
     if(settings.automaticDrawing)settings.automaticDrawing={prepare:false,generate:false};
     if(Object.hasOwn(settings,'workBrief')){
         const brief=settings.workBrief;
@@ -165,6 +174,8 @@ function validateSettings(input){
         for(const id of Object.values(settings.styleProfileByCard))if(id&&!ids.has(id))throw Error('角色卡绑定的画风方案不存在。');
     }
     if(settings.activeComfyProfile && (typeof settings.activeComfyProfile!=='string'||!settings.comfyProfiles?.some(row=>row.id===settings.activeComfyProfile)))throw Error('当前工作流方案不存在。');
+    if(settings.baiPacks)settings.baiPacks=validateBaiPacks(settings.baiPacks);
+    if(settings.baiActive)settings.baiActive={...settings.baiActive,refs:false};
     return settings;
 }
 function imageIds(value,ids=new Set()){
@@ -181,10 +192,11 @@ function remapImages(value,mapping){
 }
 function toBase64(bytes){let text='';for(let i=0;i<bytes.length;i+=32768)text+=String.fromCharCode(...bytes.subarray(i,i+32768));return btoa(text);}
 function decodeImage(raw){
-    if(!raw||typeof raw.id!=='string'||!raw.id||raw.id.length>200 || !['image/png','image/jpeg','image/webp'].includes(raw.type)||typeof raw.data!=='string' ||
+    if(!raw||typeof raw.id!=='string'||!raw.id||raw.id.length>200 || ![BAI_ENCODING,'image/png','image/jpeg','image/webp'].includes(raw.type)||typeof raw.data!=='string' ||
         raw.data.length>Math.ceil(MAX_IMAGE_BYTES/3)*4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(raw.data) || raw.data.length%4===1)throw Error('备份里的参考原图格式无效。');
     let bytes;try{bytes=Uint8Array.from(atob(raw.data),c=>c.charCodeAt(0));}catch{throw Error('参考原图编码无效。');}
     if(!bytes.length || bytes.length>MAX_IMAGE_BYTES)throw Error('参考原图为空或超过 16 MiB。');
+    if(raw.type===BAI_ENCODING)return {...raw,blob:new Blob([bytes],{type:BAI_ENCODING})};
     const png=bytes.length>=8&&[137,80,78,71,13,10,26,10].every((n,i)=>bytes[i]===n);
     const jpg=bytes.length>=3&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255;
     const webp=bytes.length>=12&&String.fromCharCode(...bytes.subarray(0,4))==='RIFF'&&String.fromCharCode(...bytes.subarray(8,12))==='WEBP';
@@ -194,8 +206,9 @@ function decodeImage(raw){
 
 export async function exportWorkshopArchive(settings,library){
     const clean=validateSettings(settings),images=[],warnings=archiveWarnings([],clean);
+    const portraits=await packPortraits(clean,library,warnings);
     for(const id of imageIds(clean)){
-        const blob=await library.getStyleImage(id);
+        const blob=portraits.get(id)??await library.getStyleImage(id);
         if(!blob){warnings.push('未找到参考原图：'+id);continue;}
         if(blob.size>MAX_IMAGE_BYTES)throw Error('参考原图超过 16 MiB，请先缩小再备份。');
         const raw={id,type:blob.type,data:toBase64(new Uint8Array(await blob.arrayBuffer()))};
@@ -214,7 +227,7 @@ export function parseWorkshopArchive(text){
     const settings=validateSettings(raw.settings),images=raw.images.map(decodeImage);
     if(settings.storagePreferences)settings.storagePreferences={...settings.storagePreferences,retentionDays:0};
     if(new Set(images.map(image=>image.id)).size!==images.length)throw Error('参考原图编号重复。');
-    return {format:raw.format,version:1,settings,images,warnings:archiveWarnings(raw.warnings,settings),
+    return {format:raw.format,version:1,settings,images,warnings:checkPortraits(settings,images,archiveWarnings(raw.warnings,settings)),
         summary:{styles:settings.styles?.length??0,artists:settings.artistStrings?.length??0,recipes:settings.expertRecipes?.length??0,
             workflows:settings.comfyProfiles?.length??settings.comfyWorkflows?.length??(settings.comfyWorkflow?1:0),images:images.length}};
 }
@@ -231,6 +244,9 @@ export async function importWorkshopArchive({archive,current,library,mode='merge
         if(arrays.has(key)){
             const existing=Array.isArray(current[key])?current[key]:[],known=new Set(existing.map(item=>item.id).filter(Boolean));
             next[key]=[...existing,...value.filter(item=>!item.id||!known.has(item.id))];
+        }else if(key==='identityBindings'&&value){
+            next[key]={...current[key]};
+            for(const [scope,people] of Object.entries(value))next[key][scope]={...people,...current[key]?.[scope]};
         }else if(maps.has(key)&&value&&typeof value==='object'&&!Array.isArray(value))next[key]={...value,...(current[key]??{})};
         else if(next[key]===undefined)next[key]=value;
     }
@@ -241,8 +257,9 @@ export async function importWorkshopArchive({archive,current,library,mode='merge
     // Two valid libraries can exceed their limits or conflict after merging.
     // Validate the complete result before writing even a single reference image.
     const validated=validateSettings(next);
-    for(const key of ['styleProfiles','styleBindings','styleProfileByCard','activeStyleProfile','naiAdvanced','naiAdvancedByModel','naiAdjustment','naiImportedQuality','naiImportedQualityText','artistStrings','expertRecipes','connectionProfiles'])if(Object.hasOwn(validated,key))next[key]=validated[key];
+    for(const key of ['baiPacks','styleProfiles','styleBindings','styleProfileByCard','activeStyleProfile','naiAdvanced','naiAdvancedByModel','naiAdjustment','naiImportedQuality','naiImportedQualityText','artistStrings','expertRecipes','connectionProfiles'])if(Object.hasOwn(validated,key))next[key]=validated[key];
     const used=imageIds(next),entries=archive.images.filter(image=>used.has(mapping.get(image.id))).map(image=>[mapping.get(image.id),image.blob]);
+    if(browserDecoder())for(const [,blob] of entries)if(blob.type!==BAI_ENCODING)await inspectRaster(blob,{},'备份图片');
     let written=false;
     try{
         await library.putStyleImages(entries);written=true;
