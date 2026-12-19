@@ -1,3 +1,4 @@
+import {locate,spanAt} from './geometry.js';
 import {sourceAt,withPassage,withPassages} from '../scene.js';
 import {fandomCardKey} from '../fandom.js';
 import {archiveScope} from '../identity.js';
@@ -35,10 +36,10 @@ export function resumeComicSource(ctx,entry){
 }
 
 export function comicIndex(record,id,page=0){
-    const size=comicSpec(record.layout,record.pages,record).cells.length;
+    const spec=comicSpec(record.layout,record.pages,record);
     const selected=record.panels.findIndex(p=>p.id===id);
-    const index=selected>=0?selected:Math.max(0,Math.min(record.pages-1,Number.isInteger(page)?page:0))*size;
-    return {page:Math.floor(index/size),panel:record.panels[index].id};
+    const index=selected>=0?selected:spanAt(spec,Math.max(0,Math.min(record.pages-1,Number.isInteger(page)?page:0))).start;
+    return {page:locate(spec,index).page,panel:record.panels[index].id};
 }
 
 export function describeComicLayout(layout,pages,options={}){

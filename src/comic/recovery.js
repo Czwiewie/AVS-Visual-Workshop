@@ -1,3 +1,5 @@
+import {sheetStamp,sheetFor,sheetResult} from './production.js';
+import {locate,placeAt,volumeLimit} from './geometry.js';
 import {cleanLayout} from '../illustration/nai-layout-state.js';
 import {revisionArchive} from './project.js';
 import {editSnapshot} from '../illustration-store.js';
@@ -108,7 +110,7 @@ export function createPanelRecovery(host,openDatabase,commit) {
                 const cursor=scan.result;
                 if(!cursor)return;
                 const {historyId,panelId,claim,index,phase}=cursor.value;
-                if(validId(historyId)&&validId(panelId)&&validId(claim)&&Number.isInteger(index)&&index>=0&&index<12&&
+                if(validId(historyId)&&validId(panelId)&&validId(claim)&&Number.isInteger(index)&&index>=0&&index<volumeLimit&&
                    ['ready','accepted','unknown'].includes(phase)&&cursor.primaryKey[1]===slot(historyId)){
                     const memory=local.get(slot(historyId))?.ticket;
                     const ticket=memory?.id===claim?memory:null;
@@ -133,10 +135,15 @@ export function createPanelRecovery(host,openDatabase,commit) {
     async function begin(args,prepared,rendered,id) {
         const {record,index,cardKey}=args,history=record.historyId;
         const panel=record.panels[index];
-        if(!history||!panel||panel.id!==rendered.id||record.cardKey&&cardKey!==record.cardKey)throw stale();
+        if(!history||!panel||(!args.sheet&&panel.id!==rendered.id)||record.cardKey&&cardKey!==record.cardKey)throw stale();
         const {connection,request}=prepared;
         const row={v:1,id,owner:await owner(host,args),index,panelId:panel.id,revision:record.revision,
             state:'unknown',generation:minimal(prepared,panel,rendered),changed:JSON.stringify(panel.scene)!==JSON.stringify(rendered.scene)};
+        if(args.sheet){
+            row.sheet=sheetStamp(args.sheet);row.changed=false;
+            sheetFor(record,row);
+            if(request.naiEdition)row.generation.naiEdition={kind:'sheet',ink:request.naiEdition.ink===true};
+        }
         if(connection.imageProtocol==='comfy'){
             row.tag=await tag(host,connection,id);
             row.output=request.comfy?.workflow?.output;
@@ -217,6 +224,13 @@ export function createPanelRecovery(host,openDatabase,commit) {
                 await digest(host,current.comfyWorkflow,true)===ticket.workflowStamp){
             data.comfyWorkflow=structuredClone(current.comfyWorkflow);
         }
+        if(ticket.sheet){
+            const {next,images}=await sheetResult(host,record,ticket,data,attachComicResult,args.baseline);
+            if(!args.valid())throw stale();
+            const saved=await commit(key,next,record.revision,images,ticket);
+            local.delete(slot(history));
+            return saved;
+        }
         const after=rendered??entry?.rendered??(ticket.changed&&data.requestPlan?
             args.reconcile(previous,{...previous.scene,...data.requestPlan}):previous);
         const next={...record,cardKey:record.cardKey||args.cardKey,scope:record.scope||data.scope,retentionManaged:true,
@@ -240,7 +254,19 @@ export function createPanelRecovery(host,openDatabase,commit) {
         const ready=await stage(args.record.historyId,ticket,blob);
         return finish(args,ready,undefined,undefined,connection);
     }
-    return {has,list,view,wrap,finish,recover,release};
+    async function keepPage(args,expected){
+        const ticket=await view(args);
+        if(!ticket?.sheet||ticket.state!=='ready'||!ticket.blob?.size||ticket.id!==expected.id||
+           !args.valid()||args.record.revision!==ticket.revision)throw stale();
+        const {record}=args,{job}=sheetFor(record,ticket);
+        if(record.panels[ticket.index].id!==ticket.panelId)throw stale();
+        const next={...record,keepDraft:true,retentionManaged:true,cardKey:record.cardKey||args.cardKey,
+            unsplitPages:[...(record.unsplitPages??[]).filter(x=>x.page!==job.page),{page:job.page,imageId:ticket.id}]};
+        const saved=await commit(args.key,next,record.revision,[[ticket.id,ticket.blob]],ticket);
+        local.delete(slot(record.historyId));
+        return saved;
+    }
+    return {has,list,view,wrap,finish,recover,release,keepPage};
 }
 
 // Keep panel selection separate from the receipt destination. A previous page
@@ -266,11 +292,10 @@ export function comicRecoveryControls({field,document,library,session,ownerCard,
         box.hidden=!row;
         if(!row){box.replaceChildren();return;}
         const ready=row.state==='ready',accepted=row.state==='accepted';
-        const columns=specOf(target.record).cells.length;
-        const location='第 '+(1+Math.floor(row.index/columns))+' 页第 '+(row.index%columns+1)+' 格';
-        const label=ready?'只补保存':accepted?'按原编号取回':'核对提交状态';
+        const location=row.sheet?'第 '+(row.sheet.page+1)+' 页':placeAt(specOf(target.record),row.index);
+        const label=ready?(row.sheet?'重试拆页并保存':'只补保存'):accepted?'按原编号取回':'核对提交状态';
         const note=document.createElement('p');
-        note.textContent=location+(ready?row.volatile?'原图仅当前页可取，请先下载再补存。':'已回图，待保存。不再生图。':
+        note.textContent=location+' · '+(ready?row.volatile?'原图仅当前页可取，请先下载再补存。':row.sheet?'已收到原图。重试拆页不会重新生图。':'已回图，待保存。不再生图。':
             accepted?'已受理。仅从原连接取回 '+row.remote+'。':'尚未确认服务端是否受理。请先核对原服务和其它窗口。');
         const actions=document.createElement('div');actions.className='studio-row';
         function button(label,action){
@@ -278,12 +303,22 @@ export function comicRecoveryControls({field,document,library,session,ownerCard,
             b.onclick=()=>{if(!busy()&&session()===target&&target.rescue===row)action();};
             actions.append(b);
         }
-        if(ready)button('下载原图',()=>download(row.blob,'comic-panel-'+(row.index+1)+'.'+(row.blob.type?.split('/')[1]||'png')));
-        button(label,()=>run(signal=>resume(target,signal)));
+        if(ready)button(row.sheet?'下载原页':'下载原图',()=>download(row.blob,
+            (row.sheet?'comic-page-'+(row.sheet.page+1):'comic-panel-'+(row.index+1))+'.'+(row.blob.type?.split('/')[1]||'png')));
+        if(ready&&row.sheet)button('保留原页，改为逐格',()=>run(async()=>{
+            const request=args(target,row.index);
+            if(!request.valid()||!await confirm('原页将单独保存到这部漫画。以后该页按格审阅和出图，本次不提交生图。',{title:'保留合绘原页',accept:'保留并切换'}))return;
+            if(!request.valid())throw stale();
+            const updated=await store.keepPage(request,row);
+            if(!request.valid())return;
+            accept(target,updated);target.page=row.sheet.page;target.panel=row.panelId;
+            render(target);status('原页已保存，可在本页下载。重新确认前不会出图。','success');
+        }));
+        if(!row.sheet||!ready)button(label,()=>run(signal=>resume(target,signal)));
         if(accepted)button('核实后移除编号',()=>run(()=>forget(target,row)));
         box.replaceChildren(note,actions);
         field('comicGenerate').hidden=false;
-        field('comicGenerate').textContent=label+' · '+location;
+        field('comicGenerate').textContent=row.sheet?label:label+' · '+location;
     }
     async function forget(target,row){
         const request=args(target);
@@ -304,11 +339,11 @@ export function comicRecoveryControls({field,document,library,session,ownerCard,
             const updated=await store.recover(request,row,signal,row.tag?connection():null,fetchOriginal);
             if(!request.valid())return;
             accept(target,updated);target.panel=row.panelId;
-            target.page=Math.floor(row.index/specOf(updated).cells.length);
+            target.page=locate(specOf(updated),row.index).page;
             render(target);
             const current=updated.panels[row.index]?.generation;
             if(current?.imageProtocol==='comfy'&&!current.comfyWorkflow)status('已保存原图。未核对到原工作流，暂不能按原参数续画。','warning');
-            else status('已保存这一格。没有发起新生成。','success');
+            else status(row.sheet?'已拆分并保存整页，没有重复出图。':'已保存这一格。没有发起新生成。','success');
         }catch(error){
             if(request.valid()){
                 const current=await inspect(target);

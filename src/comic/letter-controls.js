@@ -1,3 +1,4 @@
+import {insidePanel} from './geometry.js';
 // Coordinates belong to the fitted source art, never to the CSS display or
 // to the white page around it. All edits use the same local save callback.
 const clamp=n=>Math.round(Math.min(1000,Math.max(0,n)));
@@ -101,7 +102,7 @@ export function createLetterControls({document,field,busy,status,session,active,
         canvas.addEventListener?.('pointerdown',event=>{
             const target=session();
             if(gesture||event.isPrimary===false||event.button>0||!target?.record||!active(target)||busy()||target.paintRecord!==target.record||target.paintPage!==target.page)return;
-            const start=location(event),hit=target.hitMap?.find(h=>contains(h.frame,start));if(!hit)return;
+            const start=location(event),hit=target.hitMap?.slice().reverse().find(h=>insidePanel(h,start.x,start.y));if(!hit)return;
             const selected=placing?.target===target&&placing.page===target.page&&placing.id===target.panel&&placing.locate.isConnected?placing:null;
             const row=!selected&&field('comicLetterDrag')?.checked&&[...hit.rows].reverse().find(r=>!r.margin&&Number.isInteger(r.entryIndex)&&contains(r.bounds??r,start));
             gesture={target,hit,row,start,pointer:event.pointerId,record:target.record,page:target.page,selected};
@@ -131,7 +132,7 @@ export function createLetterControls({document,field,busy,status,session,active,
                 void move(target,hit.panelId,row.entryIndex,letterPosition(hit.art,{x:row.x+p.x-d.start.x,y:row.y+p.y-d.start.y}));
                 return;
             }
-            if(!contains(hit.frame,p))return;
+            if(!insidePanel(hit,p.x,p.y))return;
             if(selected){
                 if(placing!==selected||selected.id!==hit.panelId||!contains(hit.art,p)){status('请点这条文字所属画格的画面内。','warning');return;}
                 void move(target,hit.panelId,selected.index,letterPosition(hit.art,p));

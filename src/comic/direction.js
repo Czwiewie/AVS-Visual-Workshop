@@ -1,3 +1,4 @@
+import {locate} from './geometry.js';
 // Sheet geometry is authoritative for planning, live generation, queued jobs and export.
 // Even on asymmetrical pages, reversing the reading direction keeps each beat's footprint.
 const ordered=(cells,rtl)=>cells.map(c=>[...c]).sort((a,b)=>a[1]-b[1]||(rtl?b[0]-a[0]:a[0]-b[0]));
@@ -15,7 +16,7 @@ export function serialSheets(pages,direction){
     });
 }
 export const pageCells=(spec,page)=>spec.sheets?.[page]??spec.cells;
-export const panelCell=(spec,index)=>pageCells(spec,Math.floor(index/spec.cells.length))[index%spec.cells.length];
+export const panelCell=(spec,index)=>{const {page,slot}=locate(spec,index);return pageCells(spec,page)[slot];};
 export const MANGA_PACING=`
 Use requestedComic.cutList as a composition guide in reading order. It proposes functions, not extra facts. The timeline lists candidate visual evidence from selectedReply. You may choose a stronger connected sequence in the same text. Follow the user's focus first. Give the biggest frame to a real change in action or emotional stakes, not a posed character introduction. For a single quiet instant change the view, not the facts. Match gaze or prop shape across cuts, keep travel direction and screen geography stable, widen only to reset a changed space. A page turn should pay off the preceding action. Avoid repeating distance, gesture and view together. Vary ink weight, lighting contrast and negative space through composition, respecting the selected rendering style.
 For narrow frames show a readable expression or single point of contact. Leave an unoccupied corner on the entry side for the first line, not an empty strip. Preserve silence when action already explains the beat. Prefer one short exchange; do not repeat an earlier speaker's line as narration. Dialogue belongs to its source moment. Preserve the original language, choose a short exact sourceQuote even when condensing. Never put voice, motion history, later actions, panel instructions or lettering in drawable fields.
@@ -65,9 +66,9 @@ export function sequenceCandidates(text,count){
     return rows.slice(best,best+length).map(({label,quote})=>({label,quote}));
 }
 export function cutList(spec){
-    const n=spec.cells.length;
+    
     return Array.from({length:spec.count},(_,i)=>{
-        const page=Math.floor(i/n),at=i%n,cell=panelCell(spec,i),cells=pageCells(spec,page);
+        const {page,slot:at}=locate(spec,i),cell=panelCell(spec,i),cells=pageCells(spec,page),n=cells.length;
         const areas=cells.map(([, ,w,h])=>w*h);
         const major=Math.max(...areas)>1.22*Math.min(...areas)&&areas[at]===Math.max(...areas);
         const role=i===0?'交代人物与空间':i===spec.count-1?'落点或余韵':at===0?'承接前页动作':
@@ -87,7 +88,10 @@ export function comicDirection(panel,cell){
     const ratio=cell[2]/cell[3]*2/3;
     const flow=ratio>1.22?'wide lateral staging, separated foreground and distance':ratio<.58?
         'strong vertical silhouette, uncluttered contours':'clear focal silhouette against simplified secondary shapes';
-    return ', '+flow+(lines.length?', quiet negative space '+(corner?'at '+corner:'beside the focal silhouette')+', faces and hand contact unobstructed':'');
+    const sound=(panel.letters||[]).find(e=>e.type==='sfx'&&e.soundKind&&e.text?.trim()&&e.anchor!=='margin');
+    const side={tl:'upper left',tr:'upper right',bl:'lower left',br:'lower right'}[sound?.anchor];
+    const air=sound?', clear breathing room '+(side?'towards the '+side:'beside the origin of movement')+', away from faces and key props':'';
+    return ', '+flow+air+(lines.length?', quiet negative space '+(corner?'at '+corner:'beside the focal silhouette')+', faces and hand contact unobstructed':'');
 }
 export function pacingWarnings(panels,i){
     const p=panels[i],before=panels[i-1];

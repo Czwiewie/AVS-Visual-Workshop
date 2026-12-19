@@ -1,3 +1,4 @@
+import {locate} from './geometry.js';
 import {comicSpec} from '../comics.js';
 import {comicVersions,describeComicSource,resumeComicSource} from './project.js';
 
@@ -63,8 +64,7 @@ export function comicTrace(saved, imageId, ctx){
     if(!matches.length)throw missing();
     if(matches.length!==1)throw ambiguous();
     const {panel,index,versions,v}=matches[0];
-    const size=comicSpec(record.layout,record.pages,record).cells.length;
-    const page=Math.floor(index/size),localIndex=index%size;
+    const {page,slot:localIndex}=locate(comicSpec(record.layout,record.pages,record),index);
     const where=location(saved,ctx);
     const versionSet=new Set(versions.map(row=>row.imageId));
     if(versionSet.size!==versions.length)throw ambiguous();

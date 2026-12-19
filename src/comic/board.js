@@ -1,3 +1,4 @@
+import {placeAt,spanAt} from './geometry.js';
 import {beatHint} from './sequence.js';
 import {pacingWarnings} from './direction.js';
 import {panelBlocking,setPanelBlocking,continuityIssues,currentFrameNotes,blockingSummary} from './continuity.js';
@@ -6,7 +7,7 @@ const short=(value,length=42)=>{
     const chars=Array.from(String(value??'').trim().replace(/\s+/g,' '));
     return chars.length>length?chars.slice(0,length).join('')+'…':chars.join('');
 };
-const place=(n,size)=>'第 '+(Math.floor(n/size)+1)+' 页第 '+(n%size+1)+' 格';
+const place=(n,size)=>typeof size==='object'?placeAt(size,n):'第 '+(Math.floor(n/size)+1)+' 页第 '+(n%size+1)+' 格';
 const describe=(issue,size)=> (issue.from===issue.to?'':place(issue.from,size)+' → ')+place(issue.to,size)+' · '+issue.message;
 
 // Only update a single frame. The rendered art and its history stay intact until a redraw succeeds.
@@ -62,7 +63,7 @@ export function createComicBoard({host,field,busy,current,select,save,status}){
         const {record,panel:id,page}=target,panels=record.panels;
         const index=panels.findIndex(p=>p.id===id);
         if(index<0)return;
-        const frame=panels[index],start=page*size,end=Math.min(start+size,panels.length);
+        const frame=panels[index],{start,end}=typeof size==='object'?spanAt(size,page):{start:page*size,end:Math.min((page+1)*size,panels.length)};
         const s=state(target,size),drafts=s.drafts;
         const eligible=()=>target===current()&&target.record===record&&target.panel===id;
         const active=()=>eligible()&&!busy()&&!pending;
@@ -107,7 +108,7 @@ export function createComicBoard({host,field,busy,current,select,save,status}){
             const name=r=>block.actors.find(a=>a.id===r.archiveId)?.label||r.label||r.name||r.archiveId;
             const names=cast.map(name).filter(Boolean);
             const action=block.actors.filter(a=>a.action).map(a=>a.label+' '+a.action).join('，');
-            const context=[short(scene.shot?.framing,36),short(names.join('、'),42)].filter(Boolean).join(' · ');
+            const context=[short(panel.direction?.framing||scene.shot?.framing,36),short(names.join('、'),42)].filter(Boolean).join(' · ');
             if(context)node(card,'span','studio-note',context);
             if(hint&&role!==hint)node(card,'span','studio-note',hint);
             node(card,'span','',short(action||scene.sourceQuote||scene.base||panel.beat,58)||'待补画面');
