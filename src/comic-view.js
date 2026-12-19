@@ -1,3 +1,9 @@
+import {soundKinds,fillSounds} from './comic/sound.js';
+import {exportVolume,exportPageFiles} from './comic/volume.js';
+import {productionOptions,batchSheets,inspectPage,needsComicScan} from './comic/production.js';
+import {splitSheet,fitPageToGutters} from './comic/sheet.js';
+import {renderAtlas,repairSet} from './comic/atlas.js';
+import {locate as frameLocation,spanAt,placeAt} from './comic/geometry.js';
 import {panelCell} from './comic/direction.js';
 import {comicPageLocation} from './comic-history.js';
 import {comicRecoveryControls,attachComicResult} from './comic/recovery.js';
@@ -8,10 +14,9 @@ import {createLetterControls} from './comic/letter-controls.js';
 import {comicSpec, comicSourceKey, comicFingerprint, drawComicPage, comicPageBlob, comicPageAsset, comicLettering, COMIC_MAX_TEXTS, COMIC_TEXT_TYPES, COMIC_TEXT_ANCHORS} from './comics.js';
 import {MANGA_STYLES,MANGA_FLOWS} from './manga-lettering.js';
 
-const needsComicScan = panel => panel.imageId && panel.letters.some(letter=>letter.anchor!=='margin' && letter.text.trim());
 const workGeneration = record => record.generationBaseline ?? record.panels.find(panel=>panel.imageId && panel.generation?.model)?.generation;
 
-function generationBaseline(generation) {
+export function generationBaseline(generation) {
     if (!generation?.model) return;
     const {model,imageProvider,imageProtocol,requestStyle,referenceSettings,referenceImageHash,referenceUsage,referenceTransport,styleReferenceMode,draw,
         nativeOptions,naiModel,naiReference,naiAdvanced,naiAdjustment,naiParameterDecision,naiParameterBaseDraw,naiParameterBinding,naiRelayTransport,naiRelayPayload,otherSize,otherReply,comfyWorkflow,comfyPromptMode,
@@ -45,18 +50,27 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
         catch { return false; }
     };
     const rangeFor = target => {
-        const columns = specOf(target.record).cells.length;
-        const start = target.page*columns;
-        return {start,end:start+columns};
+        return spanAt(specOf(target.record),target.page);
     };
 
     let resumePoint;
     const board=createComicBoard({host,field,busy,current:()=>session,select(target,index){
         Object.assign(target,comicIndex(target.record,target.record.panels[index].id));render(target);
     },save,status});
+    const automatic=()=>field('comicRoute')?.value==='auto'&&!field('comicManual')?.checked;
     function estimate(){
+        const auto=automatic();
+        if(field('comicFixedBox'))field('comicFixedBox').hidden=auto;
+        if(field('comicAutoBox'))field('comicAutoBox').hidden=!auto;
         const node=field('comicEstimate');
         if(!node)return;
+        if(auto){
+            const draft=session?.record;
+            node.textContent=draft?.layout==='director'?
+                draft.pages+' 页 · '+draft.panels.length+' 格 · '+(draft.ink?'黑白':'彩色')+' · '+(draft.readingDirection==='rtl'?'从右往左读':'从左往右读'):
+                '自动选镜头、分页和排字。先调用提示词模型编排全篇，再分批写细画格。确认前不生图。';
+            return;
+        }
         for(const choice of field('comicLayout').closest?.('section')?.querySelectorAll('[data-layout-choice]')??[])
             choice.setAttribute('aria-pressed',String(choice.dataset.layoutChoice===field('comicLayout').value));
         try{
@@ -79,14 +93,26 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
         field('comicPlan').disabled = locked || !session || session.loading || !!session.stale || !!session.rescue;
         if (!record || !current) return;
         const {start,end} = rangeFor(session), index = record.panels.indexOf(current);
+        if(field('comicBook')){
+            field('comicBook').hidden=record.pages<=1||record.panels.some(p=>!p.imageId);
+            field('comicBook').disabled=locked;
+            field('comicBook').textContent='下载全卷 · '+record.pages+' 页 CBZ';
+        }
         const pageIncomplete=record.panels.slice(start,end).some(panel=>!panel.imageId);
+        const sample=field('comicPageOnly');
+        if(sample){
+            const missing=record.panels.slice(start,end).filter(p=>!p.imageId||p.artNeedsUpdate).length;
+            sample.hidden=!!session.rescue||record.pages<2||!missing;
+            sample.disabled=locked||sample.hidden;
+            sample.textContent='仅画第 '+(session.page+1)+' 页 · 审阅 '+missing+' 格';
+        }
         for (const [name,inactive] of Object.entries({
             comicGenerate:!session.rescue&&record.panels.every(panel => panel.imageId&&!panel.artNeedsUpdate),
             comicSingle:!!session.rescue, comicUndo:!!session.rescue||!current.previousImageId,
             comicEarlier:index <= start,comicLater:index >= end-1,
             comicPreviousPage:session.page<=0,comicNextPage:session.page>=record.pages-1,
             comicAddLetter:current.letters.length >= COMIC_MAX_TEXTS,
-            comicScan:!record.panels.slice(start,end).some(needsComicScan),
+            comicScan:!record.panels.slice(start,end).some(p=>record.layout==='director'?!!p.imageId:needsComicScan(p)),
             comicExport:pageIncomplete,
             ...(insert && {comicInsert:pageIncomplete})
         })) field(name).disabled = locked || inactive;
@@ -125,7 +151,7 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
             const row = document.createElement('fieldset'), label = document.createElement('legend');
             row.className = 'studio-card studio-grid';
             let anchor;
-            label.textContent = '文字 ' + (index+1);
+            label.textContent = entry.type==='sfx'?'拟声 '+(index+1):'文字 ' + (index+1);
             row.append(label);
             for (const [key,choices,name] of [['type',COMIC_TEXT_TYPES,'类型'],['anchor',COMIC_TEXT_ANCHORS,'落字偏好']]) {
                 const wrapper = document.createElement('label'), control = document.createElement('select');
@@ -134,7 +160,8 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
                 control.value = entry[key];
                 control.dataset.lock = ''; control.disabled = busy();
                 if(key==='anchor')anchor=control;
-                control.onchange = () => editLetter(target,panel.id,index,{[key]:control.value,...(key==='anchor'?{position:undefined}:{})});
+                control.onchange = () => editLetter(target,panel.id,index,{[key]:control.value,...(key==='anchor'?{position:undefined}:{}),
+                    ...(key==='type'?{style:'auto',soundKind:control.value==='sfx'?'motion':undefined,reverseInk:undefined,effectSource:undefined,speaker:undefined,target:undefined}:{})});
                 wrapper.append(control); row.append(wrapper);
             }
             const input = document.createElement('textarea'), remove = document.createElement('button');
@@ -146,7 +173,22 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
             remove.dataset.lock = ''; remove.disabled = busy();
             remove.onclick = () => void editPanel(target,panel.id,row => ({...row,letters:row.letters.filter((_,i)=>i!==index)}),true);
             row.append(input,remove);
-            const advanced=document.createElement('details'),summary=document.createElement('summary');summary.textContent='气泡、说话者与精确位置';advanced.append(summary);
+            const advanced=document.createElement('details'),summary=document.createElement('summary');summary.textContent=entry.type==='sfx'?'声源、笔触与位置':'气泡、说话者与精确位置';advanced.append(summary);
+            if(entry.type==='sfx'){
+                const label=document.createElement('label'),select=document.createElement('select');
+                label.textContent='声音表现';select.dataset.lock='';select.disabled=busy();
+                select.replaceChildren(new Option('原版拟声',''),...Object.entries(soundKinds).map(([id,t])=>new Option(t,id)));select.value=entry.soundKind??'';
+                select.onchange=()=>editLetter(target,panel.id,index,{soundKind:select.value||undefined,style:'effect'});
+                label.append(select);advanced.append(label);
+                const wrap=document.createElement('label'),name=document.createElement('input');
+                wrap.textContent='声源或气氛位置';name.value=entry.effectSource||'';name.maxLength=76;name.dataset.lock='';name.disabled=busy();
+                name.onchange=()=>editLetter(target,panel.id,index,{effectSource:name.value.trim()});
+                wrap.append(name);advanced.append(wrap);
+                const tag=document.createElement('label'),check=document.createElement('input');tag.className='studio-check';
+                check.type='checkbox';check.checked=!!entry.reverseInk;check.disabled=busy();check.dataset.lock='';
+                check.onchange=()=>editLetter(target,panel.id,index,{reverseInk:check.checked,soundKind:entry.soundKind||'motion'});
+                tag.append(check,'深底白字');advanced.append(tag);
+            }
             for(const [key,title,choices] of [['style','样式',MANGA_STYLES],['flow','文字方向',MANGA_FLOWS]]){
                 const label=document.createElement('label'),select=document.createElement('select');label.textContent=title;
                 select.replaceChildren(...Object.entries(choices).map(([id,text])=>new Option(text,id)));select.value=entry[key]??'auto';
@@ -156,7 +198,7 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
             const people=panel.scene.characters??[];
             speaker.replaceChildren(new Option('旁白／未确认',''),...people.map(p=>new Option(p.label||p.id,p.id)));
             if(entry.speaker&&!people.some(p=>p.id===entry.speaker))speaker.append(new Option(entry.speaker,entry.speaker));
-            speaker.value=entry.speaker??'';speaker.dataset.lock='';speaker.disabled=busy();speaker.onchange=()=>editLetter(target,panel.id,index,{speaker:speaker.value});speakerLabel.append(speaker);advanced.append(speakerLabel);
+            speaker.value=entry.speaker??'';speaker.dataset.lock='';speaker.disabled=busy();speaker.onchange=()=>editLetter(target,panel.id,index,{speaker:speaker.value});speakerLabel.append(speaker);if(entry.type!=='sfx')advanced.append(speakerLabel);
             for(const [key,title,min,max,step,defaultValue] of [['scale','字号倍率',.6,2.5,.1,1],['rotation','旋转角度',-75,75,1,0]]){
                 const label=document.createElement('label'),control=document.createElement('input');label.textContent=title;control.type='number';
                 control.dataset.lock='';Object.assign(control,{min,max,step,value:entry[key]??defaultValue,disabled:busy()});control.onchange=()=>editLetter(target,panel.id,index,{[key]:Number(control.value)});label.append(control);advanced.append(label);
@@ -177,12 +219,32 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
         const left = record.panels.filter(p=>!p.imageId||p.artNeedsUpdate).length;
         field('comicTitle').textContent = record.title || '漫画分镜';
         if(field('comicAdaptation'))field('comicAdaptation').textContent=record.adaptation??'';
-        const size=specOf(record).cells.length;
+        const size=specOf(record);
+        if(field('comicScan')&&size.sheetPlan&&field('comicAudit')?.checked)field('comicScan').title='勾选后画面生成完毕会自动复核，也可以点此复核当前页。';
+        if(field('comicFillSounds')){
+            const fill=field('comicFillSounds'),{count}=fillSounds(record);
+            fill.hidden=!count;fill.textContent='本机补排拟声 · '+count+' 格';
+        }
+        const original=[...(record.unsplitPages??[]),...(record.sheetOriginals??[])].some(p=>p.page===target.page);
+        const haveRaw=original||target.raw&&target.raw.historyId===record.historyId&&target.raw.page===target.page;
+        if(field('comicSheetDownload'))field('comicSheetDownload').hidden=!haveRaw;
+        if(field('comicFiles')){
+            const {start,end}=spanAt(size,target.page);
+            field('comicFiles').hidden=!haveRaw&&!record.panels.slice(start,end).some(p=>p.imageId);
+        }
+        if(field('comicAtlas')){
+            field('comicAtlas').hidden=!size.sheetPlan;
+            if(size.sheetPlan)renderAtlas({document,field,target,spec:size,visit(i){
+                if(busy()||target!==session||record!==target.record)return;
+                Object.assign(target,comicIndex(record,record.panels[i].id));render(target);
+            }});
+        }
+        if(field('comicScan'))field('comicScan').textContent=size.sheetPlan?'复核本页画面与排字 · 调用视觉模型':'识别本页落字区（调用视觉模型）';
         board.render(target,size);
         const gap=record.panels.findIndex(p=>!p.imageId||p.artNeedsUpdate);
         if(field('comicFirstGap')){
             field('comicFirstGap').hidden=gap<0;
-            if(gap>=0)field('comicFirstGap').textContent='待画 · '+(Math.floor(gap/size)+1)+' 页 '+(gap%size+1)+' 格';
+            if(gap>=0)field('comicFirstGap').textContent='待画 · '+placeAt(size,gap);
         }
         field('comicWorkStatus').textContent = '已画 ' + done + ' / ' + record.panels.length + ' 格'
             + (record.panels.some(p=>p.artNeedsUpdate)?' · 有画面要求已修改，待确认重画':'')+(target.unsaved ? ' · 本次修改暂存在当前工坊' : '');
@@ -199,7 +261,7 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
         field('comicPage').value = String(target.page);
         const {start,end} = rangeFor(target);
         field('comicPanel').replaceChildren(...record.panels.slice(start,end).map((panel,i) =>
-            new Option('第 '+(start+i+1)+' 格'+(panel.imageId ? ' · 已画' : ''),panel.id)));
+            new Option('第 '+(size.offsets?i+1:start+i+1)+' 格'+(panel.imageId ? ' · 已画' : ''),panel.id)));
         field('comicPanel').value = target.panel;
         field('comicQuote').textContent = current.scene.sourceQuote ?? '';
         if (updateEditor) {
@@ -267,8 +329,13 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
                 const gap=stored.keepDraft?stored.panels.find(p=>!p.imageId||p.artNeedsUpdate):null;
                 Object.assign(target,comicIndex(stored,point?point.panel:(gap?.id??stored.cursorId),point?.page));
                 if(field('comicFocus'))field('comicFocus').value=stored.brief??'';
-                field('comicLayout').value = stored.layout;
-                field('comicPages').value = String(stored.pages);
+                if(stored.layout!=='director'){
+                    field('comicLayout').value = stored.layout;
+                    field('comicPages').value = String(stored.pages);
+                }else if(field('comicRoute')){
+                    field('comicRoute').value='auto';
+                    field('comicArtChoice').value=stored.artDirection??'smart';
+                }
                 if(field('comicManual')?.checked&&stored.panels.every(p=>p.scene.userDirected)){
                     const inputs=field('comicManualInputs')?.querySelectorAll?.('textarea');
                     if(inputs&&inputs.length===stored.panels.length&&![...inputs].some(n=>n.value))
@@ -326,7 +393,7 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
     }
     function editLetter(target,id,index,changes) {
         return editPanel(target,id,panel=>({...panel,
-            letters:comicLettering(panel.letters.map((letter,i)=>i===index ? {...letter,...changes} : letter))}));
+            letters:comicLettering(panel.letters.map((letter,i)=>i===index ? {...letter,...changes} : letter))}),Object.hasOwn(changes,'type'));
     }
 
     async function createPlan(signal) {
@@ -335,11 +402,13 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
         board.requireApplied(target);
         if(target.rescue)throw Error('请先处理本漫画未完成的画格。');
         await target.write;
-        const spec = comicSpec(field('comicLayout').value,field('comicPages').value,{
-            readingDirection:field('comicReading')?.value??'rtl',letterFlow:field('comicFlow')?.value??'vertical',letteringStyle:field('comicLetterStyle')?.value??'manga',ink:!!field('comicInk')?.checked});
+        const opts={
+            readingDirection:field('comicReading')?.value??'rtl',letterFlow:field('comicFlow')?.value??'vertical',letteringStyle:field('comicLetterStyle')?.value??'manga',ink:!!field('comicInk')?.checked};
+        const spec=automatic()?{...opts,auto:true,checkpoint:{},artChoice:field('comicArtChoice').value}:
+            comicSpec(field('comicLayout').value,field('comicPages').value,opts);
         if(target.unsaved||target.pending.size)throw Error('当前分镜尚未保存，暂不能替换。');
         if (target.record &&
-            !await confirm('将根据当前选段另做 '+spec.count+' 格分镜。原分镜保留在漫画库。',{title:'重新规划漫画',accept:'重新规划'})) return;
+            !await confirm(spec.auto?'重新编排当前选段？原分镜保留在漫画库。':'将根据当前选段另做 '+spec.count+' 格分镜。原分镜保留在漫画库。',{title:'重新规划漫画',accept:'重新规划'})) return;
         const source = sceneSelection();
         if (!sourceSelected(target)||comicSourceKey(source) !== target.key) throw Error('正文已变更，请重新选择。');
         const prior=target.record, valid=()=>target===session && target.record===prior && sourceSelected(target);
@@ -348,7 +417,8 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
             const record = await recoverPhase(next,{attempt:()=>requestPlan(source,spec,next),retry:finish,valid,label:'重试提取漫画分镜'});
             next.throwIfAborted();
             if (!valid()) throw Error('漫画来源已切换，请重新选择。');
-            if(record.panels?.length!==spec.count||record.pages!==spec.pages||record.layout!==spec.layout)
+            if(spec.auto?record.layout!=='director'||specOf(record).count!==record.panels?.length:
+                record.panels?.length!==spec.count||record.pages!==spec.pages||record.layout!==spec.layout)
                 throw Error('返回的页数或格数与选择不符，已保留原分镜。请调整原文范围或版式。');
             target.page = 0;
             target.panel = record.panels[0].id;
@@ -360,7 +430,7 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
         return finish(signal);
     }
 
-    async function drawPanels(signal,single,{revised,original,panelId}={}) {
+    async function drawPanels(signal,single,{revised,original,panelId,repairs,pageOnly}={}) {
         const target = session;
         if (!target?.record) throw Error('请先生成分镜草稿。');
         board.requireApplied(target);
@@ -368,8 +438,11 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
         if(target.rescue)throw Error('请先处理待保存画格，未新增生成。');
         if(library.comicRecovery&&(target.unsaved||target.conflict))throw Error('分镜尚未保存，请先保存并核对分镜。');
         const record = target.record, spec = specOf(record);
-        const indices = single ? [record.panels.findIndex(panel=>panel.id===(panelId ?? target.panel))] :
-            record.panels.flatMap((panel,index)=>panel.imageId&&!panel.artNeedsUpdate ? [] : [index]);
+        const slice=pageOnly===undefined?null:spanAt(spec,pageOnly);
+        if(slice&&pageOnly!==target.page)throw Error('预览页已经切换，请重新选择。');
+        const indices = repairs?[...repairs.keys()]:single ? [record.panels.findIndex(panel=>panel.id===(panelId ?? target.panel))] :
+            record.panels.flatMap((panel,index)=>panel.imageId&&!panel.artNeedsUpdate||
+                (slice&&(index<slice.start||index>=slice.end))?[]:[index]);
         if (!indices.length || indices[0]<0) return;
         if (!sourceSelected(target)) throw Error('原楼层已变更，请重新选择。');
         const baseline=workGeneration(record);
@@ -379,17 +452,29 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
         signal.throwIfAborted();
         if (!sourceSelected(target)) throw Error('原楼层已变更，请重新选择。');
         if (target!==session || record!==target.record) throw Error('原分镜已变更，请重新选择。');
+        options.ink=spec.ink;
+        const flow=productionOptions(field('comicProduction')?.value,field('comicAudit')?.checked,autoScan());
+        const sheets=batchSheets(record,spec,indices,options,flow,{single,repairs});
         const preparedPanels=new Map(),reviewEntries=[];
         if(prepareImage&&reviewImages){
+            let skip=-1;
             for(const index of indices){
-                const panel=record.panels[index],scene=revised??original?.requestPlan??panel.scene,pending={original,nativePromptReview:!revised&&!panel.artNeedsUpdate?(original?.promptReview??panel.generation?.promptReview):undefined};
+                if(index<skip)continue;
+                const sheet=sheets.get(index);
+                if(sheet){
+                    const entry={};
+                    const prepared=await prepareImage(sheet.panel,[0,0,1,1],index,options,signal,entry);
+                    preparedPanels.set(index,entry);reviewEntries.push({...prepared,label:sheet.panel.beat});
+                    skip=sheet.end;continue;
+                }
+                const panel=record.panels[index],scene=repairs?.get(index)??revised??original?.requestPlan??panel.scene,pending={original,nativePromptReview:!repairs&&!revised&&!panel.artNeedsUpdate?(original?.promptReview??panel.generation?.promptReview):undefined};
                 stage('准备第 '+(index+1)+' 格提示词 · 尚未生图',reviewEntries.length,indices.length);
                 const prepared=await prepareImage(reconcileBlocking(panel,scene),panelCell(spec,index),index,options,signal,pending);
-                preparedPanels.set(index,pending);reviewEntries.push({...prepared,label:'第 '+(Math.floor(index/spec.cells.length)+1)+' 页第 '+(index%spec.cells.length+1)+' 格'});
+                preparedPanels.set(index,pending);reviewEntries.push({...prepared,label:placeAt(spec,index)});
             }
             await reviewImages(reviewEntries,signal,()=>target===session&&record===target.record&&sourceSelected(target));
         }
-        const lettersAutomatically = autoScan();
+        const lettersAutomatically = flow.autoScan||(spec.sheetPlan&&flow.audit);
         let position=0, expected=target.record, pending;
         const valid=()=>target===session && expected===target.record && sourceSelected(target);
         const finish=async (next,task)=>{
@@ -398,8 +483,61 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
                 next.throwIfAborted();
                 if (!sourceSelected(target)) throw Error('原楼层已变更，其余画格已停止。');
                 if (!valid()) throw Error('原分镜已变更，其余画格已停止。');
+                const sheet=sheets.get(index);
+                if(sheet){
+                    const args=preparedPanels.get(index)??{};
+                    stage(sheet.panel.beat,position,indices.length);
+                    const store=library.comicRecovery;
+                    if(store)args.delivery={...recovery.args(target,index),store,valid,sheet};
+                    let result;
+                    try{
+                        result=await renderImage(sheet.panel,[0,0,1,1],index,options,next,args);
+                        if(result.ticket){
+                            const saved=await store.finish(args.delivery,result.ticket,sheet.panel,result.generation);
+                            recovery.accept(target,saved);render(target,false);
+                            expected=target.record;position+=sheet.size;pending=task=undefined;
+                            next.throwIfAborted();continue;
+                        }
+                    }catch(error){
+                        const ticket=store&&valid()?await recovery.inspect(target):null;
+                        if(ticket&&valid()){
+                            target.page=sheet.page;target.panel=record.panels[index].id;
+                            render(target);
+                            throw Error(ticket.volatile?'原图仅当前窗口可取。请先下载合绘原图，再释放存储空间。':
+                                '第 '+(sheet.page+1)+' 页已暂停，请先处理原页。'+error.message);
+                        }
+                        throw error;
+                    }
+                    const {blob,generation}=result;
+                    if(!valid())throw Error('原分镜已切换，未覆盖其他页面。');
+                    const button=field('comicSheetDownload');
+                    target.raw={blob,page:sheet.page,historyId:record.historyId};
+                    if(button)button.hidden=false;
+                    if(field('comicFiles'))field('comicFiles').hidden=false;
+                    let pieces;
+                    try{pieces=await splitSheet(host,blob,sheet);}
+                    catch(error){
+                        field('comicProduction').value='individual';
+                        throw Error('第 '+(sheet.page+1)+' 页'+error.message+'，已暂停。请在当前窗口保存未拆分的原页。下次审阅将逐格绘制。');
+                    }
+                    if(!valid())throw Error('原分镜已变化，未保存拆页。');
+                    const images=pieces.outputs.map(b=>[uniqueId(),b]);
+                    const fitted=fitPageToGutters(spec,sheet,pieces.extents);
+                    // All page cuts are committed together. Redraw always uses the individual shot.
+                    const {promptReview,requestPlan,...shared}=generation;
+                    await save(target,current=>({...current,scope:current.scope||generation.scope||sourceScope(target.source),
+                        cardKey:current.cardKey||generation.cardKey,retentionManaged:true,
+                        sheetPlan:current.sheetPlan.map((entry,j)=>j===sheet.page?fitted:entry),
+                        generationBaseline:current.generationBaseline??generationBaseline(baseline??generation),
+                        panels:current.panels.map((cell,i)=>i>=sheet.start&&i<sheet.end?
+                            attachComicResult(cell,cell,images[i-sheet.start][0],{...shared,requestPlan:cell.scene,comicSheet:{page:sheet.page,slot:i-sheet.start,size:sheet.size}}):cell)}),images,false);
+                    if(target.unsaved)throw Error('已拆页，本机存储未完成。请先保存原页。');
+                    target.raw=null;if(button)button.hidden=true;
+                    expected=target.record;position+=sheet.size;pending=task=undefined;
+                    next.throwIfAborted();continue;
+                }
                 const panel = record.panels[index];
-                const scene = revised ?? original?.requestPlan ?? panel.scene;
+                const scene = repairs?.get(index) ?? revised ?? original?.requestPlan ?? panel.scene;
                 stage(task ? '取回第 '+(index+1)+' 格' : '生成第 '+(index+1)+' 格',position,indices.length);
                 pending ??= preparedPanels.get(index)??{original};
                 pending.task=task;
@@ -413,20 +551,20 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
                     if(ticket){
                         stage('保存第 '+(index+1)+' 格原图',position,indices.length);
                         const result=await store.finish(pending.delivery,ticket,rendered,generation);
-                        recovery.accept(target,result);render(target,!!revised);
+                        recovery.accept(target,result);render(target,!!(revised||repairs));
                     }else {
                         const id=uniqueId();
                         await save(target,current=>({...current,
                             scope:current.scope || generation.scope || sourceScope(target.source),
                             cardKey:current.cardKey || generation.cardKey,retentionManaged:true,
                             generationBaseline:current.generationBaseline ?? generationBaseline(baseline ?? generation),
-                            panels:current.panels.map(cell=>cell.id===panel.id ? attachComicResult(cell,rendered,id,generation) : cell)}),[[id,blob]],!!revised);
+                            panels:current.panels.map(cell=>cell.id===panel.id ? attachComicResult(cell,rendered,id,generation) : cell)}),[[id,blob]],!!(revised||repairs));
                     }
                 }catch(error){
                     if(valid()&&store){
                         const ticket=await recovery.inspect(target);
                         if(ticket&&valid()){
-                            target.page=Math.floor(index/spec.cells.length);target.panel=panel.id;render(target);
+                            target.page=frameLocation(spec,index).page;target.panel=panel.id;render(target);
                             if(ticket.state==='ready')throw Error(ticket.volatile?'本机空间不足，原图仅当前页可取。请先下载再补存。':'画格已回图，请点「只补保存」。其余画格已暂停。');
                         }
                     }
@@ -438,11 +576,11 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
                 task=undefined;
                 next.throwIfAborted();
             }
-            const pages = new Set(indices.map(index=>Math.floor(index/spec.cells.length)));
+            const pages = new Set(indices.map(index=>frameLocation(spec,index).page));
             const scanErrors = [];
             if (lettersAutomatically) {
                 for (const page of pages) {
-                    try { await scanPage(target,page,next); }
+                    try { await scanPage(target,page,next,false,flow.audit); }
                     catch(error) {
                         next.throwIfAborted();
                         scanErrors.push('第 '+(page+1)+' 页 · '+error.message);
@@ -451,7 +589,7 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
                 }
             }
             status('已完成 '+indices.length+' 格。'+(target.unsaved ? '本次修改暂存在当前工坊，可下载已完成页面。' : '')+
-                (scanErrors.length ? ' 自动落字暂不可用，未识别的画格暂用格外留白。'+scanErrors.join(' · ') : ''),
+                (scanErrors.length ? ' 自动识别未完成，未识别的画格暂用格外留白。'+scanErrors.join(' · ') : ''),
                 scanErrors.length?'warning':'success');
         };
         return finish(signal);
@@ -473,21 +611,17 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
         } catch(error) { status(error.message,'warning'); }
     }
 
-    async function scanPage(target,page,signal,force=false) {
+    async function scanPage(target,page,signal,force=false,autoAudit=field('comicAudit')?.checked) {
         await target.write;
-        const cellCount = specOf(target.record).cells.length;
-        const panels = target.record.panels.slice(page*cellCount,(page+1)*cellCount)
-            .filter(panel=>needsComicScan(panel) && (force || panel.letterAreas===undefined));
-        if (!panels.length) return;
+        const before=target.record;
+        const audit=before.layout==='director'&&(force||autoAudit);
         stage('识别第 '+(page+1)+' 页的脸部、道具和落字区');
-        const blobs = await Promise.all(panels.map(panel=>readImage(target,panel.imageId)));
-        if (blobs.some(blob=>!blob)) throw Error('无法读取部分画格。');
-        const regions = await scanArt(blobs,signal,panels.map(panel=>({characters:panel.scene.characters.map(role=>({id:role.id,name:role.label,appearance:role.positive,pose:role.pose})),
-            letters:panel.letters.map(({speaker,type,effectSource,text})=>({speaker,type,effectSource,text}))})));
-        signal.throwIfAborted();
-        const byImage = new Map(panels.map((panel,i)=>[panel.imageId,regions[i] ?? null]));
-        await save(target,record=>({...record,panels:record.panels.map(panel=>byImage.has(panel.imageId) ?
-            {...panel,letterAreas:byImage.get(panel.imageId)} : panel)}),[],false);
+        const result=await inspectPage({record:before,spec:specOf(before),page,signal,audit,force,
+            read:id=>readImage(target,id),scan:scanArt,
+            valid:()=>session===target&&target.record===before&&sourceSelected(target)});
+        if(!result)return;
+        await save(target,result.apply,[],false);
+        if(result.incomplete)throw Error('部分画格未获得复核结果。已保留有效落字区，可稍后重试。');
     }
 
     async function exportPage(signal) {
@@ -533,6 +667,7 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
         if(target.unsaved || target.conflict)throw Error('请先保存漫画分镜，再加入待画清单。');
         return structuredClone({comicSource:target.key,comicHistory:record.historyId,
             comicFingerprint:comicFingerprint(record),
+            comicFlow:productionOptions(field('comicProduction')?.value,field('comicAudit')?.checked,autoScan()),
             generationBaseline:workGeneration(record),title:record.title || '漫画',source:target.source});
     }
 
@@ -604,6 +739,13 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
         };
     }
     function bind() {
+        field('comicRoute')?.addEventListener?.('change',()=>{
+            const manual=field('comicManual');
+            if(field('comicRoute').value==='auto'&&manual?.checked){
+                manual.checked=false;manual.dispatchEvent(new host.Event('change',{bubbles:true}));
+            }
+            estimate();
+        });
         const layout=field('comicLayout');
         for(const choice of layout?.closest?.('section')?.querySelectorAll('[data-layout-choice]')??[]){
             choice.onclick=()=>{
@@ -623,13 +765,25 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
             const target=session,panel=selected(target);if(!panel||busy())return;void editPanel(target,panel.id,entry=>({...entry,[key]:field(name).value}));
         };
         for(const [name,delta]of [['comicPreviousPage',-1],['comicNextPage',1]])if(field(name))field(name).onclick=()=>{
-            const target=session;if(!target?.record||busy())return;const record=target.record,count=specOf(record).cells.length,index=record.panels.findIndex(p=>p.id===target.panel),destination=index+delta*count;
-            if(destination<0||destination>=record.panels.length)return;target.page+=delta;
+            const target=session;if(!target?.record||busy())return;const record=target.record,spec=specOf(record),index=record.panels.findIndex(p=>p.id===target.panel);
+            const dest=target.page+delta;if(dest<0||dest>=spec.pages||index<0)return;
+            const span=spanAt(spec,dest),destination=span.start+Math.min(span.size-1,frameLocation(spec,index).slot);target.page=dest;
             void save(target,current=>{const panels=[...current.panels],[panel]=panels.splice(index,1);panels.splice(destination,0,panel);return {...current,panels};},[],true).catch(error=>status(error.message,'warning'));
         };
         if(field('comicApplyLetterStyle'))field('comicApplyLetterStyle').onclick=()=>{
             const target=session;if(!target?.record||busy())return;
             void save(target,record=>({...record,readingDirection:field('comicReading').value,letterFlow:field('comicFlow').value,letteringStyle:field('comicLetterStyle').value,ink:!!field('comicInk')?.checked}),[],true).catch(error=>status(error.message,'warning'));
+        };
+        if(field('comicFillSounds'))field('comicFillSounds').onclick=async()=>{
+            const target=session;if(!target?.record||busy())return;
+            await target.write;
+            if(target!==session||!target.record)return;
+            const {count}=fillSounds(target.record);
+            if(!count)return;
+            let added=0;
+            await save(target,record=>{const next=fillSounds(record);added=next.count;return next.record;},[],true)
+                .then(()=>{if(!target.unsaved)status('已在 '+added+' 格补上拟声，保留原图和已有文字。','success');})
+                .catch(error=>status(error.message,'warning'));
         };
         letterControls.bind();
         if(field('comicRead'))field('comicRead').onclick=async()=>{
@@ -646,13 +800,60 @@ export function createComicView({host,field,library,card=()=>null,isActive,busy,
             q('[data-in]').onclick=()=>{zoom=Math.min(4,zoom*1.4);resize();};q('[data-out]').onclick=()=>{zoom=Math.max(1,zoom/1.4);resize();};q('[data-close]').onclick=close;modal.addEventListener('cancel',event=>{event.preventDefault();close();});modal.showModal();void paint();
         };
         field('comicPlan').onclick = submit(createPlan);
+        if(field('comicPageOnly'))field('comicPageOnly').onclick=submit(signal=>{
+            if(!session?.record||session.rescue)throw Error('请先确认当前分镜和待保存画面。');
+            return drawPanels(signal,false,{pageOnly:session.page});
+        });
         field('comicGenerate').onclick = submit(signal=>session?.rescue?recovery.resume(session,signal):drawPanels(signal,false));
+        if(field('comicSheetDownload'))field('comicSheetDownload').onclick=async()=>{
+            const target=session,record=target?.record;
+            if(!record)return;
+            const page=target.page,retained=record.unsplitPages?.find(p=>p.page===page)??record.sheetOriginals?.find(p=>p.page===page);
+            let raw=target.raw;
+            if(retained){
+                try{
+                    const blob=await readImage(target,retained.imageId);
+                    if(!blob?.size)throw Error('原页文件已不可用。');
+                    raw={blob,page,historyId:record.historyId};
+                }catch(e){status(e.message,'warning');return;}
+            }
+            if(raw&&session===target&&session.record.historyId===raw.historyId&&target.page===raw.page){
+                const ext=raw.blob.type==='image/jpeg'?'jpg':raw.blob.type==='image/webp'?'webp':'png';
+                download(raw.blob,'AVS-original-p'+(raw.page+1)+'.'+ext);
+            }
+        };
+        if(field('comicRepair'))field('comicRepair').onclick=submit(async signal=>{
+            const target=session,record=target?.record;
+            if(!record||target.rescue)return;
+            const repairs=repairSet(record),spec=specOf(record);
+            if(!repairs.size)return;
+            const list=[...repairs.keys()].map(i=>placeAt(spec,i)).join('、');
+            if(!await confirm('仅重画 '+list+'。共 '+repairs.size+' 次画格请求，保留上一版。',{title:'按复核意见返修',accept:'检查请求'}))return;
+            if(target!==session||record!==target.record)throw Error('分镜已变化，请重新复核。');
+            return drawPanels(signal,false,{repairs});
+        });
         field('comicSingle').onclick = submit(signal=>drawPanels(signal,true));
         if (openRevision) {
             field('comicRepeat').onclick=submit(signal=>drawPanels(signal,true,{original:selected(session)?.generation}));
             field('comicManualRevision').onclick=()=>revisePanel(true);
             field('comicAiRevision').onclick=()=>revisePanel(false);
         }
+        if(field('comicEvidence'))field('comicEvidence').onclick=submit(async signal=>{
+            const target=session,page=target.page;
+            await target.write;
+            const record=target.record;
+            const file=await exportPageFiles(host,record,page,id=>readImage(target,id),signal);
+            if(target!==session||record!==target.record||page!==target.page)throw Error('漫画已切换，请重新导出。');
+            download(file.blob,file.name);
+        });
+        if(field('comicBook'))field('comicBook').onclick=submit(async signal=>{
+            const target=session;
+            await target.write;
+            const record=target.record;
+            const file=await exportVolume(host,record,id=>readImage(target,id),signal,stage);
+            if(target!==session||record!==target.record)throw Error('漫画已切换，请重新导出。');
+            download(file.blob,file.name);
+        });
         field('comicExport').onclick = () => run(exportPage);
         if (insert) field('comicInsert').onclick=insertPage;
         field('comicScan').onclick = () => run(async signal=>{

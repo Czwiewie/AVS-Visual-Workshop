@@ -14,7 +14,7 @@ export function creationReadiness({connection={},style,needsVision=true,hasConte
         if(!filled(connection.imageKey))add('connection','先填写生图 API 密钥。','settings',connection.imageProvider==='official'?'naiKey':['nai','openai'].includes(connection.imageProtocol)?'otherKey':connection.imageProtocol+'Key');
         if(!filled(connection.imageModel))add('connection','先选择或填写生图模型。','settings',connection.imageProvider==='official'?'naiModel':['nai','openai'].includes(connection.imageProtocol)?'otherModel':connection.imageProtocol+'Model');
     }
-    if(needsVision) {
+    if(needsVision&&!connection.baiVision?.main) {
         if(!address(connection.visionBase))add('connection','先填写提示词 API 地址。','settings','visionBase');
         else if(!filled(connection.visionModel))add('connection','先选择或填写提示词模型。','settings','visionModel');
         else if(!filled(connection.visionKey))add('connection','先填写提示词 API 密钥。','settings','visionKey');

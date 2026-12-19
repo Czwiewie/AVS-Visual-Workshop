@@ -175,6 +175,7 @@ export function editSnapshot(request, config) {
 
 async function connectionTag(host,config,id){
     const data=[id,config.imageProtocol,comfyConnectionInfo(config.imageBase).base.replace(/\/+$/,''),config.imageKey||''];
+    if(config.imageProtocol!=='comfy')data.push(config.imageModel,config.openaiReferenceMode);
     const hash=await host.crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(data)));
     return [...new Uint8Array(hash)].map(b=>b.toString(16).padStart(2,'0')).join('');
 }
@@ -245,6 +246,9 @@ export function makeIllustrationStorage({host,name,pictures,context,readConnecti
             throw paused('请先打开原聊天，未提交。');
         const r=recoveryReceipt(id,scope(),card(),source,config,request,draw,previous,queue);
         if(busy.has(id)||[...local.values()].some(old=>old.id===id||sameSlot(old,r)))throw conflict();
+        if((config.imageProtocol==='grok'||config.imageProtocol==='openai'&&config.openaiReferenceMode==='grok-json')&&host.crypto?.subtle&&config.imageBase){
+            r.tag=await connectionTag(host,config,id);
+        }
         if(r.protocol==='comfy'){
             const output=request.comfy?.workflow?.output;
             if(output!=null&&(typeof output!=='string'&&!Number.isSafeInteger(output)||!safeString(config)(String(output))))
@@ -269,7 +273,7 @@ export function makeIllustrationStorage({host,name,pictures,context,readConnecti
             throw paused('本机无法核对原任务，未提交。请检查图库和存储空间。');
         }
         busy.add(id);
-        request.onComfyAccepted=async remote=>{
+        request.onImageAccepted=request.onComfyAccepted=async remote=>{
             if(!validRemote(remote)||r.remote&&r.remote!==remote)throw paused('未取得可信的任务编号。');
             r.remote=remote;r.state='accepted';
             try{await db.save(r);}
@@ -324,9 +328,9 @@ export function makeIllustrationStorage({host,name,pictures,context,readConnecti
             }
             let source=resolve(r),blob=r.blob;
             if(!blob){
-                if(r.protocol!=='comfy'||r.state!=='accepted'||!validRemote(r.remote))throw paused('未确认受理，不能补发任务。');
+                if(!['comfy','grok','openai'].includes(r.protocol)||r.state!=='accepted'||!validRemote(r.remote)||!r.tag)throw paused('未确认受理，不能补发任务。');
                 const config=readConnection();
-                if(config.imageProtocol!=='comfy'||r.tag!==await connectionTag(host,config,id))throw paused('请切回原 ComfyUI 连接和认证配置，再按编号取回。');
+                if(config.imageProtocol!==r.protocol||r.tag!==await connectionTag(host,config,id))throw paused(r.protocol==='comfy'?'请切回原 ComfyUI 连接和认证配置，再按编号取回。':'请切回原 Grok 图片连接、型号与认证配置，再按编号取回。');
                 source=resolve(r);signal.throwIfAborted();
                 blob=await fetchOriginal(config,r.remote,r.output,signal);
                 await stage(r,blob);

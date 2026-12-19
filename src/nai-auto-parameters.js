@@ -103,8 +103,9 @@ function canvasTarget(connection,plan,current,reasons) {
     reasons.push('CURRENT_ORIENTATION');return current.width/current.height;
 }
 
-function canvas(aspect,cap) {
-    const candidates=CANVASES.map(([width,height])=>{
+function canvas(aspect,cap,comic=false) {
+    const choices=comic?[...CANVASES,[1472,704],[704,1472],[768,1344]]:CANVASES;
+    const candidates=choices.map(([width,height])=>{
         const factor=Math.min(1,Math.sqrt(cap/(width*height)));
         return {width:Math.max(64,Math.floor(width*factor/64)*64),height:Math.max(64,Math.floor(height*factor/64)*64)};
     }).filter(value=>value.width*value.height<=cap);
@@ -125,8 +126,19 @@ export function resolveNaiParameters({connection={},draw={},plan,style,adjustmen
     if(own(connection,'naiParameterDecision'))return {connection:nextConnection,draw:nextDraw,
         decision:replay(connection.naiParameterDecision,before,model)};
     const preference=normalizeNaiAdjustment(adjustment!==undefined?adjustment:connection.naiAdjustment),mode=preference?.mode ?? 'manual';
-    if(mode==='manual')return {connection:nextConnection,draw:nextDraw,
-        decision:decision(mode,'manual',['MANUAL_VALUES'],draw,nextDraw,connection,nextConnection,model)};
+    function finish(profile,why) {
+        const {naiParameterContext:ctx,baiPlan:recipe,naiStudio:pref}=connection;
+        const current=effectiveDraw(nextDraw,model);
+        const fitsImport=recipe?.autoCanvas&&recipe.artistId===style?.artist?.id&&
+            current.width===recipe.draw.width&&current.height===recipe.draw.height;
+        const canFit=pref?.canvas==='fit'||(pref?.canvas!=='original'&&fitsImport);
+        if(canFit&&ctx?.kind==='comic'&&Number.isFinite(ctx.aspect)&&ctx.aspect>0){
+            const chosen=canvas(ctx.aspect,Math.min(PIXELS,current.width*current.height),true);
+            if(chosen){Object.assign(nextDraw,chosen);why.push('EXPLICIT_CONTEXT_ASPECT','CURRENT_PIXEL_BUDGET');}
+        }
+        return {connection:nextConnection,draw:nextDraw,decision:decision(mode,profile,why,draw,nextDraw,connection,nextConnection,model)};
+    }
+    if(mode==='manual')return finish('manual',['MANUAL_VALUES']);
     const selected=bound!==undefined?bound:connection.naiParameterBinding;
     if(selected!==undefined && selected!==null) {
         if(!record(selected) || !record(selected.draw))fail('NAI 绑定参数缺少有效画布与采样设置。');
@@ -138,14 +150,13 @@ export function resolveNaiParameters({connection={},draw={},plan,style,adjustmen
         effectiveDraw(nextDraw,model);
         if(selected.connection?.naiAdvanced!==undefined)nextConnection.naiAdvanced=normalizeNaiAdvanced(
             {...(connection.naiAdvanced ?? {}),...selected.connection.naiAdvanced},model);
-        return {connection:nextConnection,draw:nextDraw,
-            decision:decision(mode,'bound',['VALIDATED_STYLE_BINDING'],draw,nextDraw,connection,nextConnection,model)};
+        return finish('bound',['VALIDATED_STYLE_BINDING']);
     }
     const profile=sceneProfile(plan),reasons=[profile.reason];
     nextDraw.sampler='k_euler_ancestral';nextDraw.scale=profile.scale;nextDraw.rescale=profile.rescale;
     if(own(draw,'steps')) {nextDraw.steps=Math.min(28,before.steps);reasons.push('CURRENT_STEP_BUDGET');}
     if(own(draw,'width') && own(draw,'height') || before.width*before.height>PIXELS) {
-        const cap=Math.min(PIXELS,before.width*before.height),target=canvasTarget(connection,plan,before,reasons),chosen=canvas(target,cap);
+        const cap=Math.min(PIXELS,before.width*before.height),target=canvasTarget(connection,plan,before,reasons),chosen=canvas(target,cap,connection.naiParameterContext?.kind==='comic');
         if(chosen)Object.assign(nextDraw,chosen);
         reasons.push('CURRENT_PIXEL_BUDGET');
     }

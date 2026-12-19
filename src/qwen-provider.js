@@ -47,11 +47,11 @@ export function qwenOptions(model) {
         ...(legacy?{fixedSizes:{...FIXED_SIZES}}:{})};
 }
 
-// The workshop deliberately stays at three images even where a provider model
+// 2.1 allows three roles plus a style. Older versions stay at three total even when the service
 // allows more. An unlisted dated alias can do text-only generation, but its
 // reference-image support is not guessed.
 export function qwenReferenceCapacity(model) {
-    return modelFamily(model)?.known?3:0;
+    const info=modelFamily(model);return info?.known?(info.family.startsWith('2.1')?4:3):0;
 }
 
 // This is a client-side estimate, not the provider's tokenizer. ASCII prose is
@@ -112,9 +112,9 @@ export function qwenBody(connection,prompt,images=[]) {
     const aspect=connection.qwenAspect || '2:3',resolution=connection.qwenResolution || '1K';
     if (!ASPECTS.includes(aspect) || !RESOLUTIONS.includes(resolution)) throw Error('请选择当前 Qwen-Image 支持的画幅与分辨率。');
     const parameters={n:1,size:outputSize(aspect,resolution),prompt_extend:false,watermark:false};
-    // Only the verified 3.0 aliases advertise native synchronous Base64 output.
+    // Verified 2.1 and 3.0 aliases advertise native synchronous Base64 output.
     // Earlier models return signed image URLs, downloaded by the common layer.
-    if (info.known && info.family.startsWith('3.0')) parameters.response_format='b64_json';
+    if (info.known && /^(?:3\.0|2\.1)/.test(info.family)) parameters.response_format='b64_json';
     return {model,input:{messages:[{role:'user',content:[...images.map(image=>({image:imageData(image)})),{text:prompt}]}]},parameters};
 }
 

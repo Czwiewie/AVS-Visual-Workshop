@@ -1,3 +1,4 @@
+import {soundKinds,soundScale,soundAngle,measureSound,paintSound} from './comic/sound.js';
 // Host-rendered manga lettering. Image models supply art and observations, never final glyphs.
 export const MANGA_STYLES={auto:'按语气自动',oval:'对白圆泡',shout:'喊叫尖角泡',thought:'心声云泡',whisper:'耳语虚线泡',caption:'旁白方框',subtitle:'白字黑描边',effect:'拟声大字'};
 export const MANGA_FLOWS={auto:'跟随作品',vertical:'日式竖排',horizontal:'横排'};
@@ -18,6 +19,11 @@ export function mangaLetterOptions(raw) {
     }
     for(const [key,min,max] of [['rotation',-75,75],['scale',0.6,2.5],['width',100,900]])if(raw[key]!==undefined){
         if(!finite(raw[key])||raw[key]<min||raw[key]>max)throw Error('漫画文字 '+key+' 超出可用范围。');out[key]=raw[key];
+    }
+    if(raw.type==='sfx'&&raw.soundKind!==undefined){
+        if(!Object.hasOwn(soundKinds,raw.soundKind))throw Error('未知的拟声表现。');
+        out.soundKind=raw.soundKind;
+        if(raw.reverseInk===true)out.reverseInk=true;
     }
     if(raw.adapted!==undefined)out.adapted=raw.adapted===true;
     return out;
@@ -63,6 +69,8 @@ function targetFor(entry,areas,art) {
 }
 function measure(ctx,entry,size,maxWidth,maxHeight,flow) {
     const style=entry.style&&entry.style!=='auto'?entry.style:entry.type==='sfx'?'effect':entry.type==='thought'?'thought':entry.type==='caption'?'caption':'oval';
+    const sound=measureSound(entry,size,maxWidth,maxHeight);
+    if(sound!==undefined)return sound||undefined;
     const vertical=flow==='vertical'&&!['effect','subtitle','caption'].includes(style);
     const font=(style==='effect'?'italic 900':'600')+' '+size+'px '+FONT;ctx.font=font;
     const pad=Math.ceil(size*(style==='effect'?.22:.72)),step=Math.ceil(size*1.35);
@@ -71,7 +79,7 @@ function measure(ctx,entry,size,maxWidth,maxHeight,flow) {
         const capacity=Math.floor((maxHeight-pad*2)/step);if(capacity<2)return;
         for(const paragraph of entry.text.split('\n')){
             let line=[];for(const char of Array.from(paragraph)){
-                if(line.length===capacity){if(/^[，。！？；：、）》】」』…]$/u.test(char)&&line.length>1){const last=line.pop();lines.push(line.join(''));line=[last];}else{lines.push(line.join(''));line=[];}}
+                if(line.length===capacity){if((/^[，。！？；：、）》】」』…]$/u.test(char)||/^[（《【「『〈]$/u.test(line.at(-1)))&&line.length>1){const last=line.pop();lines.push(line.join(''));line=[last];}else{lines.push(line.join(''));line=[];}}
                 line.push(char);
             }if(line.length)lines.push(line.join(''));
         }
@@ -82,7 +90,7 @@ function measure(ctx,entry,size,maxWidth,maxHeight,flow) {
     const limit=maxWidth-2*pad;if(limit<size)return;
     for(const paragraph of entry.text.split('\n')){
         let line='';for(const char of Array.from(paragraph)){
-            if(line&&ctx.measureText(line+char).width>limit){if(/^[，。！？；：、）》】」』…]$/u.test(char)&&Array.from(line).length>1){const chars=Array.from(line),last=chars.pop();lines.push(chars.join(''));line=last;}else{lines.push(line);line='';}}line+=char;
+            if(line&&ctx.measureText(line+char).width>limit){if((/^[，。！？；：、）》】」』…]$/u.test(char)||/[（《【「『〈]$/u.test(line))&&Array.from(line).length>1){const chars=Array.from(line),last=chars.pop();lines.push(chars.join(''));line=last;}else{lines.push(line);line='';}}line+=char;
         }if(line)lines.push(line);
     }
     const width=Math.max(size,...lines.map(l=>ctx.measureText(l).width))+2*pad,height=lines.length*step+2*pad;
@@ -103,7 +111,9 @@ function choicesFor(ctx,entry,index,art,areas,options) {
         const role=options.characters?.find(r=>r.id===entry.speaker),name=role?.label||(/^p\d+$/.test(entry.speaker)?'角色'+entry.speaker.slice(1):entry.speaker);
         display={...entry,text:name+'：'+entry.text};
     }
-    const nominal=clamp(Math.min(art.width,art.height)*.063,25,42)*(entry.scale??1)*(sfx?1.45:1);
+    const directed=options.layout==='director';
+    const nominal=(directed?clamp(Math.min(art.width,art.height)*.078,32,48):clamp(Math.min(art.width,art.height)*.063,25,42))*
+        (entry.scale??1)*(sfx?1.45*soundScale(entry):1);
     const flow=entry.flow&&entry.flow!=='auto'?entry.flow:options.letterFlow??'vertical';
     const faces=[...(areas?.faces??[]),...(areas?.subjects??[]).filter(s=>s.face).map(s=>s.face)].map(b=>box(art,b,10));
     const hands=[...(areas?.props??[]),...(areas?.hands??[]),...(areas?.contacts??[])].map(b=>box(art,b,7));
@@ -111,11 +121,12 @@ function choicesFor(ctx,entry,index,art,areas,options) {
     const spaces=(areas?.spaces??[]).map(b=>box(art,b));
     const candidates=[];
     const sizes=[nominal,nominal*.88,nominal*.76];
-    if(nominal>=34&&!entry.position)sizes.push(nominal*.60);
+    if(nominal>=34&&!entry.position&&(!directed||nominal>=45))sizes.push(nominal*.60);
     for(const size of sizes){
+        if(entry.soundKind&&size<Math.min(nominal,31))continue;
         const widths=entry.width?[art.width*entry.width/1000]:sfx?[art.width*.48,art.width*.68]:[art.width*.34,art.width*.46,art.width*.6];
         for(const width of widths){
-          const heights=flow==='vertical'&&!sfx?[...new Set([3,4,5,7,10].map(n=>Math.min(art.height*.65,Math.ceil(size*1.35)*n+2*Math.ceil(size*.72))))]:[art.height*(sfx?.34:.65)];
+          const heights=flow==='vertical'&&!sfx?[...new Set([3,4,5,7,10].map(n=>Math.min(art.height*.65,Math.ceil(size*1.35)*n+2*Math.ceil(size*.72))))]:[art.height*(entry.soundKind?.82:sfx?.34:.65)];
           for(const height of heights){
             const row=measure(ctx,display,size,width,height,flow);if(!row)continue;
             const effect=areas?.effects?.find(e=>e.id===entry.effectSource||e.id===entry.speaker);
@@ -131,7 +142,7 @@ function choicesFor(ctx,entry,index,art,areas,options) {
                 if(entry.preferredPosition)anchors.unshift(point(art,entry.preferredPosition));
             }
             for(const p of anchors){
-                const angle=entry.rotation??(sfx?(effect?.rotation??-10):0),candidate={...row,x:p.x,y:p.y,rotation:angle,entryIndex:index,entry,target};
+                const angle=entry.rotation??(sfx?(effect?.rotation??soundAngle(entry)):0),candidate={...row,x:p.x,y:p.y,rotation:angle,entryIndex:index,entry,target};
                 let bounds=rotatedBounds(candidate,angle);let constrained=false;
                 if(entry.position&&bounds.width<=art.width&&bounds.height<=art.height){
                     const dx=clamp(bounds.x,art.x,art.x+art.width-bounds.width)-bounds.x,dy=clamp(bounds.y,art.y,art.y+art.height-bounds.height)-bounds.y;
@@ -149,16 +160,17 @@ function choicesFor(ctx,entry,index,art,areas,options) {
                 const quiet=spaces.some(b=>inside(bounds,b));
                 // A scan may report both safe space and an overlapping subject. Honour
                 // the subject first. Only a located sound may sit outside quiet space.
-                if(!entry.position&&(body>0||(!quiet&&!(sfx&&focus))))continue;
-                const fx=(bounds.x+row.width/2-art.x)/art.width,fy=(bounds.y+row.height/2-art.y)/art.height;
+                if(!entry.position&&(body>0||(!quiet&&(!(sfx&&focus)||areas?.localOnly))))continue;
+                const fx=(bounds.x+bounds.width/2-art.x)/art.width,fy=(bounds.y+bounds.height/2-art.y)/art.height;
                 const preferredX=entry.anchor?.endsWith('l')?0:entry.anchor?.endsWith('r')?1:options.readingDirection==='ltr'?0:1;
                 const preferredY=entry.anchor?.startsWith('b')?1:0;
-                const distance=focus?Math.hypot(bounds.x+row.width/2-focus.x,bounds.y+row.height/2-focus.y)/Math.max(art.width,art.height):0;
-                candidate.score=(quiet?0:sfx?.2:2)+body*.8+Math.abs(fx-preferredX)*(sfx?.1:.7)+Math.abs(fy-preferredY)*(sfx?.1:1)+(nominal-size)*.1+distance*(sfx?14:2.5)+Math.abs(Math.log(row.height/row.width/1.35))*.4;
+                const distance=focus?Math.hypot(bounds.x+bounds.width/2-focus.x,bounds.y+bounds.height/2-focus.y)/Math.max(art.width,art.height):0;
+                const sourceBias=entry.soundKind&&!focus&&entry.anchor!=='auto'?2:0;
+                candidate.score=sourceBias*(Math.abs(fx-preferredX)+Math.abs(fy-preferredY))+(quiet?0:sfx?.2:2)+body*.8+Math.abs(fx-preferredX)*(sfx?.1:.7)+Math.abs(fy-preferredY)*(sfx?.1:1)+(nominal-size)*.1+distance*(sfx?14:2.5)+Math.abs(Math.log(row.height/row.width/1.35))*.4;
                 candidate.warning=[(faceHit||propHit)&&'手动位置可能遮挡脸或关键物品',
                     tailHit&&'尾线穿过脸部或道具，已隐藏尾线',
                     constrained&&'手动位置超出边缘，已限制在本格内',
-                    sfx&&!focus&&'拟声源未定位，请检查或指定声源坐标'].filter(Boolean).join('。');
+                    sfx&&!focus&&!entry.position&&'拟声源未定位，请检查或指定声源坐标'].filter(Boolean).join('。');
                 candidates.push(candidate);
             }
           }
@@ -166,11 +178,14 @@ function choicesFor(ctx,entry,index,art,areas,options) {
     }
     const seen=new Set();return candidates.sort((a,b)=>a.score-b.score).filter(r=>{const k=[r.x,r.y,r.width,r.height].map(v=>Math.round(v/8)).join('/');if(seen.has(k))return false;seen.add(k);return true;}).slice(0,45);
 }
+export function canLocateSound(e,areas){
+    return !!(areas&&e.type==='sfx'&&e.soundKind&&e.effectSource&&areas.effects?.some(a=>a.id===e.effectSource&&a.point));
+}
 export function layoutMangaLetters(ctx,art,letters,areas,options={}) {
     const entries=letters.map((e,i)=>({...e,_index:i})).filter(e=>e.text?.trim());if(!entries.length)return [];
     if(entries.some(e=>e.anchor==='margin'))return null;
     // With no observation there is no reliable evidence of safe space; preserve the artwork.
-    if(!areas?.spaces?.length&&!entries.every(e=>e.position))return null;
+    if(!areas?.spaces?.length&&!entries.every(e=>e.position||canLocateSound(e,areas)))return null;
     const spoken=entries.filter(e=>e.type!=='sfx'),effects=entries.filter(e=>e.type==='sfx');
     let layouts=[{rows:[],score:0}];
     for(const entry of [...spoken,...effects]){
@@ -199,7 +214,7 @@ export function layoutMangaLetters(ctx,art,letters,areas,options={}) {
 function paperBalloons(ctx,frame,letters,options){
     if(!letters.length||letters.length>3||letters.some(l=>l.anchor==='margin'||l.position||l.rotation||l.width||l.type==='sfx'||l.style==='subtitle'))return;
     const gap=18,w=(frame.width-gap)/letters.length,height=Math.floor(frame.height*.32);
-    for(let size=clamp(Math.round(frame.width*.056),27,40);size>=21;size-=2){
+    for(let size=options.layout==='director'?clamp(Math.round(frame.width*.065),32,48):clamp(Math.round(frame.width*.056),27,40);size>=21;size-=2){
         const rows=[];
         for(const [i,entry] of letters.entries()){
             const role=options.characters?.find(r=>r.id===entry.speaker);
@@ -218,16 +233,25 @@ function paperBalloons(ctx,frame,letters,options){
     }
 }
 export function mangaMarginLetters(ctx,frame,letters,options={}) {
-    if(['serial','pulse'].includes(options.layout)&&options.letteringStyle==='manga'){
+    if(['serial','pulse','director'].includes(options.layout)&&options.letteringStyle==='manga'){
         const paper=paperBalloons(ctx,frame,letters,options);
         if(paper)return paper;
     }
-    for(let size=clamp(frame.width*.035,20,30);size>=16;size-=2){
+    for(let size=options.layout==='director'?clamp(frame.width*.047,26,40):clamp(frame.width*.035,20,30);size>=16;size-=2){
         const rows=[];let y=frame.y+8;
         for(let i=0;i<letters.length;i++){
             const entry=letters[i];if(!entry.text?.trim())continue;
             const role=options.characters?.find(r=>r.id===entry.speaker),name=role?.label||(/^p\d+$/.test(entry.speaker??'')?'角色'+entry.speaker.slice(1):entry.speaker);
             const text=!options.plainSubtitle&&name&&!['caption','sfx'].includes(entry.type)?name+'：'+entry.text:entry.text;
+            if(entry.soundKind&&options.letteringStyle==='manga'&&!options.plainSubtitle){
+                const side=entry.anchor?.endsWith('l')?'l':entry.anchor?.endsWith('r')?'r':options.readingDirection==='rtl'?'r':'l';
+                const small={...entry,flow:'horizontal',reverseInk:false};
+                const effect=measureSound(small,Math.max(16,size*Math.min(1.32,soundScale(entry))),frame.width-24,frame.height*.35);
+                if(effect){
+                    const x=side==='r'?frame.x+frame.width-12-effect.width:frame.x+12;
+                    rows.push({...effect,x,y,rotation:0,manga:true,entryIndex:i,entry:small,margin:true});y+=effect.height+5;continue;
+                }
+            }
             const row=measure(ctx,{...entry,text,style:'subtitle'},size,frame.width-24,10000,'horizontal');
             if(!row)throw Error('本格文字过长，请拆分文字或增加画格；文字未截断。');
             rows.push({...row,x:frame.x+12,y,rotation:0,manga:true,entryIndex:i,entry:{...entry,style:'subtitle'},margin:true});y+=row.height+5;
@@ -269,6 +293,7 @@ export function paintMangaLetters(ctx,rows) {
     for(const row of rows){
         ctx.save();const {x,y,width:w,height:h,size,style}=row;
         if(row.rotation){ctx.translate(x+w/2,y+h/2);ctx.rotate(row.rotation*Math.PI/180);ctx.translate(-x-w/2,-y-h/2);}
+        if(row.sound){paintSound(ctx,row);ctx.restore();continue;}
         ctx.lineJoin='round';ctx.lineWidth=Math.max(2,size*.065);ctx.fillStyle='#fff';ctx.strokeStyle='#151515';
         if(!['effect','subtitle'].includes(style)){
             if(style==='whisper')ctx.setLineDash?.([size*.2,size*.16]);
@@ -279,7 +304,7 @@ export function paintMangaLetters(ctx,rows) {
         if(row.vertical){
             row.lines.forEach((col,i)=>Array.from(col).forEach((ch,j)=>{
                 const px=x+w-row.pad-row.step*(i+.5),py=y+(h-row.step*Array.from(col).length)/2+row.step*(j+.5);
-                if(/[ー―（）「」『』【】]/u.test(ch)){ctx.save();ctx.translate(px,py);ctx.rotate(Math.PI/2);ctx.fillText(ch,0,0);ctx.restore();}
+                if(/[ー―—…（）「」『』【】《》〈〉〔〕]/u.test(ch)){ctx.save();ctx.translate(px,py);ctx.rotate(Math.PI/2);ctx.fillText(ch,0,0);ctx.restore();}
                 else if(/[、。，．]/u.test(ch))ctx.fillText(ch,px+size*.2,py-size*.18);
                 else ctx.fillText(ch,px,py);
             }));

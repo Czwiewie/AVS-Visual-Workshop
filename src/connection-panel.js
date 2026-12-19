@@ -1,3 +1,4 @@
+import {baiTaskMarkup} from './bai-view.js';
 import {autoReviewMarkup} from './art-review.js';
 import {NATIVE_IMAGE_PROVIDERS, nativeImageOptions} from './image-providers.js';
 import {FANDOM_WORK_TYPES} from './fandom.js';
@@ -32,6 +33,8 @@ function nativeImageConnection(protocol) {
         ${protocol==='minimax'?`<div class="studio-row"><button type="button" data-minimax-base="https://api.minimax.cn/v1" data-lock>国内地址</button>
           <button type="button" data-minimax-base="https://api.minimax.io/v1" data-lock>国际地址</button></div>
           <label data-field="minimaxWatermarkRow" hidden>图片水印<select data-field="minimaxWatermark" data-lock><option value="default">跟随服务端</option><option value="on">开启</option><option value="off">关闭</option></select></label>
+          <label class="studio-check" data-field="minimaxLegacyFitRow" hidden><input type="checkbox" data-field="minimaxLegacyFit" data-lock>Image 01 兼容处理</label>
+          <p class="studio-note" data-field="minimaxLegacyNote" hidden>将 WebP 人物图转成同尺寸 PNG 副本。若超出 1500 字符，尝试精简工坊内置画法说明，完整保留人物、场景和用户输入。请在发送前核对。</p>
           <p class="studio-note">使用 MiniMax 图片接口，密钥与服务区域须对应，基础地址包含 /v1。H3 文生图关闭自动扩写；带参考图时服务端会强制扩写，所以画师串采用纯文字路线。旧 image-01 系列提示词上限较短，超限会提示，不自动截短；旧型号只支持人物图参考。H3 最长等待约十分钟，失败不自动重发。</p>`:''}
     </div>`;
 }
@@ -104,7 +107,7 @@ export function connectionPanel(modelButtons) {
               <div class="studio-row studio-actions"><label class="studio-grow">生图模型名<input data-field="otherModel" autocomplete="off" data-lock></label>
                 <button type="button" data-field="otherModels" data-lock>获取模型</button></div>
               <button type="button" data-field="naiUseStandard" data-lock hidden>填入标准型号</button>
-              <details class="studio-card studio-stack" data-field="otherReferenceModeRow"><summary>参考图与中转参数（可选）</summary><label>图片参数与参考图方式<select data-field="otherReferenceMode" data-lock><option value="auto">自动识别已知 GPT／NAI 图片模型</option><option value="nai-json">NovelAI 中转参数 JSON（images/generations）</option><option value="nai-envelope">NovelAI nai 扩展 JSON（images/generations，按服务商说明）</option><option value="nai-native">NovelAI 原生 JSON 转发（ai/generate-image）</option><option value="nai-stream">NovelAI 流式转发（ai/generate-image-stream）</option><option value="edits">服务商确认支持 GPT 格式图片文件上传（images/edits）</option><option value="qwen-json">服务商确认支持 Qwen 图片 JSON（images/generations）</option><option value="grok-json">服务商确认支持 Grok 图片 JSON（images/edits）</option><option value="seedream-json">服务商确认支持 Seedream JSON（images/generations）</option><option value="minimax-json">服务商确认支持 MiniMax H3 JSON（images/edits）</option></select></label><p class="studio-note">NAI 4.5／5 在自动识别下使用 NovelAI 中转参数 JSON，继续用当前地址与密钥；自定义别名可显式选择 NovelAI 中转 JSON，再用上方按钮选择4.5或5参数格式。nai 扩展包装请按服务商说明选择。兼容聊天、文生图和参考图是三项不同能力。同名 images/edits 也可能要求不同格式，请按服务商说明选择。仅记住当前地址与模型，换地址或模型后不继承；未确认的参考方式会停止，不会去掉原图或自动换协议重发。</p><p class="studio-note">Gemini 兼容文生图可继续使用本协议；参考图需服务商明确支持，Google 官方地址请使用 Gemini 原生图片接口。Grok、Qwen 的原生 JSON 与 GPT 图片文件格式不同；Seedream、MiniMax 中转可选择上方各自的 JSON 方式，完整参数也可使用对应原生协议。MiniMax H3 带图会强制扩写，不能锁定画师串；纯文字会关闭扩写。</p></details>
+              <details class="studio-card studio-stack" data-field="otherReferenceModeRow"><summary>参考图与中转参数（可选）</summary><label>图片参数与参考图方式<select data-field="otherReferenceMode" data-lock><option value="auto">自动识别已知 GPT／NAI 图片模型</option><option value="nai-json">NovelAI 中转参数 JSON（images/generations）</option><option value="nai-envelope">NovelAI nai 扩展 JSON（images/generations，按服务商说明）</option><option value="nai-native">NovelAI 原生 JSON 转发（ai/generate-image）</option><option value="nai-stream">NovelAI 流式转发（ai/generate-image-stream）</option><option value="edits">服务商确认支持 GPT 格式图片文件上传（images/edits）</option><option value="gpt-json">GPT 图片 JSON · images 数组</option><option value="qwen-json">服务商确认支持 Qwen 图片 JSON（images/generations）</option><option value="grok-json">服务商确认支持 Grok 图片 JSON（images/edits）</option><option value="seedream-json">服务商确认支持 Seedream JSON（images/generations）</option><option value="minimax-json">服务商确认支持 MiniMax H3 JSON（images/edits）</option></select></label><p class="studio-note">NAI 4.5／5 在自动识别下使用 NovelAI 中转参数 JSON，继续用当前地址与密钥；自定义别名可显式选择 NovelAI 中转 JSON，再用上方按钮选择4.5或5参数格式。nai 扩展包装请按服务商说明选择。兼容聊天、文生图和参考图是三项不同能力。同名 images/edits 也可能要求不同格式，请按服务商说明选择。仅记住当前地址与模型，换地址或模型后不继承；未确认的参考方式会停止，不会去掉原图或自动换协议重发。</p><p class="studio-note">Gemini 兼容文生图可继续使用本协议；参考图需服务商明确支持，Google 官方地址请使用 Gemini 原生图片接口。Grok、Qwen 的原生 JSON 与 GPT 图片文件格式不同；Seedream、MiniMax 中转可选择上方各自的 JSON 方式，完整参数也可使用对应原生协议。MiniMax H3 带图会强制扩写，不能锁定画师串；纯文字会关闭扩写。</p></details>
               <p class="studio-note" data-field="naiRelayStatus" role="status" hidden></p>
               <button data-field="naiRelayCopy" type="button" hidden>复制脱敏诊断</button>
               <label data-field="otherSizeRow">画幅<select data-field="otherSize" data-lock>
@@ -154,6 +157,7 @@ export function connectionPanel(modelButtons) {
               <label>负面词<select data-field="comfyNegative" data-lock></select></label>
               <label>回图节点<select data-field="comfyOutput" data-lock></select></label>
               <label>种子入口<select data-field="comfySeed" data-lock></select></label>
+              <section data-field="imageNodeMap" class="studio-stack avs-node-map"></section>
               <p class="studio-note">复杂工作流可指定一个种子入口，未指定时保留各节点原值。用 {{positive}} / %prompt%、{{negative}} / %negative_prompt% 和 {{seed}} / %seed% 可指定替换位置；工作流里的尺寸与其它参数保持原样。</p>
             </details>
           </div>
@@ -164,6 +168,9 @@ export function connectionPanel(modelButtons) {
         <h3 class="studio-group-heading">提示词 API</h3>
         <p class="studio-note">把剧情、角色档案和本轮要求整理成画面提示词。手写提示词出图时可以不配置。</p>
           <label>API 地址<input data-field="visionBase" type="url" data-lock></label>
+          <p class="studio-note">需支持图片的 Chat Completions 接口。使用 Gemini 时可填 https://generativelanguage.googleapis.com/v1beta/openai/</p>
+          <label>画风看图精度<select data-field="analysisQuality" data-lock><option value="hd">高清 · 长边 2560</option><option value="detail">高清＋最多两处原尺寸细节</option><option value="original">原件 · 保留文件字节</option><option value="economy">节省流量 · 长边 1536</option></select></label>
+          <p class="studio-note">仅影响画风提炼。细节模式会多送至多两张局部图。原件模式会包含图片内嵌资料。</p>
           <div class="studio-row studio-actions"><label class="studio-grow">提示词模型名<input data-field="visionModel" autocomplete="off" data-lock></label>
             <button type="button" data-field="models" data-lock>获取模型</button></div>
           <label>提示词 API 密钥<input data-field="visionKey" type="password" autocomplete="off" data-lock></label>
@@ -216,6 +223,7 @@ export function connectionPanel(modelButtons) {
             <summary>任务预设</summary>
             <label>选择任务<select data-field="taskPreset" data-lock>${Object.entries(TASK_PRESETS).map(([value,{label}])=>
                 `<option value="${value}">${label}</option>`).join('')}</select></label>
+            ${baiTaskMarkup()}
             <label>任务要求<textarea rows="4" data-field="taskPresetText" maxlength="${TASK_PRESET_LIMIT}" data-lock></textarea></label>
             <div class="studio-row studio-actions">
               <button type="button" data-field="taskPresetSave" data-lock>保存此任务预设</button>

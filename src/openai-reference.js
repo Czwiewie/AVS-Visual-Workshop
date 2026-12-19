@@ -13,7 +13,7 @@ const QWEN_IMAGE_LIMIT=10*MIB;
 const TOTAL_IMAGE_LIMIT=64*MIB;
 const QWEN_TOTAL_IMAGE_LIMIT=32*MIB;
 const SEEDREAM_IMAGE_LIMIT=30*MIB;
-const APPROVED_MODES=new Set(['edits','qwen-json','grok-json','seedream-json','minimax-json']);
+const APPROVED_MODES=new Set(['edits','gpt-json','qwen-json','grok-json','seedream-json','minimax-json']);
 const IMAGE_TYPES=new Set(['image/png','image/jpeg','image/webp']);
 const QWEN_21=new Set(['qwen-image-2.1-pro','qwen-image-2.1-turbo']);
 
@@ -31,7 +31,7 @@ export function openaiReferenceMode(connection) {
 }
 
 function modeCapacity(mode,model) {
-    if(mode==='edits')return 4;
+    if(mode==='edits'||mode==='gpt-json')return 4;
     if(mode==='qwen-json')return QWEN_21.has(model)?4:3;
     if(mode==='grok-json')return 4;
     if(mode==='seedream-json' || mode==='minimax-json')return 4;
@@ -123,7 +123,7 @@ export function validateOpenAIImageBody(body,mode,context) {
     if(qwen) {
         const budget=qwenPromptBudgetInfo(body.model,body.prompt);
         if(budget.exceedsLimit)throw Error('当前 Qwen-Image 提示词估算约 '+budget.estimatedTokens+' Token，超过本型号的 '+budget.limit+' Token（仅近似估算）。本次未提交，也未改写或截短提示词，请精简本轮画面或选择更长上下文型号。');
-        if(QWEN_21.has(body.model) && body.response_format==='b64_json')throw Error('Qwen 2.1 兼容接口不支持 Base64 回图，请选择默认或 URL 回图格式。');
+        // Synchronous Qwen 2.1 and 3.0 accept b64_json.
     }
     if(mode==='qwen-json' || qwen) {
         if(body.size!==undefined && body.size!=='auto') {
@@ -167,7 +167,7 @@ export function buildOpenAIReferenceRequest(body,inputs,mode) {
     validateOpenAIImageBody(body,mode,{final:true,references:true});
     const capacity=modeCapacity(mode,body.model);
     if(!Array.isArray(inputs) || !inputs.length || inputs.length>capacity)throw Error('当前原图参考方式需要 1～'+capacity+' 张图片。');
-    const json=mode!=='edits';
+    const json=mode!=='edits'&&mode!=='gpt-json';
     const limit=mode==='seedream-json'?SEEDREAM_IMAGE_LIMIT:json?QWEN_IMAGE_LIMIT:GPT_IMAGE_LIMIT;
     const images=inputs.map(input=>({...imageBytes(input,limit),style:input?.style===true}));
     const total=images.reduce((sum,{blob})=>sum+blob.size,0),max=mode==='seedream-json'?TOTAL_IMAGE_LIMIT:json?QWEN_TOTAL_IMAGE_LIMIT:TOTAL_IMAGE_LIMIT;
@@ -200,6 +200,12 @@ export function buildOpenAIReferenceRequest(body,inputs,mode) {
     // mini and unverified relay names must not receive an unsupported setting.
     if(/(?:^|[/:])gpt-image-1\.5(?:-\d{4}-\d{2}-\d{2})?$/i.test(body.model))fields.input_fidelity='high';
     else if(isKnownGptImageModel(body.model))delete fields.input_fidelity;
+    if(mode==='gpt-json'){
+        const sources=images.map(({image,blob})=>({image_url:qwenImageUri(image,blob,'GPT JSON ',GPT_IMAGE_LIMIT)}));
+        const output={...fields,images:sources};
+        if(new TextEncoder().encode(JSON.stringify(output)).length>TOTAL_IMAGE_LIMIT)throw Error('GPT JSON 请求超过 64 MiB，请减少图片或使用文件上传。');
+        return {path:'/images/edits',body:output};
+    }
     const form=new FormData();
     for(const [name,value]of Object.entries(fields))if(value!==undefined && value!==null) {
         if(typeof value!=='string' && typeof value!=='number' && typeof value!=='boolean')throw Error('OpenAI 附图请求包含不支持的嵌套参数。');

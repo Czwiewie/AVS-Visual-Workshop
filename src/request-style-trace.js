@@ -60,7 +60,8 @@ function bodyImageCount(connection,request) {
     const body=request?.body;
     // ComfyUI receives a graph with text substitutions. Arbitrary workflow
     // nodes are not proof that this client uploaded the chosen style image.
-    if(connection?.imageProtocol==='comfy' || !body)return 0;
+    if(connection?.imageProtocol==='comfy')return list(request?.comfyImages).filter(r=>fileImage(r.blob)&&r.node&&body?.prompt?.[r.node]?.class_type==='LoadImage').length;
+    if(!body)return 0;
     if(typeof body.getAll==='function' && typeof body.entries==='function') {
         return [...body.getAll('image[]'),...body.getAll('image')].filter(fileImage).length;
     }

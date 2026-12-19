@@ -1,7 +1,7 @@
 import {readBaiBaiFile,planBaiBai,applyBaiBai} from './artist-migration.js';
 export function migrationMarkup(){
-    return '<details class="studio-card" data-field="bbBox" data-nai-only><summary>从柏宝绘迁移画师串</summary>'+
-        '<div class="studio-stack"><p class="studio-note">只复制用户画师串和已填写的正负词、质量词。保留当前选择和所有旧串。同名另存，内容相同跳过。方案只用来标出柏宝绘当前选择，旧方案里的词不导入。内置串请先在柏宝绘复制为用户条目。</p>'+
+    return '<details class="studio-card" data-field="bbBox" data-nai-only><summary>从柏宝绘迁移画师串 · 只选文字</summary>'+
+        '<div class="studio-stack"><p class="studio-note">需要绑定参数、配方和任务预设时，请打开设置 → 备份空间。这里仅复制用户画师串和已填写的正负词、质量词。保留当前选择和所有旧串。同名另存，内容相同跳过。方案只用来标出柏宝绘当前选择，旧方案里的词不导入。内置串请先在柏宝绘复制为用户条目。</p>'+
         '<button type="button" data-lock data-field="bbRead">读取本酒馆画师串</button>'+
         '<label class="studio-file">读取柏宝绘 JSON<input data-field="bbFile" type="file" accept=".json,application/json" data-lock></label>'+
         '<p class="studio-note" role="status" data-field="bbStatus"></p>'+

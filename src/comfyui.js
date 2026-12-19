@@ -1,3 +1,4 @@
+import {mountInputFiles} from './reference-controls.js';
 import {reviewWire} from './illustration/final-wire.js';
 import {decodeComfyWorkflow} from './comfy-workflow-import.js';
 import {comfyConnectionInfo,inspectComfyWorkflowSchema,comfyHistoryState} from './comfy-connection.js';
@@ -11,7 +12,7 @@ const hasToken = (value,tokens) => typeof value==='string' && tokens.some(token=
 const hasComfyMarker = slot => Object.values(comfyToken).some(tokens=>hasToken(slot.value,tokens));
 
 function validateComfyPlaceholders(graph) {
-    const allowed = new Set([...Object.values(comfyToken).flat(),...seedTokens]);
+    const allowed = new Set([...Object.values(comfyToken).flat(),...seedTokens,'%nl%']);
     for (const {inputs} of Object.values(graph)) for (const [key,value] of Object.entries(inputs)) {
         // Save nodes own filename formatting (e.g. %width%, %year%).
         if (typeof value!=='string' || key==='filename_prefix') continue;
@@ -181,6 +182,9 @@ export function buildComfyRequest(workflow,mode,prompt,draw={}) {
     }
     for (const kind of ['positive','negative']) injected[kind]=[...new Set(comfySlots(workflow.graph)
         .filter(slot=>isComfySlotBound(slot,workflow[kind],kind)).map(slot=>graph[slot.node].inputs[slot.key]))];
+    for(const [id,node] of Object.entries(graph))for(const [k,v] of Object.entries(node.inputs)){
+        if(typeof v==='string'&&v.includes('%nl%')&&k!=='filename_prefix'&&String(workflow.graph[id]?.inputs?.[k]).includes('%nl%'))node.inputs[k]=v.replaceAll('%nl%',()=>prompt.nl??(mode==='prose'?prompt.positive:''));
+    }
     const details={workflow,mode,seed:seedApplied?seed:undefined,positive:injected.positive.join('\n'),negative:injected.negative.join('\n')};
     return {path:'/prompt',model:workflow.name,body:{prompt:graph},prompt:details.positive,comfy:details};
 }
@@ -203,11 +207,12 @@ function comfyError(data,key) {
 
 async function comfyFetch(base,path,key,signal,{body,query}={}) {
     const headers={};
-    if (body) headers['Content-Type']='application/json';
+    const upload=body instanceof FormData;
+    if (body&&!upload) headers['Content-Type']='application/json';
     if (key) headers.Authorization='Bearer '+key;
     try {
         return await fetch(comfyUrl(base,path,query),{
-            method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,headers,signal,
+            method:body?'POST':'GET',body:upload?body:body?JSON.stringify(body):undefined,headers,signal,
             credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store'
         });
     } catch (error) {
@@ -305,7 +310,11 @@ export async function generateWithComfy(config,key,request,signal,readImage,onRe
         let submissionError = '';
         if (id == null) {
             comfyUrl(config.imageBase,'/prompt');
-            const reviewedBody=request.body;
+            let reviewedBody=request.body;
+            if(request.comfyImages?.length)try{
+                reviewedBody=await mountInputFiles(request,
+                    form=>comfyFetch(config.imageBase,'/upload/image',key,combined,{body:form}),combined);
+            }catch(error){throw Object.assign(Error(error?.message||'图片未上传，工作流尚未提交。'),{beforeSubmit:true});}
             reviewWire(config,'/prompt',reviewedBody,request.styleTrace);
             combined.throwIfAborted();
             submissionPending = true;
@@ -361,6 +370,7 @@ export async function generateWithComfy(config,key,request,signal,readImage,onRe
         const failure = submissionPending ? Error('ComfyUI 提交状态未知，任务可能已经进入队列。请先在 ComfyUI 检查队列和历史；再次提交可能重复生成。') :
             signal?.aborted ? Error(id ? '已停止等待，ComfyUI 任务仍可取回。':'已取消等待。') :
             timed.aborted ? Error('等待 ComfyUI 超过 15 分钟'+(id ? ' · 任务 '+id : '。')) : error;
+        if(error?.beforeSubmit)failure.beforeSubmit=true;
         if (submissionPending) failure.comfySubmissionUnknown = true;
         if (id && !terminal) failure.comfyTask = id;
         throw failure;

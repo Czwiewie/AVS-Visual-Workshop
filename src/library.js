@@ -1,3 +1,4 @@
+import {directedSpec,spanAt} from './comic/geometry.js';
 import {pendingIllustrations} from './illustration-store.js';
 import {comicHoldKey,comicReceiptKey,createPanelRecovery} from './comic/recovery.js';
 function decodedSource(row,kind) {
@@ -66,8 +67,9 @@ export function pictureLibrary(host, name, onArtworkSaved) {
     // Only fresh commits can trigger optional observation. Reads and metadata updates never do.
     const saved=row=>{try{onArtworkSaved?.(row);}catch{/* Artwork has already committed. */}};
     const pending=pendingIllustrations(host,name);
-    const imageIds = comic => new Set((comic?.panels ?? []).flatMap(panel => [panel.imageId,panel.previousImageId,...(panel.priorVersions??[]).map(v=>v.imageId)]).filter(Boolean));
-    const currentImages = comic => comic?.panels?.some(panel=>panel.imageId);
+    const imageIds = comic => new Set([...(comic?.panels ?? []).flatMap(panel => [panel.imageId,panel.previousImageId,...(panel.priorVersions??[]).map(v=>v.imageId)]),
+        ...(comic?.unsplitPages??[]).map(v=>v.imageId),...(comic?.sheetOriginals??[]).map(v=>v.imageId)].filter(Boolean));
+    const currentImages = comic => comic?.panels?.some(panel=>panel.imageId)||!!comic?.unsplitPages?.length;
     const storedComic = (key,record) => ({id:record.historyId,sourceKey:key,date:record.historyAt,record});
     let database;
     function openDatabase() {
@@ -175,8 +177,20 @@ export function pictureLibrary(host, name, onArtworkSaved) {
                     const pending=hold.result;
                     if((pending||receipt)&&(!pending||!receipt||pending.id!==receipt.id||
                         pending.owner!==receipt.owner||pending.revision!==revision||record.historyId!==protectedId||
-                        record.panels[pending.index]?.id!==pending.panelId||record.panels[pending.index]?.imageId!==pending.id)){
+                        record.panels[pending.index]?.id!==pending.panelId||
+                        (record.panels[pending.index]?.imageId!==pending.id&&
+                            !(pending.sheet&&record.unsplitPages?.some(v=>v.page===pending.sheet.page&&v.imageId===pending.id)&&
+                              images.some(([id,blob])=>id===pending.id&&blob?.size))))){
                         conflict=true;transaction.abort();return;
+                    }
+                    if(pending?.sheet&&record.panels[pending.index]?.imageId===pending.id){
+                        const ids=record.panels.slice(pending.index,pending.index+pending.sheet.size).map(p=>p.imageId);
+                        const original=record.sheetOriginals?.find(v=>v.page===pending.sheet.page);
+                        if(original?.imageId!==pending.id+'-sheet'||!images.some(([id,b])=>id===original.imageId&&b?.size)||
+                           ids.length!==pending.sheet.size||new Set(ids).size!==ids.length||
+                           ids.some(id=>!id||!images.some(([k,blob])=>k===id&&blob?.size))){
+                            conflict=true;transaction.abort();return;
+                        }
                     }
                     try{
                         persist();
@@ -255,7 +269,9 @@ export function pictureLibrary(host, name, onArtworkSaved) {
                     active.onsuccess=()=>{
                         const current=active.result,isCurrent=current?.historyId===id;
                         const original=isCurrent?current:entry.record;
-                        const edited={...update(original),revision:(original.revision??0)+1};
+                        let edited;
+                        try {edited={...update(original),revision:(original.revision??0)+1};}
+                        catch(error){problem=error;transaction.abort();return;}
                         const keep=imageIds(edited);
                         for(const imageId of imageIds(original))if(!keep.has(imageId))art.delete(imageId);
                         if(!remove&&(edited.keepDraft||currentImages(edited)))history.put(storedComic(entry.sourceKey,edited));
@@ -336,7 +352,7 @@ export function pictureLibrary(host, name, onArtworkSaved) {
                         for(const id of imageIds(value.record))(removed.has(value.id)?candidates:keep).add(id);
                     }
                     for(const {key,value} of rows.comics){
-                        if(removed.has(value.historyId)) stores.comics.put({...value,revision:(value.revision??0)+1,panels:value.panels.map(clearArt)},key);
+                        if(removed.has(value.historyId)) stores.comics.put({...value,revision:(value.revision??0)+1,panels:value.panels.map(clearArt),unsplitPages:[],sheetOriginals:[]},key);
                         else for(const id of imageIds(value))keep.add(id);
                     }
                     for(const id of candidates) if(!keep.has(id)){
@@ -385,12 +401,19 @@ export function pictureLibrary(host, name, onArtworkSaved) {
         renameComic(id,title) {
             return editComicHistory(id,record=>({...record,title}));
         },
-        clearComicPage(id,page,cellCount) {
-            return editComicHistory(id,record=>({...record,panels:record.panels.map((panel,index)=>
-                Math.floor(index/cellCount)===page ? clearArt(panel) : panel)}));
+        clearComicPage(id,page,cellCount,revision) {
+            return editComicHistory(id,record=>{
+                if(revision!=null && record.revision!==revision)throw Error('漫画已修改，请刷新后重新选择要清空的页。');
+                const {start,end}=record.layout==='director'?spanAt(directedSpec(record.pages,record),page):
+                    {start:page*cellCount,end:(page+1)*cellCount};
+                return {...record,
+                    ...(record.unsplitPages?{unsplitPages:record.unsplitPages.filter(v=>v.page!==page)}:{}),
+                    ...(record.sheetOriginals?{sheetOriginals:record.sheetOriginals.filter(v=>v.page!==page)}:{}),
+                    panels:record.panels.map((panel,index)=>index>=start&&index<end?clearArt(panel):panel)};
+            });
         },
         dropComic(id) {
-            return editComicHistory(id,record=>({...record,panels:record.panels.map(clearArt)}),true);
+            return editComicHistory(id,record=>({...record,panels:record.panels.map(clearArt),unsplitPages:[],sheetOriginals:[]}),true);
         },
         async list(source) {
             const rows = await operation('gallery', 'readonly', (store, result) => {

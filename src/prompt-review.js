@@ -1,3 +1,4 @@
+import {showInputStrip} from './reference-controls.js';
 import {assertBindings,showFrameCheck} from './illustration/request-preflight.js';
 import {checkFinalPrompt,showPromptBudget} from './illustration/prompt-budget.js';
 import {showNaiWeights} from './illustration/nai-weight-review.js';
@@ -9,6 +10,7 @@ import {registerNaiArtistRequest} from './nai-artist-policy.js';
 import {comfySlots,isComfySlotBound} from './comfyui.js';
 
 // Adapters edit the final wire fields; no model runs after user approval.
+import {editionReview,editionCost} from './nai-edition.js';
 export function requestPromptFields(request) {
     const body=request.body,fields=[];
     const field=(key,label,value,write,required=false)=>fields.push({key,label,value:String(value??''),write,required});
@@ -82,6 +84,13 @@ export function applyReviewedPrompts(request,values,connection,style,prior){
         const original=request.promptReview?.originals?.[f.key]??f.value;
         if(original!==sent[f.key])originals[f.key]=original;
     }
+    if(request.naiEdition?.suggestion!==undefined){
+        const info=request.naiEdition;
+        info.changed=sent.negative===info.suggestion;
+        info.notes=info.notes.filter(s=>!s.startsWith('本次负向'));
+        if(info.changed)info.notes.push('本次负向副本已移除 '+info.removed.join('、'));
+        else if(sent.negative!==info.original)info.notes.push('本次负向已手动修改');
+    }
     request.promptReview={version:1,confirmedAt:Date.now(),fields:sent,originals,...(request.naiLayout?{layout:layoutReceipt(request.naiLayout)}:{})};
     return request;
 }
@@ -98,7 +107,9 @@ async function signature(host,request){
     if(typeof body?.entries==='function'){
         value=await Promise.all([...body.entries()].map(async([key,item])=>[key,typeof item==='string'?item:{type:item.type,size:item.size,hash:await digest(host,await item.arrayBuffer())} ]));
     }else value=body;
-    const data=new TextEncoder().encode(JSON.stringify([request.path,request.model,value]));
+    const attached=[];
+    for(const r of request.comfyImages||[])attached.push([r.node,r.blob.type,await digest(host,await r.blob.arrayBuffer())]);
+    const data=new TextEncoder().encode(JSON.stringify([request.path,request.model,value,attached]));
     return digest(host,data);
 }
 export function createPromptReview(host,lastTap=()=>undefined){
@@ -144,6 +155,7 @@ export function createPromptReview(host,lastTap=()=>undefined){
                 for(const row of current.rows)if(row.accept&&!row.accept.checked){
                     row.accept.focus();throw Error('请先核对未自动合并的原文。');
                 }
+                for(const row of current.rows){const fail=await row.strip?.ready;if(fail)throw fail;}
                 const counters=current.rows.map(row=>row.weights?.ready).filter(Boolean);
                 if(counters.length)await Promise.all(counters);
                 if(active!==current)return;
@@ -186,6 +198,7 @@ export function createPromptReview(host,lastTap=()=>undefined){
             dialog.querySelector('header p').textContent=entries.every(e=>e.trial==='endfield')?'三人固定场景，不上传对照原画。画师串、工作流和种子见本次线路说明。确认后逐张提交，可能计费。':'已锁定这组提示词和种子。确认后逐张提交，可能计费。';
             dialog.querySelector('[data-review-cancel]').textContent='取消实测';
         }
+        const cost=editionCost(entries);
         const rows=entries.map((entry,index)=>{
             let accept;
             const card=document.createElement('details');card.open=index===0;const summary=document.createElement('summary');summary.textContent=entry.label||'第 '+(index+1)+' 张 · '+entry.request.model;card.append(summary);
@@ -204,6 +217,7 @@ export function createPromptReview(host,lastTap=()=>undefined){
                     (entry.note?'\n'+entry.note:'');
                 summary.textContent='实际发送内容';
             }
+            const strip=showInputStrip(card,entry);
             if(entry.conflicts?.length){
                 const tip=document.createElement('p');tip.className='studio-note';
                 tip.textContent='以下旧提示词与新内容有冲突，未自动合并。请对照后在下方修改。';
@@ -222,6 +236,7 @@ export function createPromptReview(host,lastTap=()=>undefined){
             }
             const fields=requestPromptFields(entry.request),inputs={},draftKey=JSON.stringify([scope,entry.reviewKey,entry.note,entry.label,entry.request.model,layoutReceipt(entry.request.naiLayout),entry.request.naiLooks?.map(p=>[p?.id,p?.floor,p?.swipe,p?.wardrobe]),fields.map(f=>[f.key,f.value])]);
             for(const f of fields){const label=document.createElement('label'),input=document.createElement('textarea');label.textContent=f.label;input.rows=f.required?8:3;input.readOnly=!!entry.trial;input.value=entry.trial?f.value:drafts.get(draftKey)?.[f.key]??f.value;input.dataset.reviewField=f.key;input.setAttribute('aria-label',(entry.label||'第 '+(index+1)+' 张')+' '+f.label);label.append(input);card.append(label);inputs[f.key]=input;}
+            editionReview(card,entry,inputs);
             showFrameCheck(card,entry,fields,inputs);
             showPromptBudget(card,entry,fields,inputs);
             const weights=showNaiWeights(card,entry,inputs);
@@ -232,9 +247,9 @@ export function createPromptReview(host,lastTap=()=>undefined){
             showNaiLooks(card,entry.request,inputs);
             showMotionReview(card,entry.request,inputs);
             const layout=showNaiLayout(card,entry.request,inputs,drafts.get(draftKey)?.layout);
-            content.append(card);return{entry,fields,inputs,draftKey,accept,layout,weights};
+            content.append(card);return{entry,fields,inputs,draftKey,accept,layout,weights,strip};
         });
-        const count=document.createElement('p');count.className='studio-note';count.textContent='本次确认 '+entries.length+' 个出图请求。'+(title.includes('漫画')?'漫画文字由排字图层呈现；此处编辑画面提示词。':'');content.prepend(count);
+        const count=document.createElement('p');count.className='studio-note';count.textContent='本次确认 '+entries.length+' 个出图请求。'+(title.includes('漫画')?'漫画文字由排字图层呈现；此处编辑画面提示词。':'');if(cost)count.textContent+=' '+cost;content.prepend(count);
         if(swap){
             count.className='avs-swap-transition';
             count.textContent=(swap.floor==null?'手写插画':'第 '+swap.floor+' 楼')+' · 另存新版';
@@ -244,7 +259,7 @@ export function createPromptReview(host,lastTap=()=>undefined){
         content.scrollTop=0;
         return new Promise((resolve,reject)=>{
             const stop=()=>active?.finish(false,signal?.reason);const current={rows,signal,valid,finish(ok,reason){if(active!==current)return;signal?.removeEventListener('abort',stop);for(const row of current.rows){
-                row.weights?.dispose();
+                row.weights?.dispose();row.strip?.dispose();
                 if(row.entry.trial)continue;
                 if(ok)drafts.delete(row.draftKey);
                 else drafts.set(row.draftKey,{...Object.fromEntries(Object.entries(row.inputs).map(([key,node])=>[key,node.value])),layout:row.layout?.draft()});

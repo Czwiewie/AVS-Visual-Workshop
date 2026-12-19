@@ -1,3 +1,4 @@
+import {baiPlanMarkup} from './bai-view.js';
 import {migrationMarkup} from './artist-migration-view.js';
 import {endfieldMarkup} from './illustration/endfield-view.js';
 import {trialMarkup} from './illustration/nai-trial-view.js';
@@ -123,7 +124,7 @@ export function workshopPanel(samplers) {
     const modelButtons = Object.entries(MODEL_NAMES).map(([id, label]) =>
         `<button type="button" data-nai-model="${id}" aria-pressed="false" data-lock>${label}</button>`).join('');
     return `
-    <header class="studio-brand-header"><button type="button" aria-label="返回" title="返回" data-field="pageBack">${studioIcon('back')}</button><span class="avs-sign"><span class="avs-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path d="m5.5 17 1.2-4 10-10a1.4 1.4 0 0 1 2 0L21 5.3a1.4 1.4 0 0 1 0 2l-10 10L5 19Zm9-11 4 4M4 22h16M5 3v5M2.5 5.5h5"/></svg></span><span class="avs-byline"><h2 class="avs-name">视觉工坊</h2><span class="avs-release"><b>AVS</b>R1.9.8</span></span></span><button type="button" data-field="pageMenu" aria-label="切换页面" aria-controls="avs-top-nav avs-create-nav" aria-expanded="false" hidden>菜单</button><button type="button" class="studio-close" data-field="close" aria-label="关闭视觉工坊" title="关闭">${studioIcon('close')}</button></header>
+    <header class="studio-brand-header"><button type="button" aria-label="返回" title="返回" data-field="pageBack">${studioIcon('back')}</button><span class="avs-sign"><span class="avs-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path d="m5.5 17 1.2-4 10-10a1.4 1.4 0 0 1 2 0L21 5.3a1.4 1.4 0 0 1 0 2l-10 10L5 19Zm9-11 4 4M4 22h16M5 3v5M2.5 5.5h5"/></svg></span><span class="avs-byline"><h2 class="avs-name">视觉工坊</h2><span class="avs-release"><b>AVS</b>R1.10.3</span></span></span><button type="button" data-field="pageMenu" aria-label="切换页面" aria-controls="avs-top-nav avs-create-nav" aria-expanded="false" hidden>菜单</button><button type="button" class="studio-close" data-field="close" aria-label="关闭视觉工坊" title="关闭">${studioIcon('close')}</button></header>
     <nav id="avs-top-nav" class="studio-nav" aria-label="视觉工坊主分类">${tabButtons}</nav>
     <nav id="avs-create-nav" class="studio-subnav" data-field="creationNav" aria-label="创作类型">${creationButtons}</nav>
     <div class="studio-scroll" data-field="scroll">
@@ -258,7 +259,7 @@ export function workshopPanel(samplers) {
         </form>
       </dialog>
 
-      <section data-page="comic" hidden><div class="studio-page-head avs-section-title"><h3>剧情漫画</h3><p class="studio-note">先看分镜，再逐格画</p></div><div class="studio-group studio-stack avs-create-form">
+      <section data-page="comic" hidden><div class="studio-page-head avs-section-title"><h3>剧情漫画</h3><p class="studio-note">按剧情编排，确认后出图</p></div><div class="studio-group studio-stack avs-create-form">
         <div class="avs194-field"><label for="avs194-comic-source">剧情来源楼层</label>
         <div class="avs-comic-origin avs194-pair"><select id="avs194-comic-source" data-field="comicFloor" data-lock></select>
         <button type="button" data-field="comicPickPassage" data-lock aria-expanded="false">选择正文片段</button></div></div>
@@ -279,16 +280,33 @@ export function workshopPanel(samplers) {
             <button type="button" class="studio-primary" data-field="comicConfirmPassages" data-lock disabled>确认使用</button>
           </div>
         </div>
+        <div class="studio-grid avs-director-options">
+          <label>分镜方式<select data-field="comicRoute" data-lock><option value="auto">自动导演</option><option value="fixed">自选版式</option></select></label>
+          <label data-field="comicAutoBox">画面表现<select data-field="comicArtChoice" data-lock><option value="smart">跟随剧情</option><option value="ink">黑白漫画</option><option value="color">彩色漫画</option></select></label>
+        </div>
+        <div class="studio-stack" data-field="comicFixedBox" hidden>
         <div class="studio-grid studio-grid-compact avs-format">
           <label>每页版式<select data-field="comicLayout" data-lock>${Object.entries(COMIC_LAYOUTS).map(([key,layout]) =>
               `<option value="${key}">${layout.name}</option>`).join('')}</select></label>
           <label>页数<select data-field="comicPages" data-lock><option>1</option><option>2</option><option>3</option></select></label>
         </div>
         ${layoutStrip(COMIC_LAYOUTS)}
+        <label class="studio-check"><input type="checkbox" data-field="comicManual" data-lock>手动编写各格提示词</label><div class="studio-stack" data-field="comicManualBox" hidden><p class="studio-note">每格填写完整画面提示词；此模式不调用提示词 API 代写。对白与拟声词仍可在分镜编辑区添加。</p><div class="studio-stack" data-field="comicManualInputs"></div></div>
+        </div>
+        <details class="studio-card studio-stack" data-field="lessonBox">
+          <summary>自动分镜技法</summary>
+          <label>参考方式<select data-field="lessonPick" data-lock></select></label>
+          <p class="studio-note" data-field="lessonText"></p>
+          <button type="button" data-field="lessonRemove" hidden data-lock>删除这条技法</button>
+          <p class="studio-note">点「发送并学习」才将截图交给提示词模型。工坊只保存提炼的技法，可存 24 条。</p>
+          <input data-field="lessonFile" type="file" accept="image/png,image/jpeg,image/webp" hidden data-lock>
+          <button type="button" class="avs-learn-image" data-field="lessonChoose" data-lock>选择漫画截图</button>
+          <span class="studio-note" data-field="lessonFileName" style="overflow-wrap:anywhere"></span>
+          <button class="studio-primary" type="button" data-field="lessonSend" hidden data-lock>发送并学习</button>
+        </details>
         <details class="studio-card" data-field="comicRangeDetails"><summary>查看分镜原文</summary><p class="avs-comic-excerpt" data-field="comicExcerpt"></p></details>
         <label data-field="comicFocusBox">画面重点（选填）<input data-lock data-field="comicFocus" maxlength="400" placeholder="例如，突出她递出钥匙时的犹豫"></label>
         <p class="studio-note" data-field="comicFandomStatus" role="status" hidden></p>
-        <label class="studio-check"><input type="checkbox" data-field="comicManual" data-lock>手动编写各格提示词</label><div class="studio-stack" data-field="comicManualBox" hidden><p class="studio-note">每格填写完整画面提示词；此模式不调用提示词 API 代写。对白与拟声词仍可在分镜编辑区添加。</p><div class="studio-stack" data-field="comicManualInputs"></div></div>
         <details class="studio-card studio-stack"><summary>阅读、排字与黑白网点 · 默认日式</summary><div class="studio-grid">
           <label>阅读方向<select data-field="comicReading" data-lock><option value="rtl">日式 · 右到左</option><option value="ltr">左到右</option></select></label>
           <label>文字方向<select data-field="comicFlow" data-lock><option value="vertical">日式竖排</option><option value="horizontal">横排</option></select></label>
@@ -307,17 +325,38 @@ export function workshopPanel(samplers) {
             <label>预览页<select data-field="comicPage" data-lock></select></label>
             <button type="button" data-field="comicFirstGap" data-lock hidden>定位未画格</button>
           </div>
+          <div class="studio-stack avs-director-strip" data-field="comicAtlas" hidden>
+            <div data-field="comicLeaves" class="avs-page-leaves" aria-label="翻页预览"></div>
+            <p data-field="comicTurn" class="studio-note"></p>
+            <details data-field="comicChecks"><summary data-field="comicCheckSummary">检查分镜</summary><div data-field="comicCheckList" class="studio-stack"></div></details>
+            <label class="studio-check"><input type="checkbox" data-field="comicAudit" data-lock>出图后复核动作、人物和落字</label>
+            <p class="studio-note">勾选后按页发送缩略图给视觉模型，附上前页末格核对衔接。返修前会列出画格和请求数。</p>
+            <details class="studio-stack"><summary>出图方式</summary>
+              <label>漫画生成<select data-field="comicProduction" data-lock><option value="smart">自动 · NAI 5 按页判断</option><option value="individual">逐格精绘</option><option value="hybrid">按页判断 · 含其他模型</option></select></label>
+              <p class="studio-note">NAI 5 Full 支持 2 至 5 格直切页。高难动作、局部返修和 NAI 4.5 逐格画。勾选中转合绘前请确认支持人物坐标。其他模型仅在智能合绘下尝试简单条带。加入待画清单时一并保存出图方式和复核选项。拆页不确定时可下载原页，或保留后改为逐格。</p>
+            </details>
+            <button data-field="comicRepair" data-lock type="button" hidden>只返修问题格</button>
+          </div>
+          <button type="button" data-lock data-field="comicPageOnly" hidden>仅画本页</button>
+          <canvas class="studio-comic-canvas" data-field="comicCanvas" role="img" aria-label="当前漫画页预览"></canvas>
           <div class="studio-storyboard" data-field="comicStoryboard" aria-label="分镜节奏与顺序"></div>
           <button type="button" class="studio-primary" data-field="comicGenerate" data-lock>确认分镜并生成</button>
           <div class="studio-row studio-actions">
             <button type="button" data-field="comicExport" data-lock>下载本页 PNG</button>
             <button type="button" data-field="comicInsert" data-lock>插入本页到正文</button>
           </div>
-          <canvas class="studio-comic-canvas" data-field="comicCanvas" role="img" aria-label="当前漫画页预览"></canvas>
+          <button type="button" data-field="comicBook" data-lock hidden>下载全卷 CBZ</button>
+          <details class="studio-stack" data-field="comicFiles" hidden>
+            <summary>本页原稿与绘制记录</summary>
+            <p class="studio-note">收录当前画格、已有合绘原图和绘制参数。画格齐全时另附排字成页。原图可能含服务商写入的提示词。</p>
+            <button type="button" data-field="comicSheetDownload" hidden>下载合绘原图</button>
+            <button type="button" data-field="comicEvidence" data-lock>导出本页原稿 ZIP</button>
+          </details>
           <label>当前画格<select data-field="comicPanel" data-lock></select></label>
           <details class="studio-group studio-stack" data-field="comicLettersEditor"><summary>对白与排字</summary>
             <label class="studio-check"><input type="checkbox" data-field="comicAutoScan" data-lock>出图后自动识别落字区</label>
             <p class="studio-note">按页将画格缩略图发送到「设置」中配置的视觉模型。白字黑描边优先排在画内留白，拥挤画格使用格外留白。</p>
+            <button type="button" data-field="comicFillSounds" data-lock hidden>本机补排拟声</button>
             <div class="studio-stack" data-field="comicLetters"></div>
             <button type="button" data-field="comicAddLetter" data-lock>添加文字</button>
           </details>
@@ -411,8 +450,10 @@ export function workshopPanel(samplers) {
             <label class="studio-file">导入配方<input type="file" accept=".json,application/json" data-field="recipeImport" data-lock></label>
           </div>
         </details><details class="studio-card studio-stack" data-field="naiReferencePanel" data-generation-control="nai" hidden>
-          <summary>重画旧图 · NovelAI 人物参考</summary>
-          <label class="studio-check"><input type="checkbox" data-field="naiReferenceEnabled" data-lock>重画时使用原图已保存的人物参考图</label>
+          <summary>NovelAI 精确参考</summary>
+          <label>原图上传格式<select data-field="naiReferenceUpload" data-lock><option value="auto">自动选择</option><option value="multipart">表单上传（multipart/form-data）</option><option value="json">JSON 上传（Base64）</option></select></label>
+          <p class="studio-note">自动选择时，官方直连用表单，中转用 JSON。表单将完整图片和参数一起发送。/images/generations 仅支持 JSON。</p>
+          <label class="studio-check"><input type="checkbox" data-field="naiReferenceEnabled" data-lock>允许在单人画面中发送人物参考图</label>
           <p class="studio-note">每张使用精确参考的插画额外消耗 Anlas。设定一次后可继续一键出图。</p>
           <div class="studio-grid" data-field="naiReference45">
             <label>4.5 强度<input type="number" min="0.05" max="1" step="0.05" data-field="naiStrength45" data-lock></label>
@@ -450,6 +491,7 @@ export function workshopPanel(samplers) {
       </details>${workQueueMarkup()}</section>
       <section data-page="styles" hidden><div class="studio-page-head"><h3>画风与方案</h3><p class="studio-note">选择生图方式后，设置对应的画师串、工作流或参考图。</p><button type="button" data-field="styleBack" data-lock>使用当前画风，返回创作</button></div>
         ${generationCategoryNavigation('画风')}
+        ${baiPlanMarkup()}
         <div class="studio-group studio-stack"><h4 class="studio-group-heading">当前画风</h4><p class="studio-note" data-field="styleStatus" role="status"></p><button type="button" data-field="styleDefault" data-lock>恢复默认画风</button><p class="studio-note" data-field="referenceTransport" role="status" hidden></p></div>
         <div class="studio-stack studio-generation-pane" data-generation-pane="nai">
           <h4 class="studio-group-heading">NovelAI · 画师串与出图参数</h4>
@@ -466,7 +508,15 @@ export function workshopPanel(samplers) {
               <output class="studio-nai-adjust-preview" data-field="naiAdjustPreview" role="status" aria-live="polite">本轮有效参数将在生成前显示。</output>
             </div>
             <p class="studio-note">画幅、采样与人物参考按所选 NovelAI 型号生效。自动调整时可查看结果；切回手动后继续编辑自己的设置。</p>
-          </div><details class="studio-card studio-stack" data-field="naiAdvancedControls" data-generation-control="nai" data-nai-only>
+          </div><details class="studio-card studio-stack" data-field="naiEditionControls" data-generation-control="nai" data-nai-only>
+            <summary>按作品调整 NAI</summary>
+            <label>负向冲突<select data-field="editionFilter" data-lock><option value="smart">只修正自动补入的负向词</option><option value="original">保留原词</option><option value="copy">同时修正画师串的本次副本</option></select></label>
+            <label>画幅<select data-field="editionCanvas" data-lock><option value="smart">按镜头适配迁移默认尺寸</option><option value="original">沿用原有参数策略</option><option value="fit">优先适配镜头比例</option></select></label>
+            <label>每批最多出图请求数（0 为不限）<input type="number" data-field="editionLimit" data-lock min="0" max="128" step="1" inputmode="numeric"></label>
+            <label class="studio-check"><input type="checkbox" data-field="editionRelay" data-lock>在中转线路启用 NAI 5 整页合绘</label>
+            <label class="studio-check"><input type="checkbox" data-field="editionZoom" data-lock>审图时放大关键区域</label>
+            <p class="studio-note">请确认中转支持整页参数再开启。放大复核每次最多追加一次视觉请求，检查四处细节，不会自动重画。</p>
+          </details><details class="studio-card studio-stack" data-field="naiAdvancedControls" data-generation-control="nai" data-nai-only>
             <summary>高级采样参数（可选）</summary>
             <p class="studio-note">不展开即可一键生图。修改后点“应用高级参数”；按 NAI 4.5／5 分别记住，画师串原文不改写。不同中转支持范围以服务商说明为准。</p>
             <label>噪声调度<select data-field="naiNoiseSchedule" data-nai-manual data-lock><option value="karras">Karras</option><option value="exponential">Exponential</option><option value="polyexponential">Polyexponential</option></select></label>
@@ -522,6 +572,7 @@ export function workshopPanel(samplers) {
             <label>V4.5 强度<input data-field="naiStyleStrength45" type="number" min="0.01" max="1" step="0.05" value="0.6" data-lock></label>
             <label>V4.5 忠实度<input data-field="naiStyleFidelity45" type="number" min="0" max="1" step="0.05" value="0.4" data-lock></label>
           </div>
+          <label>透明区域与补边<select data-field="naiStyleBackground" data-lock><option value="#000">黑色背景</option><option value="#fff">白色背景</option></select></label>
           <label>图片适配方式<select data-field="naiStyleFit" data-lock><option value="contain">完整保留图片（默认）</option><option value="cover">填满画布，允许裁切边缘</option><option value="balanced">兼顾填满与保留画面</option></select></label>
           <label data-field="naiStyle5">V5 强度<input data-field="naiStyleStrength5" type="number" min="0.01" max="5" step="0.1" value="1.25" data-lock></label>
         </details>
@@ -675,6 +726,7 @@ export function workshopPanel(samplers) {
               <label class="studio-grow">预览页<select data-field="comicHistoryPage"></select></label>
               <button type="button" class="studio-primary" data-field="comicHistoryResume">继续编辑本页</button>
               <button type="button" data-field="comicHistoryDownload">下载本页 PNG</button>
+              <button type="button" data-field="comicHistoryBook" hidden>下载全卷 CBZ</button>
               <button type="button" data-field="comicHistoryInsert">把本页插入正文</button>
               <button type="button" data-field="comicFavorite" data-lock>收藏</button>
             </div>

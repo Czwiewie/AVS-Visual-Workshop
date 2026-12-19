@@ -1,3 +1,5 @@
+import {exportVolume} from './comic/volume.js';
+import {locate,spanAt} from './comic/geometry.js';
 import {comicSpec, drawComicPage, comicPageAsset, comicPageBlob} from './comics.js';
 import {sourceAt} from './scene.js';
 import {buildVisualState} from './visual-state.js';
@@ -11,9 +13,10 @@ export function comicPageLocation(source,record,page) {
     if(!source?.key||source.manualComic||!Number.isInteger(source.index)||source.index<0||
         record.sourceIndex!=null&&record.sourceIndex!==source.index||
         record.sourceRevision&&record.sourceRevision!==source.replyRevision)return {};
-    const {cells,pages}=comicSpec(record.layout,record.pages,record);
+    const spec=comicSpec(record.layout,record.pages,record),{pages}=spec;
     if(!Number.isInteger(page)||page<0||page>=pages)return {};
-    const panel=record.panels.slice(page*cells.length,(page+1)*cells.length).at(-1);
+    const {start,end}=spanAt(spec,page);
+    const panel=record.panels.slice(start,end).at(-1);
     if(!panel?.scene||panel.scene.userDirected)return {};
     const floor=source.index;
     if(!record.sourceRevision)return {floor};
@@ -32,8 +35,8 @@ export function createComicHistory({host,field,library,confirm,download,writeDet
     }
     function panelRange() {
         const spec = comicSpec(current.record.layout,current.record.pages,current.record);
-        const start = page*spec.cells.length;
-        return {spec,start,panels:current.record.panels.slice(start,start+spec.cells.length)};
+        const {start,end}=spanAt(spec,page);
+        return {spec,start,panels:current.record.panels.slice(start,end)};
     }
     let traceBox,traceBody,traceImage,traceSave,traceRestore,traceNote,traceUrl,traceFetch=0,activeTrace,displayedBlob;
 
@@ -210,6 +213,10 @@ export function createComicHistory({host,field,library,confirm,download,writeDet
             field('comicHistoryResume').disabled=managing;
             field('comicHistoryResume').textContent='继续编辑第 '+(page+1)+' 页';
         }
+        if(field('comicHistoryBook')){
+            field('comicHistoryBook').hidden=saved.record.pages<=1||saved.record.panels.some(p=>!p.imageId);
+            field('comicHistoryBook').disabled=managing;
+        }
         field('comicHistoryDownload').disabled = !complete;
         field('comicHistoryInsert').disabled = !complete;
         field('comicHistoryClearPage').disabled = !populated;
@@ -246,7 +253,7 @@ export function createComicHistory({host,field,library,confirm,download,writeDet
         if (!item) return;
         const {record} = item;
         const spec = comicSpec(record.layout,record.pages,record);
-        if (!keepPage) page = Math.max(0,Math.floor(record.panels.findIndex(panel=>panel.imageId)/spec.cells.length));
+        if (!keepPage) page = locate(spec,Math.max(0,record.panels.findIndex(panel=>panel.imageId))).page;
         field('comicHistoryPage').replaceChildren(...Array.from({length:record.pages},(_,i)=>
             new Option('第 '+(i+1)+' 页',String(i))));
         field('comicHistoryPage').value = String(page);
@@ -378,6 +385,10 @@ export function createComicHistory({host,field,library,confirm,download,writeDet
             const number=page,panel=Number(field('comicHistoryPanel').value);
             return resume(saved,number,panel,()=>modal().open&&current===saved&&page===number&&Number(field('comicHistoryPanel').value)===panel);
         });
+        if(field('comicHistoryBook'))field('comicHistoryBook').onclick=()=>manage(async saved=>{
+            const file=await exportVolume(host,saved.record,id=>library.getComicArt(id));
+            if(saved===current)download(file.blob,file.name);
+        });
         field('comicHistoryDownload').onclick = () => manage(async saved=>{
             const number = page;
             const spec=comicSpec(saved.record.layout,saved.record.pages,saved.record);
@@ -405,7 +416,7 @@ export function createComicHistory({host,field,library,confirm,download,writeDet
             const number = page, {spec} = panelRange();
             if (!await confirm('删除第 '+(number+1)+' 页现有画格及其出图记录？',
                 {title:'删除本页画格',accept:'删除',danger:true})) return;
-            await library.clearComicPage(saved.id,number,spec.cells.length);
+            await library.clearComicPage(saved.id,number,spanAt(spec,number).size,saved.record.revision);
             changed();
             await refresh();
         });

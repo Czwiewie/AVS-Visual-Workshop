@@ -2,7 +2,7 @@ import {resolveNaiConnection,naiRelayFormatHint,naiModelFormat,NAI_MODEL_IDS,ima
 
 export const GENERATION_CATEGORIES=['nai','comfy','other'];
 const NATIVE=['grok','gemini','seedream','qwen','minimax'];
-const REFERENCE_MODES=['edits','qwen-json','grok-json','seedream-json','minimax-json','nai-json','nai-envelope','nai-native','nai-stream'];
+const REFERENCE_MODES=['edits','gpt-json','qwen-json','grok-json','seedream-json','minimax-json','nai-json','nai-envelope','nai-native','nai-stream'];
 const DRAW_FIELDS=['width','height','seed','sampler','steps','scale','rescale','count','quality'];
 const object=value=>!!value && typeof value==='object' && !Array.isArray(value);
 const text=(value,fallback='')=>typeof value==='string'?value:fallback;

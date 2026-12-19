@@ -167,7 +167,9 @@ export function scopeFandom(plan, works = []) {
         const prefix = identityBase?.prefixed && identityBase.original ?
             identityBase.prefixed.slice(0,identityBase.prefixed.length-identityBase.original.length) : '';
         const positive = prefix && rest.positive.startsWith(prefix) ? rest.positive.slice(prefix.length) : rest.positive;
-        return {...rest,positive,...(comicName?{label:role.label}:{})};
+        // A manually bound archive portrait is independent of work/title matching.
+        const local=identity?.localPortrait && rest.archiveId && imageToken && identity.imageToken===imageToken;
+        return {...rest,positive,...(comicName?{label:role.label}:{}),...(local?{imageToken,identity:{imageToken,localPortrait:true},useReferenceImage:true}:{})};
     });
     return {...plan,characters:roles};
 }
