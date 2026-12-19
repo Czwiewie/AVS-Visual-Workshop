@@ -58,7 +58,7 @@ function portableGenerationCategories(value) {
                 item!==null && !['number','string','boolean'].includes(typeof item))))fail();
     }
     if(nai.official.naiModel!==undefined && typeof nai.official.naiModel!=='string')fail();
-    for(const [entry,protocols]of [[nai.relay,['nai','openai']],[other.generic,['openai']]]) {
+    for(const [entry,protocols]of [[nai.relay,['nai','nai-baibai','openai']],[other.generic,['openai']]]) {
         if(entry.otherProtocol!==undefined && !protocols.includes(entry.otherProtocol))fail();
         for(const key of ['otherBase','otherModel','otherSize','otherReply','naiModel'])if(entry[key]!==undefined && typeof entry[key]!=='string')fail();
     }

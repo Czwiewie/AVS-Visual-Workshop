@@ -122,7 +122,13 @@ export function validateStyleProfileSnapshot(raw) {
         }
     }
     if(c.naiRelayTransport!==undefined && !['native','stream','generations'].includes(c.naiRelayTransport))throw Error('画风方案的NAI中转端点类型无效。');
-    if(c.naiRelayPayload!==undefined && !['native','nai-extension'].includes(c.naiRelayPayload))throw Error('画风方案的NAI中转包装无效。');
+    if(c.naiRelayPayload!==undefined){
+        const payload=c.naiRelayPayload==='baibai'?'native-full':c.naiRelayPayload;
+        if(!['native','nai-extension','native-full'].includes(payload))throw Error('画风方案的NAI中转包装无效。');
+        if(payload==='native-full' && (c.imageProtocol!=='nai'||c.imageProvider!=='other'||c.naiRelayTransport!=='native'))
+            throw Error('完整参数方案须使用 NovelAI 原生中转。');
+        connection.naiRelayPayload=payload;
+    }
     if (c.referenceSettings!==undefined) connection.referenceSettings=validateReferenceSettings(c.referenceSettings);
     const draw={...drawOptions(raw.draw),quality:raw.draw?.quality===true};
     let accent;

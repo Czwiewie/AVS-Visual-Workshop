@@ -60,7 +60,7 @@ import {archiveScope} from './identity.js';
 import {FANDOM_WORK_TYPES, adaptedDrawingCard, configuredFandomWorks, fandomCardKey, mergeFandomLooks, readDrawingCanon, scopeFandom} from './fandom.js';
 import {sourceAt, prose, optionalLooks, priorContext, withPassage, passageKey} from './scene.js';
 import {createPassagePicker} from './passage-picker.js';
-import {MODELS, MODEL_NAMES, OFFICIAL_NAI, IMAGE_PATHS, STYLE_FIELDS, SAMPLERS, DRAW_DEFAULTS, knownNaiModel, isGptImageModel, endpoint, extractStyle, analyzeArtistTemplate, searchFandom, planScene, planComic, planPoster, rewriteScene, scanComicArt, generate as generateImage, generatedImageInfo, drawOptions, modelPromptText, makeImageBody, makeImageRequest, identityImageLimit, supportsStyleImage, availableModels} from './api.js';
+import {MODELS, MODEL_NAMES, OFFICIAL_NAI, IMAGE_PATHS, STYLE_FIELDS, SAMPLERS, DRAW_DEFAULTS, knownNaiModel, isGptImageModel, endpoint, extractStyle, analyzeArtistTemplate, searchFandom, planScene, planComic, planPoster, rewriteScene, scanComicArt, generate as generateImage, generatedImageInfo, drawOptions, modelPromptText, makeImageBody, makeImageRequest, identityImageLimit, supportsStyleImage, availableModels, discoverImageModels, localImageModelChoices} from './api.js';
 import {NATIVE_IMAGE_PROVIDERS, nativeImageOptions} from './image-providers.js';
 import {pictureLibrary,historyMatches} from './library.js';
 import {createAcademyFeedback} from './theme.js';
@@ -128,7 +128,7 @@ export function compareStudioVersions(a, b) {
 }
 export function installStudio(host, owner, kind, css) {
     const {document, Option, MutationObserver, Image, URL} = host;
-    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.10.3';
+    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.10.3-AE2';
     const existing = host[slot];
     if (existing) {
         const order = compareStudioVersions(version, existing.version);
@@ -584,7 +584,7 @@ export function installStudio(host, owner, kind, css) {
         categoryKeys.write(kind,url,key,{remember:checked('remember'),category:kind==='other'?category:undefined});
     }
     function genericOwner(values) {
-        return generationCategory({...values,imageProvider:'other',imageProtocol:values.otherProtocol==='nai'?'nai':'openai'});
+        return generationCategory({...values,imageProvider:'other',imageProtocol:['nai','nai-baibai'].includes(values.otherProtocol)?values.otherProtocol:'openai'});
     }
     function categoryValues() {
         return {...Object.fromEntries(Object.keys(defaults).map(key=>[key,text(key)])),
@@ -712,9 +712,14 @@ export function installStudio(host, owner, kind, css) {
         if (model !== selectedNaiModel()) {
             const stored = settings();
             if (thirdPartyNaiModel()) {
+                const keepFull=text('otherProtocol')==='openai' && readOpenAIReferenceMode()==='nai-native-full';
                 field('otherModel').value = model;
+                if(keepFull)stored.otherReferenceBinding={key:openAIReferenceBindingKey(),mode:'nai-native-full'};
                 if (stored.imageProvider === 'other' && stored.otherBase === text('otherBase') &&
-                    stored.otherProtocol === text('otherProtocol')) stored.otherModel = model;
+                    stored.otherProtocol === text('otherProtocol')) {
+                    stored.otherModel=model;
+                    if(keepFull && typeof captureCurrentCategory==='function')captureCurrentCategory();
+                }
             } else {
                 field('naiModel').value = model;
                 stored.naiModel = model;
@@ -1437,7 +1442,7 @@ export function installStudio(host, owner, kind, css) {
     }
     function readOpenAIReferenceMode(base=text('otherBase'),model=text('otherModel'),binding=settings().otherReferenceBinding) {
         const key=openAIReferenceBindingKey(base,model);
-        return key && binding?.key===key && ['edits','gpt-json','qwen-json','grok-json','seedream-json','minimax-json','nai-json','nai-envelope','nai-native','nai-stream'].includes(binding.mode)?binding.mode:'auto';
+        return key && binding?.key===key && ['edits','gpt-json','qwen-json','grok-json','seedream-json','minimax-json','nai-json','nai-envelope','nai-native','nai-native-full','nai-stream'].includes(binding.mode)?binding.mode:'auto';
     }
     function syncOtherReferenceMode() {
         field('otherReferenceModeRow').hidden=text('imageProvider')!=='other' || text('otherProtocol')!=='openai';
@@ -1799,7 +1804,7 @@ export function installStudio(host, owner, kind, css) {
         populateStyles();
         if(p==='nai' && row.route==='nai-compatible' && cfg.naiRelayTransport) {
             field('otherProtocol').value='openai';saved.otherProtocol='openai';
-            const key=openAIReferenceBindingKey(),mode=cfg.naiRelayTransport==='native'?'nai-native':cfg.naiRelayTransport==='stream'?'nai-stream':cfg.naiRelayPayload==='nai-extension'?'nai-envelope':'nai-json';
+            const key=openAIReferenceBindingKey(),mode=['native-full','baibai'].includes(cfg.naiRelayPayload)?'nai-native-full':cfg.naiRelayTransport==='native'?'nai-native':cfg.naiRelayTransport==='stream'?'nai-stream':cfg.naiRelayPayload==='nai-extension'?'nai-envelope':'nai-json';
             saved.otherReferenceBinding=key?{key,mode}:null;
         }
         if(cfg.referenceSettings) {setNaiStyleOptions(cfg.referenceSettings.naiStyleReference,cfg.referenceSettings.sendOriginal);field('sendStyleOriginal').checked=cfg.referenceSettings.sendOriginal;if(p==='nai')saveNaiStyleOptions();else saveOriginalStyleOption();}
@@ -2776,7 +2781,9 @@ export function installStudio(host, owner, kind, css) {
         }
         if (detail.imageProvider === 'other') {
             const protocol = detail.imageProtocol || 'openai';
-            field('otherProtocol').value = protocol;
+            const full=protocol==='nai' && ['native-full','baibai'].includes(detail.naiRelayPayload);
+            field('otherProtocol').value=full?'openai':protocol;
+            if(full)settings().otherReferenceBinding={key:openAIReferenceBindingKey(text('otherBase'),model),mode:'nai-native-full'};
             if (nativeProtocols.includes(protocol)) {
                 field(protocol + 'Model').value = model;
                 syncImageFields();
@@ -3077,49 +3084,78 @@ export function installStudio(host, owner, kind, css) {
         }
     }
     async function listModels(signal, kind = 'vision') {
-        const modelField = kind + 'Model';
-        const url = text(kind + 'Base'), key = text(kind + 'Key');
-        const suffix = kind === 'vision' ? '/chat/completions' : IMAGE_PATHS[currentProtocol()];
-        stage('等待接口返回模型列表');
+        const modelField=kind+'Model',url=text(kind+'Base'),key=text(kind+'Key'),before=text(modelField);
+        const protocol=kind==='other'?text('otherProtocol'):'';
         const relay=kind==='other' && currentProtocol()==='nai';
-        let lookup=url;
-        if(relay){
-            const guide=naiRelayGuide({base:url,model:text('otherModel'),protocol:text('otherProtocol'),
-                mode:readOpenAIReferenceMode(),format:selectedNaiModel()});
-            if(!guide.modelsBase)throw Error(guide.message);
-            lookup=guide.modelsBase;
-        }
-        let models;
-        try{models=await availableModels(lookup,key,signal,suffix);}
-        catch(error){
-            if(!relay||signal.aborted)throw error;
-            const status=/HTTP (\d{3})/.exec(error.message)?.[0];
-            throw Error('中转模型列表无法读取'+(status?' · '+status:'')+'。可按服务商说明手填型号或填入标准型号，不影响已填配置。');
-        }
-        if (!models.length) {
-            setStatus('接口返回空列表，可手填模型名。');
+        const compatible=kind==='other' && (protocol==='openai'||relay);
+        const unchanged=()=>!disposed && dialog.open && !signal.aborted && url===text(kind+'Base') &&
+            key===text(kind+'Key') && before===text(modelField) && (kind!=='other'||protocol===text('otherProtocol'));
+        stage('等待接口返回模型列表');
+        let models,reason='';
+        if(compatible){
+            let preferV1=false;
+            if(relay){
+                const guide=naiRelayGuide({base:url,model:before,protocol,mode:readOpenAIReferenceMode(),format:selectedNaiModel()});
+                if(!guide.modelsBase)throw Error(guide.message);
+                preferV1=new URL(guide.modelsBase).pathname==='/v1/images/generations';
+            }
+            ({models,reason}=await discoverImageModels(url,key,signal,{preferV1}));
+        }else models=await availableModels(url,key,signal,kind==='vision'?'/chat/completions':IMAGE_PATHS[currentProtocol()]);
+        if(!unchanged())return;
+        if(!models.length && !compatible){setStatus('接口返回空列表，可手填模型名。');return;}
+        field('progressBox').hidden=true;
+        const local=models.length?null:localImageModelChoices(url,protocol);
+        const title=local?reason+' · 本地候选（未验证）':'选择'+(kind==='vision'?'视觉模型':'生图模型')+' · '+models.length+' 个';
+        const answer=await feedback.choose(title,local?local.map(row=>row.label):models,local?'':before);
+        if(answer===null || !unchanged())return;
+        const choice=local?.find(row=>row.label===answer);
+        if(local && !choice?.model){
+            setStatus('请按站点提供的名称手填生图型号，再保存连接。');
+            setTimeout(()=>{if(unchanged())field(modelField).focus?.();},0);
             return;
         }
-        if (!dialog.open || disposed) return;
-        field('progressBox').hidden = true;
-        const model = await feedback.choose('选择' + (kind === 'vision' ? '视觉模型' : '生图模型') + ' · ' + models.length + ' 个',
-            models,text(modelField));
-        if (model === null || disposed || signal.aborted) return;
-        field(modelField).value = model;
-        const stored = settings();
-        stored[kind + 'Base'] = url;
-        stored[modelField] = model;
-        if (kind === 'other') {
-            stored.imageProvider = 'other';
-            stored.otherProtocol = text('otherProtocol');
-            stored.otherSize = text('otherSize');
-            stored.otherReply = text('otherReply');
+        const model=local?choice.model:answer;
+        const hint=compatible?naiRelayFormatHint(model):'';
+        const mode=choice?.mode || (hint && protocol==='openai' && readOpenAIReferenceMode()==='nai-native-full'?'nai-native-full':'');
+        if(hint && generationCategories?.active==='other'){
+            if(!await adoptNaiRelayModel(url,key,model,mode,unchanged))return;
+        }else{
+            field(modelField).value=model;
+            const stored=settings();
+            stored[kind+'Base']=url;stored[modelField]=model;
+            if(kind==='other'){
+                if(mode){
+                    field('otherProtocol').value='openai';
+                    stored.otherReferenceBinding={key:imageConnectionBindingKey(url,model),mode};
+                }
+                if(hint)field('naiModel').value=stored.naiModel=hint;
+                stored.imageProvider='other';stored.otherProtocol=text('otherProtocol');
+                stored.otherSize=text('otherSize');stored.otherReply=text('otherReply');
+            }
+            writeKey(kind,url,key);
+            if(kind==='other')captureCurrentCategory();
+            save();syncImageFields();
         }
-        writeKey(kind,url,key);
-        if(kind==='other')captureCurrentCategory();
-        save();
-        syncImageFields();
-        setStatus('已使用模型：' + model);
+        setStatus(local?'已填入本地候选 '+choice.label+'。站点支持情况未验证。':'已使用模型 '+model);
+    }
+    // Do not write the temporary NAI address or key over the other category.
+    // Reuse only on explicit confirmation, including manual entry via Save.
+    async function adoptNaiRelayModel(url,key,model,mode,unchanged){
+        const format=naiRelayFormatHint(model);
+        const guide=naiRelayGuide({base:url,model,protocol:'openai',mode:mode||'auto',format});
+        if(!guide.ready)throw Error(guide.message);
+        const ok=await feedback.confirm('将当前地址、密钥和型号保存到 NovelAI 中转，替换该类目的中转连接。兼容协议保留「OpenAI 兼容图片生成」。'+guide.summary+'尚未提交生图。',
+            {title:'使用 NovelAI 绘图参数',accept:'沿用并切换'});
+        if(!ok || !unchanged() || generationCategories.active!=='other')return false;
+        const updated=captureGenerationCategory(generationCategories,'nai',{
+            imageProvider:'other',otherProtocol:'openai',otherBase:url,otherModel:model,naiModel:format,
+            otherReferenceBinding:mode?{key:imageConnectionBindingKey(url,model),mode}:null,naiReferenceRelayBase:''
+        });
+        restoreGenerationCategory(selectGenerationCategory(updated,'nai',defaults,{naiService:'relay'}));
+        field('otherKey').value=key;
+        writeKey('other',url,key,'nai');
+        save();syncImageFields();populateStyles();showArtistEditor(currentArtist()?.id);
+        return true;
     }
     async function compile(source, connection, signal, brief, style=selectedDrawingStyle(),planningDraw=readDraw()) {
         requireCreationArtist(connection,style);
@@ -3324,6 +3360,7 @@ export function installStudio(host, owner, kind, css) {
         if (connection.imageProvider === 'official' && !connection.imageKey) throw Error('请在「设置」中填写 NovelAI Token。');
         const provider = NATIVE_IMAGE_PROVIDERS[connection.imageProtocol];
         if (provider && !connection.imageKey) throw Error('请在「设置」中填写 ' + provider.label + ' 的 API Key。');
+        if(connection.naiRelayPayload==='native-full' && !connection.imageKey?.trim())throw Error('请在「设置」填写生图 API 密钥。');
         if (!connection.imageModel) throw Error('请在「设置」选择或填写生图模型。');
     }
     function rememberComicInputs(){
@@ -4559,7 +4596,7 @@ export function installStudio(host, owner, kind, css) {
                     field('otherModel').value=connection.imageModel;
                     if(connection.naiRelayTransport) {
                         field('otherProtocol').value='openai';
-                        const key=openAIReferenceBindingKey(),mode=connection.naiRelayTransport==='native'?'nai-native':connection.naiRelayTransport==='stream'?'nai-stream':connection.naiRelayPayload==='nai-extension'?'nai-envelope':'nai-json';
+                        const key=openAIReferenceBindingKey(),mode=['native-full','baibai'].includes(connection.naiRelayPayload)?'nai-native-full':connection.naiRelayTransport==='native'?'nai-native':connection.naiRelayTransport==='stream'?'nai-stream':connection.naiRelayPayload==='nai-extension'?'nai-envelope':'nai-json';
                         saved.otherReferenceBinding=key?{key,mode}:null;
                     } else if(saved.otherReferenceBinding?.key===openAIReferenceBindingKey() && saved.otherReferenceBinding.mode?.startsWith('nai-'))saved.otherReferenceBinding=null;
                 }
@@ -4788,7 +4825,7 @@ export function installStudio(host, owner, kind, css) {
         field('otherReferenceMode').onchange=()=>{
             const key=openAIReferenceBindingKey(),mode=text('otherReferenceMode');
             if(!key)throw Error('请先填写有效的接口地址与生图模型。');
-            settings().otherReferenceBinding=['edits','gpt-json','qwen-json','grok-json','seedream-json','minimax-json','nai-json','nai-envelope','nai-native','nai-stream'].includes(mode)?{key,mode}:null;save();syncImageFields();
+            settings().otherReferenceBinding=['edits','gpt-json','qwen-json','grok-json','seedream-json','minimax-json','nai-json','nai-envelope','nai-native','nai-native-full','nai-stream'].includes(mode)?{key,mode}:null;save();syncImageFields();
         };
         field('naiRelayCopy').onclick=async()=>{
             const report=naiRelayReport(relayFields(),settings().naiReferenceRelayBase);
@@ -5055,7 +5092,14 @@ export function installStudio(host, owner, kind, css) {
         action('close', () => dialog.close());
         field('pageBack').onclick=()=>navigation.stepBack(go,()=>sharedTheme.links.exit(dialog,field('close'),true));
         action('cancel', () => job?.abort('user'));
-        action('save', () => { readConnections({persist:true}); saveDraw(); notify('连接与偏好已保存。'); });
+        action('save', async () => {
+            if(generationCategories?.active==='other' && text('imageProvider')==='other' && text('otherProtocol')==='openai' && naiRelayFormatHint(text('otherModel'))){
+                const url=text('otherBase'),key=text('otherKey'),model=text('otherModel');
+                if(!await adoptNaiRelayModel(url,key,model,'',()=>!disposed && dialog.open && !job && text('otherProtocol')==='openai' &&
+                    text('otherBase')===url && text('otherKey')===key && text('otherModel')===model))return;
+            }
+            readConnections({persist:true});saveDraw();notify('连接与偏好已保存。');
+        });
         action('resetDraw', () => { setDraw(); saveDraw(); setStatus('已恢复绘图默认值。'); });
         action('presetApply', applyDrawPreset);
         action('presetSave', storeDrawPreset);
