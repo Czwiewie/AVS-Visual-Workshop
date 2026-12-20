@@ -43,7 +43,7 @@ import {historyArtistPlan,rawArtistDiagnostics} from './artist-compatibility.js'
 import {generationCategory,assertGenerationCategory,createGenerationCategories,captureGenerationCategory,selectGenerationCategory} from './generation-categories.js';
 import {createCategoryKeyStore} from './category-keys.js';
 import {naiReferenceScope,naiRelayReport} from './nai-reference-scope.js';
-import {naiRelayFormatHint,naiConnectionProtocol,resolveNaiConnection,assertNaiRelayConnection,imageConnectionBindingKey,naiRelayGuide} from './nai-relay.js';
+import {naiRelayFormatHint,naiConnectionProtocol,resolveNaiConnection,assertNaiRelayConnection,imageConnectionBindingKey,naiRelayGuide,NAI_RELAY_MODES} from './nai-relay.js';
 import {analyzeReferenceUpload,referenceMetadataArchive,referenceVisualStatus} from './reference-upload.js';
 import {trialView} from './illustration/nai-trial-view.js';
 import {createReferenceStyleTestView} from './reference-style-test-view.js';
@@ -764,6 +764,8 @@ export function installStudio(host, owner, kind, css) {
         }
         field('naiRelayStatus').hidden=!(other && nai);
         field('naiRelayCopy').hidden=!(other && nai);
+        field('localNaiModels').hidden=!(other && nai && (text('otherProtocol')==='nai' ||
+            NAI_RELAY_MODES.includes(readOpenAIReferenceMode())));
         field('naiUseStandard').hidden=!(other && nai && !text('otherModel'));
         if(other && nai) {
             const guide=naiRelayGuide({base:text('otherBase'),model:text('otherModel'),protocol:text('otherProtocol'),
@@ -3083,29 +3085,32 @@ export function installStudio(host, owner, kind, css) {
             throw Error('画风原图未能读取或处理，本轮未发送生图请求。请重新上传，或明确关闭原图参考后只用文字画风。'+error.message);
         }
     }
-    async function listModels(signal, kind = 'vision') {
+    async function listModels(signal, kind = 'vision', localOnly = false) {
         const modelField=kind+'Model',url=text(kind+'Base'),key=text(kind+'Key'),before=text(modelField);
         const protocol=kind==='other'?text('otherProtocol'):'';
         const relay=kind==='other' && currentProtocol()==='nai';
         const compatible=kind==='other' && (protocol==='openai'||relay);
         const unchanged=()=>!disposed && dialog.open && !signal.aborted && url===text(kind+'Base') &&
             key===text(kind+'Key') && before===text(modelField) && (kind!=='other'||protocol===text('otherProtocol'));
-        stage('等待接口返回模型列表');
+        const relayMode=kind==='other'?readOpenAIReferenceMode():'auto';
+        if(localOnly && !relay)return;
+        stage(localOnly?'选择本地型号':'等待接口返回模型列表');
         let models,reason='';
         if(compatible){
             let preferV1=false;
             if(relay){
-                const guide=naiRelayGuide({base:url,model:before,protocol,mode:readOpenAIReferenceMode(),format:selectedNaiModel()});
+                const guide=naiRelayGuide({base:url,model:before,protocol,mode:relayMode,format:selectedNaiModel()});
                 if(!guide.modelsBase)throw Error(guide.message);
                 preferV1=new URL(guide.modelsBase).pathname==='/v1/images/generations';
             }
-            ({models,reason}=await discoverImageModels(url,key,signal,{preferV1}));
+            if(localOnly)models=[];
+            else ({models,reason}=await discoverImageModels(url,key,signal,{preferV1}));
         }else models=await availableModels(url,key,signal,kind==='vision'?'/chat/completions':IMAGE_PATHS[currentProtocol()]);
         if(!unchanged())return;
         if(!models.length && !compatible){setStatus('接口返回空列表，可手填模型名。');return;}
         field('progressBox').hidden=true;
-        const local=models.length?null:localImageModelChoices(url,protocol);
-        const title=local?reason+' · 本地候选（未验证）':'选择'+(kind==='vision'?'视觉模型':'生图模型')+' · '+models.length+' 个';
+        const local=models.length?null:localImageModelChoices(url,protocol,relayMode);
+        const title=local?(reason?reason+' · ':'')+'本地候选（未验证）':'选择'+(kind==='vision'?'视觉模型':'生图模型')+' · '+models.length+' 个';
         const answer=await feedback.choose(title,local?local.map(row=>row.label):models,local?'':before);
         if(answer===null || !unchanged())return;
         const choice=local?.find(row=>row.label===answer);
@@ -5172,6 +5177,7 @@ export function installStudio(host, owner, kind, css) {
             } catch(error) { notify(error.message,'error'); }
         };
         action('models', () => run(signal => listModels(signal)));
+        action('localNaiModels', () => run(signal => listModels(signal,'other',true)));
         action('otherModels', () => run(signal => listModels(signal,'other')));
         action('chooseVisionPreset', chooseVisionPreset);
         action('addRole', () => addRole());
