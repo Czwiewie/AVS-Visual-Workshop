@@ -26,7 +26,7 @@ import {materializeArtistImport,normalizeImportedQuality,normalizeImportedQualit
 import {applyNaiAdvanced} from './nai-advanced.js';
 import {normalizeNaiReply} from './nai-reply.js';
 import {explainNaiFailure} from './nai-diagnostics.js';
-import {resolveNaiConnection,assertNaiRelayConnection,naiRelayWireBody} from './nai-relay.js';
+import {resolveNaiConnection,assertNaiRelayConnection,naiRelayWireBody,NAI_RELAY_MODES} from './nai-relay.js';
 import {registerNaiArtistRequest,assertNaiArtistRequest} from './nai-artist-policy.js';
 import {normalizeComicPlan,comicPanelOptions} from './comics.js';
 import {COMIC_CONTINUITY_GUIDANCE} from './comic/continuity.js';
@@ -1355,7 +1355,12 @@ export async function discoverImageModels(base,key,signal,{preferV1=false}={}) {
 
 // Explicit, local presets. The caller never treats these as provider data.
 // Keep both OpenAI and native options for a root, and respect complete URLs.
-export function localImageModelChoices(base,protocol) {
+export function localImageModelChoices(base,protocol,mode='auto') {
+    // A model choice on a configured relay must not select a new wire format.
+    if(protocol==='nai' || (protocol==='openai' && NAI_RELAY_MODES.includes(mode))){
+        return [...MODELS.map(model=>({model,label:MODEL_NAMES[model],mode:protocol==='nai'?'':mode})),
+            {label:'手动填写模型名'}];
+    }
     const path=new URL(base).pathname.replace(/\/+$/,'');
     const stream=/\/generate-image-stream$/.test(path);
     const native=/\/(?:ai|generate-image)$/.test(path);
@@ -1367,7 +1372,7 @@ export function localImageModelChoices(base,protocol) {
         }));
         if(stream)add('nai-stream','generate-image-stream');
         else {
-            if(!generations || (protocol==='nai' && !/\/images(?:\/generations)?$/.test(path)))
+            if(!generations)
                 add('nai-native-full',/\/generate-image$/.test(path)&&!path.endsWith('/ai/generate-image')?'/generate-image':'/ai/generate-image');
             if(!native)add('nai-json',path?'images/generations':'/v1/images/generations');
         }
