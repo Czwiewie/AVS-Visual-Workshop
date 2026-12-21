@@ -2075,3 +2075,10 @@ html:has(:is(#avs-illustration-studio[open],#avs-mascot-v4-root .dialog[open],#a
 #avs-illustration-studio [data-field="lessonBox"] [data-field="lessonText"] { overflow-wrap:anywhere; }
 .avs-edition-note {max-width:100%;overflow-wrap:anywhere}
 .avs-edition-note button {width:100%;min-height:44px;margin-block:6px}
+
+@media (max-width:540px) {
+    .studio-prompt-review details.avs-look {min-width:0;max-width:100%;box-sizing:border-box}
+    .studio-prompt-review details.avs-look .avs-look-line {grid-template-columns:minmax(0,1fr);gap:4px;overflow-wrap:anywhere}
+    .studio-prompt-review details.avs-look .avs-look-line>span {text-align:left}
+    .studio-prompt-review details.avs-look summary {white-space:normal;min-height:44px;overflow-wrap:anywhere}
+}

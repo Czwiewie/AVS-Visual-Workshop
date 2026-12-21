@@ -57,7 +57,7 @@ import {createComicHistory} from './comic-history.js';
 import {SHOT_FIELDS, SHOT_ROLE_FIELDS, SHOT_ACTION_FIELDS, SHOT_SIDES, SHOT_DEPTHS, SHOT_ROLE_LIMITS, normalizeShot} from './shots.js';
 import {NAI_REFERENCE_DEFAULTS, prepareNaiPortrait,prepareNaiReference} from './nai-reference.js';
 import {archiveScope} from './identity.js';
-import {FANDOM_WORK_TYPES, adaptedDrawingCard, configuredFandomWorks, fandomCardKey, mergeFandomLooks, readDrawingCanon, scopeFandom} from './fandom.js';
+import {FANDOM_WORK_TYPES, adaptedDrawingCard, configuredFandomWorks, fandomCardKey, mergeFandomLooks, readDrawingCanon, readCanonReference, scopeFandom} from './fandom.js';
 import {sourceAt, prose, optionalLooks, priorContext, withPassage, passageKey} from './scene.js';
 import {createPassagePicker} from './passage-picker.js';
 import {MODELS, MODEL_NAMES, OFFICIAL_NAI, IMAGE_PATHS, STYLE_FIELDS, SAMPLERS, DRAW_DEFAULTS, knownNaiModel, isGptImageModel, endpoint, extractStyle, analyzeArtistTemplate, searchFandom, planScene, planComic, planPoster, rewriteScene, scanComicArt, generate as generateImage, generatedImageInfo, drawOptions, modelPromptText, makeImageBody, makeImageRequest, identityImageLimit, supportsStyleImage, availableModels, discoverImageModels, localImageModelChoices} from './api.js';
@@ -128,7 +128,7 @@ export function compareStudioVersions(a, b) {
 }
 export function installStudio(host, owner, kind, css) {
     const {document, Option, MutationObserver, Image, URL} = host;
-    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.10.3-AE2';
+    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.10.5';
     const existing = host[slot];
     if (existing) {
         const order = compareStudioVersions(version, existing.version);
@@ -712,13 +712,16 @@ export function installStudio(host, owner, kind, css) {
         if (model !== selectedNaiModel()) {
             const stored = settings();
             if (thirdPartyNaiModel()) {
-                const keepFull=text('otherProtocol')==='openai' && readOpenAIReferenceMode()==='nai-native-full';
+                // Read the model-bound choice before replacing the field. Only an
+                // explicit NAI mode on this same endpoint follows the shortcut.
+                const priorMode=text('otherProtocol')==='openai'?readOpenAIReferenceMode():'auto';
+                const keepMode=NAI_RELAY_MODES.includes(priorMode);
                 field('otherModel').value = model;
-                if(keepFull)stored.otherReferenceBinding={key:openAIReferenceBindingKey(),mode:'nai-native-full'};
+                if(keepMode)stored.otherReferenceBinding={key:openAIReferenceBindingKey(),mode:priorMode};
                 if (stored.imageProvider === 'other' && stored.otherBase === text('otherBase') &&
                     stored.otherProtocol === text('otherProtocol')) {
                     stored.otherModel=model;
-                    if(keepFull && typeof captureCurrentCategory==='function')captureCurrentCategory();
+                    if(keepMode && typeof captureCurrentCategory==='function')captureCurrentCategory();
                 }
             } else {
                 field('naiModel').value = model;
@@ -2032,7 +2035,8 @@ export function installStudio(host, owner, kind, css) {
         posterOrigin(context(),origin);
         if(bridge!==host.__AVS_V4_BRIDGE__)throw Error('档案实例已更换，请重新选择角色。');
         if(id)verifyPosterSelection(summary,id);
-        return summary;
+        const ref=id&&bridge.canonReference&&readCanonReference(bridge,id);
+        return ref?{...summary,canonReference:ref}:summary;
     }
     async function refreshPoster(preferred,origin) {
         const revision = ++posterRevision, scope = archiveScope(context()),cardKey=fandomCardKey(context());
@@ -2709,7 +2713,7 @@ export function installStudio(host, owner, kind, css) {
             return {positive:card.querySelector('[data-role="positive"]').value.trim(),
                 negative:card.querySelector('[data-role="negative"]').value.trim(),
                 archiveId:role?.archiveId, label:role?.label, id:role?.id, ...shotInputs(card),
-                ...(role?.naiOrder&&{naiOrder:role.naiOrder}),...(role?.naiFrame&&{naiFrame:role.naiFrame}),...(role?.naiLook&&{naiLook:role.naiLook}),...(role?.naiMotion&&{naiMotion:role.naiMotion}),
+                ...(role?.naiOrder&&{naiOrder:role.naiOrder}),...(role?.naiFrame&&{naiFrame:role.naiFrame}),...(role?.naiLook&&{naiLook:role.naiLook}),...(role?.frameShape&&{frameShape:role.frameShape}),...(role?.naiMotion&&{naiMotion:role.naiMotion}),
                 drawIdentity:role?.drawIdentity, appearanceChanged:role?.appearanceChanged,
                 identity:role?.identity,identityBase:role?.identityBase,fandomSource:role?.fandomSource,
                 imageToken:card.querySelector('[data-role="image"]')?.checked ? role?.identity?.imageToken : undefined};
@@ -3090,9 +3094,12 @@ export function installStudio(host, owner, kind, css) {
         const protocol=kind==='other'?text('otherProtocol'):'';
         const relay=kind==='other' && currentProtocol()==='nai';
         const compatible=kind==='other' && (protocol==='openai'||relay);
-        const unchanged=()=>!disposed && dialog.open && !signal.aborted && url===text(kind+'Base') &&
-            key===text(kind+'Key') && before===text(modelField) && (kind!=='other'||protocol===text('otherProtocol'));
         const relayMode=kind==='other'?readOpenAIReferenceMode():'auto';
+        const category=kind==='other'?generationCategories?.active:null;
+        const unchanged=()=>!disposed && dialog.open && !signal.aborted && url===text(kind+'Base') &&
+            key===text(kind+'Key') && before===text(modelField) && (kind!=='other'||(
+                protocol===text('otherProtocol') && category===generationCategories?.active &&
+                relayMode===readOpenAIReferenceMode() && relay===(currentProtocol()==='nai')));
         if(localOnly && !relay)return;
         stage(localOnly?'选择本地型号':'等待接口返回模型列表');
         let models,reason='';
@@ -3121,7 +3128,7 @@ export function installStudio(host, owner, kind, css) {
         }
         const model=local?choice.model:answer;
         const hint=compatible?naiRelayFormatHint(model):'';
-        const mode=choice?.mode || (hint && protocol==='openai' && readOpenAIReferenceMode()==='nai-native-full'?'nai-native-full':'');
+        const mode=choice?.mode || (hint && protocol==='openai' && NAI_RELAY_MODES.includes(relayMode)?relayMode:'');
         if(hint && generationCategories?.active==='other'){
             if(!await adoptNaiRelayModel(url,key,model,mode,unchanged))return;
         }else{
@@ -3227,6 +3234,10 @@ export function installStudio(host, owner, kind, css) {
         const adapted = adaptedDrawingCard(canon);
         if (!works.length || adapted) {
             fandomStatus(issue ? issue + ' 填好前按本卡出图。' : works.length && adapted ? '按角色卡的改编设定出图。' : '');
+            return looks;
+        }
+        if(looks.length&&looks.every(p=>p.canonReference||p.canonDisabled)){
+            fandomStatus(looks.some(p=>p.canonReference)?'采用档案已确认的原作资料。':'按档案的非同人设定绘制。');
             return looks;
         }
         const key = JSON.stringify([connection.visionBase,connection.visionModel,

@@ -1,3 +1,4 @@
+import {readCanonReference} from './fandom.js';
 import {replyRevision,priorEvidence} from './moment.js';
 import {replyReader} from './reply-reading.js';
 import {matchingCharacters, briefCastHints} from './identity.js';
@@ -202,7 +203,13 @@ export async function optionalLooks(bridge, source, bindings = {}, useArchive = 
             const view = matchesFloor ? live.selected : historical.get(id);
             if(useArchive&&(!view||(verified&&source.passage&&!view.v72&&!view.visual72&&!view.v59&&!view.v58&&!view.visual59)))throw Error('角色 '+name+' 缺少对应时点的有效档案，请先核对来源。');
             const references=[...new Set([...aliases,...archiveAliases(view)])];
-            return {id,name,...(references.length?{aliases:references}:{}),identity:fan,...appearance(view),...(view ? {archiveSource:{
+            const blockedCanon=!!bridge.canonDisabled?.(id);
+            const canonReference=matchesFloor&&source.latest&&!source.passage&&!blockedCanon&&
+                readCanonReference(bridge,id);
+            return {id,name,...(references.length?{aliases:references}:{}),identity:blockedCanon?undefined:fan,...appearance(view),
+                ...(Number.isSafeInteger(matchesFloor?live.runtime?.revision:verified?.revision)?
+                    {archiveRevision:matchesFloor?live.runtime.revision:verified.revision}:{}),
+                ...(blockedCanon?{canonDisabled:true}:canonReference?{canonReference}:{}),...(view ? {archiveSource:{
                 kind:matchesFloor ? (current ? 'current' : 'last_known') : 'snapshot',
                 ...(verified&&{swipe:verified.swipe,snapshot:view.snapshotId||view.current_snapshot_id||view.current_snapshot?.snapshot_id||history.node_key}),
                 messageId:matchesFloor ? lastProcessed : Number(history.message_id),
