@@ -1,12 +1,12 @@
 {
-  "display_name": "AVS 视觉工坊 · R1.10.3-AE2",
+  "display_name": "AVS 视觉工坊 · R1.10.5",
   "loading_order": 40,
   "requires": [],
   "optional": [],
   "dependencies": [],
   "js": "studio-entry.js",
   "author": "AVS Project",
-  "version": "1.10.3-AE2",
+  "version": "1.10.5",
   "minimum_client_version": "1.19.0",
   "css": "src/style.css"
 }
