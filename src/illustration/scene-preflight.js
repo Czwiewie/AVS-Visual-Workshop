@@ -1,3 +1,4 @@
+import {literalShapeField,legacyBodyKeys} from './body-shape.js';
 // Reconcile independently generated fields once, between planning and rendering.
 // Only whole, unweighted clauses are eligible. Never parse a saved request as a
 // new plan. The receipt stores category names and a fingerprint, no source text.
@@ -48,7 +49,10 @@ export function reconcileLooks(scene,profiles,input,config){
         });
         if(keys.every(Boolean))candidates.push({r,terms,keys});
     }
-    const partners=a=>candidates.filter(b=>a!==b&&a.keys.every((k,i)=>k.old===clean(b.keys[i].next)&&clean(k.next)===b.keys[i].old));
+    swapPairs(scene,candidates,'identity');
+}
+function swapPairs(scene,candidates,kind){
+    const partners=a=>candidates.filter(b=>a!==b&&a.keys.length===b.keys.length&&a.keys.every((k,i)=>k.old===clean(b.keys[i].next)&&clean(k.next)===b.keys[i].old));
     for(const a of candidates){
         const matches=partners(a),b=matches[0];
         if(matches.length!==1||partners(b).length!==1||candidates.indexOf(a)>candidates.indexOf(b))continue;
@@ -61,11 +65,62 @@ export function reconcileLooks(scene,profiles,input,config){
         for(const [i,obj] of [a,b].entries()){
             obj.r.positive=changes[i];
             for(const k of obj.keys){
-                k.row.added.push(k.next);k.row.reason='';
+                k.row.added.push(k.next);k.row.reason='';if(kind==='figure')k.row.corrected=true;
             }
         }
-        recordFix(scene,'identity');
+        recordFix(scene,kind);
     }
+}
+// Remove only stand-alone generated clauses contradicted by framing or
+// explicitly covered anatomy. Unsupported prose stays available for review.
+export function reconcileVisibility(scene,profiles,input,config){
+    if(skipScene(config,input)||scene.userDirected||input.drawingBrief||
+        /镜中|倒影|多视图|\b(?:mirror|reflection|multiple views)\b/i.test(scene.base))return;
+    const protect=[input.requestedFocus,input.lockedArtistPrompt?.positiveTemplate,input.design?.brief,
+        input.posterDirections,scene.sourceQuote].map(clean).join(' ');
+    const hidden=new Set(['被遮挡','背面不可见','轮廓被遮挡','镜头外','本镜头不展示']);
+    for(const [r,report] of profiles){
+        if(!r.positive||r.appearanceChanged||r.identityOverride||protectedField.test(r.positive))continue;
+        const parts=split(r.positive);
+        const visible=parts.filter(part=>{
+            const key=literalShapeField(clean(part));
+            if(!key||protect.includes(clean(part)))return true;
+            const rows=report.rows.filter(x=>(legacyBodyKeys[x.key]||x.key)===key);
+            return !rows.length||!rows.every(row=>hidden.has(row.reason));
+        });
+        if(visible.length<parts.length&&visible.some(Boolean)){
+            r.positive=visible.join(', ');recordFix(scene,'crop');
+        }
+    }
+}
+// A repeated silhouette is valid. Require a unique, reciprocal exchange on
+// at least two independent axes. Leave ambiguous or weighted text for review.
+const shapeAxes=[
+    ['整体身形与体态',/^(?:hourglass|pear shaped) figure$/],
+    ['胸型与大小',/^(?:teardrop shaped|rounded) bust$/],
+    ['臀胯与身体曲线',/^(?:inverted heart shaped|rounded) hips$/]
+];
+export function reconcileFigures(scene,profiles,input,config){
+    if(!scene.shot||profiles.size<2||skipScene(config,input)||scene.userDirected||input?.drawingBrief||
+        /变身|交换|互换|伪装|改变|体型|身形|梨型|沙漏|腰|胸|臀|胯|\b(?:figure|silhouette|disguise|swap|bust|hips?|waist|body type)\b/i
+            .test([scene.sourceQuote,input?.selectedReply,input?.requestedFocus,input?.lockedArtistPrompt?.positiveTemplate,scene.base].join(' ')))return;
+    const candidates=[];
+    for(const [r,report] of profiles){
+        if(report.prior||!r.archiveId||r.appearanceChange||r.appearanceChanged||r.identityOverride||
+            protectedField.test(r.positive)||/\b(?:hips?|bust|figure)\b/i.test(r.outfit))continue;
+        const terms=split(r.positive);
+        const keys=[];
+        for(const [field,pattern] of shapeAxes){
+            const rows=report.rows.filter(row=>row.key===field);
+            const row=rows[0];
+            if(rows.length!==1||row.human||row.reason!=='已有不同描述'||row.tags.length!==1||!pattern.test(clean(row.tags[0])))continue;
+            const found=terms.filter(v=>pattern.test(clean(v)));
+            if(found.length!==1||clean(found[0])===clean(row.tags[0]))continue;
+            keys.push({row,old:clean(found[0]),next:row.tags[0],index:terms.indexOf(found[0])});
+        }
+        if(keys.length>=2)candidates.push({r,terms,keys});
+    }
+    swapPairs(scene,candidates,'figure');
 }
 const distances=[
     ['full',/^(?:full (?:body|length|figure)(?: shot| view| portrait)?|head to toe|whole body|全身(?:像|照|立绘|入镜)?)$/],

@@ -1,3 +1,4 @@
+import {figureOrigin} from './figure-review.js';
 import {affirmativeWords} from './nai-terms.js';
 import {includesCue,normalText} from './nai-vocabulary.js';
 
@@ -42,16 +43,16 @@ export function showNaiLooks(card,request,inputs){
         }
         const detail=make('details'),title=make('summary');
         detail.className='avs-look';detail.dataset.lookRole=i;
-        const origin=[data.wardrobe?'本次衣橱':'角色档案',Number.isInteger(data.floor)?'第 '+data.floor+' 楼':'',
-            Number.isInteger(data.swipe)?'回复 '+(data.swipe+1):'',data.prior?'早前记录':''].filter(Boolean).join(' · ');
-        detail.append(title,make('p',origin+'。按下方正向词核对，词意和画面效果仍需确认。'));
+        const origin=figureOrigin(data);
+        detail.append(title,make('p',origin+'。按下方正向词核对。改稿只用于本图，不写回档案。'));
         const skipped=make('details'),other=make('summary');
         skipped.className='avs-look-skipped';skipped.append(other);
         let quiet=0;
         const rows=data.rows.map(entry=>{
             const line=make('div'),left=make('div'),state=make('span');
             line.className='avs-look-line';
-            left.append(make('strong',entry.key),make('div',entry.source));
+            left.append(make('strong',[entry.key,entry.side&&entry.side+'侧',entry.itemId].filter(Boolean).join(' · ')),make('div',entry.source));
+            if(entry.notes?.length)left.append(make('div',entry.notes.join(' · ')));
             if(entry.tags.length)left.append(make('div',entry.tags.join(', ')));
             line.append(left,state);
             let adopt;
@@ -68,13 +69,14 @@ export function showNaiLooks(card,request,inputs){
                 };
                 line.append(adopt);
             }
-            const passive=!entry.offer&&!entry.added.length&&(
-                !entry.tags.length||['镜头外','本镜头不展示','未穿戴','物品已不可用','穿戴状态不明','仅有描述，穿戴未确认','当前剧情已变','本次外观有变','本次采用参考图'].includes(entry.reason));
+            const passive=!entry.notes?.length&&!/^该件/.test(entry.reason)&&!entry.offer&&!entry.added.length&&(
+                !entry.tags.length||['镜头外','背面不可见','轮廓被遮挡','被遮挡','本镜头不展示','未穿戴','物品已不可用','穿戴状态不明','仅有描述，穿戴未确认','当前剧情已变','本次外观有变','本次采用参考图'].includes(entry.reason));
             if(passive){skipped.append(line);quiet++;}
             else detail.append(line);
             return {entry,state,adopt,passive};
         });
         if(quiet){other.textContent='其他档案记录 · '+quiet+' 项';detail.append(skipped);}
+        const baseline=editor.value;
         function paint(){
             let used=0,pending=0;
             const current=affirmativeWords(editor.value);
@@ -83,15 +85,15 @@ export function showNaiLooks(card,request,inputs){
                 const full=matched>0&&matched===entry.tags.length;
                 if(adopt)adopt.hidden=full;
                 const reason=entry.reason;
-                const hidden=['镜头外','本镜头不展示','未穿戴','物品已不可用'].includes(reason);
-                const conflict=!!reason&&!entry.offer;
+                const hidden=['镜头外','背面不可见','轮廓被遮挡','被遮挡','本镜头不展示','未穿戴','物品已不可用'].includes(reason);
+                const conflict=!!reason&&!entry.offer||!!entry.notes?.length&&!hidden;
                 if(full)used++;
                 if((!passive&&!full&&!hidden)||full&&conflict)pending++;
-                state.textContent=full?(conflict?'已写入 · '+reason:entry.human?'已有译词':entry.added.length?'已补入':'已写入'):
+                state.textContent=full?(conflict?'已写入 · '+(reason||'细节待核对'):entry.corrected?'已纠正归属':entry.human?'已有译词':entry.added.length?'已补入':'已写入'):
                     (matched?'部分写入 · ':'')+(reason||'未在正向词中找到');
                 state.dataset.tone=full&&!conflict?'ok':!full&&hidden?'skip':'check';
             }
-            title.textContent=name+'　已写入 '+used+' 项'+(pending?' · 待核对 '+pending+' 项':'');
+            title.textContent=name+'　已写入 '+used+' 项'+(pending?' · 待核对 '+pending+' 项':'')+(editor.value!==baseline?' · 本图已改':'');
         }
         editor.addEventListener('input',paint);paint();editor.parentNode.before(detail);
     }

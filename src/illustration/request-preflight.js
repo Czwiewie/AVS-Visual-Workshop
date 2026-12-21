@@ -1,7 +1,7 @@
 // Request-local checks. Metadata stays outside the transport body, including
 // for native multipart edits, workflow nodes and NovelAI relays.
 import {provenFixes} from './scene-preflight.js';
-const labels={count:'人数',identity:'人物发色和瞳色',position:'站位与前后景',crop:'取景范围',angle:'机位',pose:'姿势',contact:'持物与接触',camera:'冲突景别'};
+const labels={count:'人数',identity:'人物发色和瞳色',figure:'人物身形归属',position:'站位与前后景',crop:'取景范围',angle:'机位',pose:'姿势',contact:'持物与接触',camera:'冲突景别'};
 const bindingError=message=>Object.assign(Error(message+'。请核对参考图与人物编号，本次未提交。'),{code:'AVS_REFERENCE_SUBJECT'});
 function textParts(body){
     if(typeof body?.get==='function')return [body.get('prompt')||''];
@@ -54,6 +54,8 @@ export function assertBindings(request,values){
 }
 export function attachFrameReview(request,plan,connection,refs){
     const subjects=plan.characters?.length||0;
+    if(connection.imageProtocol!=='nai'&&plan.characters?.some(r=>r.frameShape))
+        request.frameShapes=plan.characters.map(r=>r.frameShape?structuredClone(r.frameShape):null);
     const fixes=provenFixes(plan).filter(code=>Object.hasOwn(labels,code));
     const n=['comfy','nai'].includes(connection.imageProtocol)?0:request.referenceUsage?.characters||0;
     const ids=plan.characters?.map(r=>r.id)??[];
