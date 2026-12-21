@@ -139,13 +139,25 @@ export function fandomResponse(data, visible, canon, works) {
     });
 }
 
+// Explicitly confirmed stable reference from the same active archive. Do not
+// forward private notes, raw image data, or credentials from the bridge.
+export function readCanonReference(bridge,id){
+    if(!id||!bridge?.canonReference)return;
+    try{
+        const ref=bridge.canonReference(id);
+        if(!ref||ref.id!==id||!shortText(ref.work,100)||!shortText(ref.character,100)||!shortText(ref.features,2400))return;
+        return {work:shortText(ref.work,100),edition:shortText(ref.edition,100),character:shortText(ref.character,100),
+            features:shortText(ref.features,2400),origin:['web','manual','image'].includes(ref.origin)?ref.origin:'manual'};
+    }catch{return;}
+}
+
 export function mergeFandomLooks(looks, discovered) {
     const people = [...looks];
     for (const [index, row] of discovered.entries()) {
         const ids=matchingCharacters(people,row.sceneName);
         if (ids.length>1) continue;
         const existing=people.find(person=>person.id===ids[0]);
-        if (existing?.identity) continue;
+        if (existing?.identity||existing?.canonDisabled||existing?.canonReference) continue;
         if (existing) people[people.indexOf(existing)]={...existing,identity:row.identity};
         else people.push({id:'fandom-'+(index+1),name:row.sceneName,facts:{},items:[],identity:row.identity});
     }

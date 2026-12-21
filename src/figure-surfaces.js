@@ -13,6 +13,11 @@ const text = s => s
 // One definition per visible optical effect. The prose and short-tag routes
 // share both detection and stable ordering, including saved-prompt replay.
 const finishes = [
+    [/\b(?:pantyhose|stockings?|thighhighs|bodystocking|(?:calf[ -]high|over[ -]knee) socks|nylon tights)\b|丝袜|连裤袜|吊带袜|大腿袜|过膝袜|小腿袜|连体袜/iu,
+        'close-fitting hosiery sheen','Follow each leg with a smooth stretch sheen. Match opacity to the stated denier or fabric, and keep edge trim at its attachment.'],
+    [/\b(?:acrylic|crystal|glass)(?:[- ](?:high|stiletto|block|shoe|kitten|platform|clear)){0,2}[- ](?:heels?|shoes?|pumps?|buckles?|ankle straps?)\b|(?:水晶|玻璃|亚克力)(?:高跟鞋|细跟|鞋跟|跟柱|鞋扣|踝带)/iu,
+        'refracted heel edges','Bend light through the clear shoe parts, keeping contact edges precise.'],
+
     [/\b(?:silks?|silken)\b|丝绸|真丝|蚕丝|灵丝|丝绢/iu,
         'fine tightly woven silk', ''],
     [/\b(?:silks?|silken|satin|charmeuse)\b|丝绸|真丝|蚕丝|灵丝|丝绢|缎面|绸缎|锦缎/iu,

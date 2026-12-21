@@ -28,7 +28,7 @@ export function posterCharacter(summary, id) {
         ...(wearState==='partial' ? {wearState,location} : {})
     }));
     if (!Object.keys(facts).length && !hasProse && !worn.length) throw Error('这份角色档案还没有可用于绘制海报的外貌或穿搭。');
-    return {...listed,facts,...(hasProse?{literature}:{}),worn,...((profile.visual72||profile.v72)&&{archiveFormat:72})};
+    return {...listed,...(summary.canonReference?{canonReference:summary.canonReference}:{}),facts,...(hasProse?{literature}:{}),worn,...((profile.visual72||profile.v72)&&{archiveFormat:72})};
 }
 
 export function posterOptions(connection, draw, design) {
