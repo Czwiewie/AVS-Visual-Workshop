@@ -1,6 +1,6 @@
 import {appearance} from './scene.js';
 import {NATIVE_IMAGE_PROVIDERS, nativeImageOptions} from './image-providers.js';
-import {SHOT_ROLE_LIMITS} from './shots.js';
+import {shotCapacity} from './shots.js';
 import {normalizeSceneStructure} from './scene-structure.js';
 
 export const POSTER_BRIEF_LIMIT = 16000;
@@ -62,6 +62,7 @@ export function posterOptions(connection, draw, design) {
 
 export function composePoster(fields, tagMode = false) {
     const text = (key,limit=240) => {
+        limit*=4;
         const value=typeof fields?.[key]==='string' ? fields[key].trim() : '';
         if(value.length>limit)throw Error('海报 '+key+' 超过 '+limit+' 字符，请精简关键画面信息后重试。');
         return value;
@@ -69,8 +70,8 @@ export function composePoster(fields, tagMode = false) {
     const appearance = text('appearance',1300);
     if (!appearance) throw Error('视觉模型未返回可用于立绘的角色外貌。');
     const outfit = typeof fields?.outfit==='string' ? fields.outfit.trim() : '';
-    if (outfit.length>SHOT_ROLE_LIMITS.outfit) {
-        throw Error('海报穿搭描述超过 ' + SHOT_ROLE_LIMITS.outfit + ' 字符。请精简为短摘要，保留服饰、配饰、鞋履及材质要点后重试。');
+    if (outfit.length>shotCapacity('outfit')) {
+        throw Error('海报穿搭描述超过 ' + shotCapacity('outfit') + ' 字符。请精简为短摘要，保留服饰、配饰、鞋履及材质要点后重试。');
     }
     const plan = {
         base:tagMode ? 'solo, 1girl, full body, character splash art, ' + (text('background') || 'simple decorative backdrop') :

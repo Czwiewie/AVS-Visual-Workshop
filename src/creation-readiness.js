@@ -20,7 +20,9 @@ export function creationReadiness({connection={},style,needsVision=true,hasConte
         else if(!filled(connection.visionKey))add('connection','先填写提示词 API 密钥。','settings','visionKey');
     }
     try{assertNaiArtist(connection,style?.artist??connection.artistString,{allowPending:true});}
-    catch(error){add('style',error.code==='NAI_ARTIST_REQUIRED'?'NovelAI 需要先导入或粘贴画师串，再保存并使用。':'请检查当前画师串的语法与审核状态。','styles','artistPositive');}
+    catch(error){add('style',error.code==='NAI_ARTIST_REQUIRED'?'NovelAI 需要先导入或粘贴画师串，再保存并使用。':error.message,'styles',error.field||'artistPositive');
+        if(Number.isInteger(error.position))missing.at(-1).position=error.position;
+    }
     if(styleImageUnsupported)add('style','本轮要求发送画风原图，请先选择支持参考图的线路，或在画风中关闭发送原图。','styles','sendStyleOriginal');
     if(!hasContent)add('content',contentMessage,['posterPerson','posterBrief'].includes(contentField)?'poster':['comicFloor','comicManualInputs'].includes(contentField)?'comic':contentField==='positive'?'prompts':'draw',contentField);
     return {ready:missing.length===0,missing,steps:['connection','style','content'].map(id=>({id,ready:!missing.some(item=>item.step===id)}))};

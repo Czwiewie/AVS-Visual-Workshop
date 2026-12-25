@@ -18,15 +18,17 @@ export function assertNaiArtist(connection,artist,{allowPending=false}={}) {
     if(!isNaiArtistRequired(connection))return null;
     if(artist===undefined || artist===null)throw required();
     try {
-        if(typeof artist!=='object' || Array.isArray(artist) ||
-            artist.negative!==undefined && typeof artist.negative!=='string' ||
-            artist.mode!==undefined && !['raw','adaptive'].includes(artist.mode))throw invalid();
+        if(typeof artist!=='object' || Array.isArray(artist))throw Error('画师串记录格式异常，请重新粘贴并保存。');
+        if(artist.negative!=null && typeof artist.negative!=='string')throw Object.assign(Error('负面画师串须为文字。'),{field:'artistNegative'});
+        if(artist.mode!=null && !['raw','adaptive'].includes(artist.mode))throw Error('画师串模式无法识别，请重新选择原串或自适应后保存。');
         const source=readArtistString(artist);
         // Local syntax validation never rewrites raw text or invokes a model.
         artistTemplateInput(source);
         if(allowPending && artist.mode==='adaptive')return {positive:source.positive,negative:source.negative};
         return artistPromptTemplates(artist);
-    }catch{throw invalid();}
+    }catch(error){
+        throw Object.assign(policyError('NAI_ARTIST_INVALID',error.message||invalid().message),{field:error.field||'artistPositive',position:error.position});
+    }
 }
 
 function isMaskedInfill(body) {

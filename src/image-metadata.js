@@ -124,7 +124,7 @@ function negativeOf(data) {
         nested.uc,nested.negative_prompt,nested.negative,data.uc,data.negative_prompt,data.negative].find(value=>typeof value==='string');
 }
 
-function crc32(bytes) {
+export function crc32(bytes) {
     let crc = 0xffffffff;
     for (const byte of bytes) {
         crc ^= byte;

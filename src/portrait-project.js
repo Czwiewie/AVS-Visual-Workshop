@@ -159,7 +159,7 @@ export function normalizeReferenceObservations(raw,refs) {
     });
 }
 export function composePortrait(fields) {
-    const read=(key,max=280)=>text(fields?.[key],max,'海报 '+key);
+    const read=(key,max=280)=>text(fields?.[key],max*4,'海报 '+key);
     const appearance=read('appearance',1300);if(!appearance)throw Error('海报方案缺少人物外貌。');
     const plan={base:read('background',4000)||'One character in the user-designed scene',
         shot:{framing:read('framing')||'three-quarter character view',camera:read('camera'),layout:read('layout'),focus:read('focus')||'the selected character and the requested visual details',lighting:read('lighting')},

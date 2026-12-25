@@ -168,12 +168,44 @@ export function connectionPanel(modelButtons) {
       <div class="studio-group studio-stack" data-field="visionConnectionSection">
         <h3 class="studio-group-heading">提示词 API</h3>
         <p class="studio-note">把剧情、角色档案和本轮要求整理成画面提示词。手写提示词出图时可以不配置。</p>
+          <p class="studio-note" data-field="avsTwinInfo" hidden></p>
+          <details class="studio-card studio-stack" data-field="promptLogPanel">
+            <summary>提示词运行记录 · <span data-field="promptLogStatus" aria-live="polite"></span></summary>
+            <p class="studio-note">最近 20 次，切换聊天或刷新即清空。只记录工坊侧格式、长度、耗时和状态，图片不计入文字长度。插件可能调整最终请求。</p>
+            <textarea data-field="promptLog" readonly rows="8" placeholder="暂无提示词请求" aria-label="提示词运行记录"></textarea>
+            <div class="studio-row studio-actions">
+              <button type="button" data-field="copyPromptLog">复制记录</button>
+              <button type="button" data-field="clearPromptLog">清空记录</button>
+            </div>
+          </details>
           <label>API 地址<input data-field="visionBase" type="url" data-lock></label>
           <p class="studio-note">需支持图片的 Chat Completions 接口。使用 Gemini 时可填 https://generativelanguage.googleapis.com/v1beta/openai/</p>
           <label>画风看图精度<select data-field="analysisQuality" data-lock><option value="hd">高清 · 长边 2560</option><option value="detail">高清＋最多两处原尺寸细节</option><option value="original">原件 · 保留文件字节</option><option value="economy">节省流量 · 长边 1536</option></select></label>
           <p class="studio-note">仅影响画风提炼。细节模式会多送至多两张局部图。原件模式会包含图片内嵌资料。</p>
           <div class="studio-row studio-actions"><label class="studio-grow">提示词模型名<input data-field="visionModel" autocomplete="off" data-lock></label>
             <button type="button" data-field="models" data-lock>获取模型</button></div>
+          <details class="studio-card">
+            <summary>提示词返回格式与输出预算</summary>
+            <label>NovelAI 剧情还原<select data-field="naiDirector" data-lock>
+              <option value="story">按正文选幕并核对人物、手势与道具</option><option value="legacy">沿用旧版编写流程</option>
+            </select></label>
+            <label>审图依据<select data-field="storyReview" data-lock>
+              <option value="off">只发送成图和出图提示词</option><option value="on">同时核对选幕原文和人物档案</option>
+            </select></label>
+            <p class="studio-note">对照模式在手动、自动和返工复查时额外发送当前图的短引文、前文片段、画面要求和外观摘录。使用生成时快照。没有快照时只核对画面与提示词。</p>
+            <label>提示词输入<select data-field="visionInput" data-lock>
+              <option value="auto">标准 · 完整上下文</option><option value="compact">精简 · 优先正文和档案事实</option>
+            </select></label>
+            <p class="studio-note">精简模式保留当前选段、人物编号、画师串和用户指令。压缩内置说明，省去示范章节。插图与漫画只附最近两段背景，有对应事实时省去同项文学描写。</p>
+            <label>提示词返回格式<select data-field="visionFormat" data-lock>
+              <option value="auto">自动 · 兼容双马尾</option><option value="json">JSON 对象</option><option value="text">仅文字指令</option>
+            </select></label>
+            <label>提示词输出预算（tokens）<select data-field="visionBudget" data-lock>
+              <option value="auto">自动 · 优先沿用预设</option><option value="server">由服务商决定</option>
+              <option>1024</option><option>2048</option><option>4096</option><option>8192</option><option>12288</option><option>16384</option><option>32768</option>
+            </select></label>
+            <p class="studio-note">仅调整工坊直发的提示词请求。主 API 沿用酒馆设置。导入渠道中禁用的参数保持禁用。输出提前中断可提高预算，上下文超限请缩短选段或下调预算。</p>
+          </details>
           <label>提示词 API 密钥<input data-field="visionKey" type="password" autocomplete="off" data-lock></label>
           <p class="studio-note">上传参考图或检查成图时需要支持读图。开启检查后，会把新图和本次出图提示词发送到上方线路，原图照常保存。</p>
           ${autoReviewMarkup('settings')}

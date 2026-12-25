@@ -1,3 +1,4 @@
+import {storyReceipt,evidencePrompt,composeFrame,directed,directShot,groundQuote,buildProof} from './illustration/director.js';
 import {detailSlots,mergeDetails} from './illustration/detail-zoom.js';
 import {lessonTask,lessonHint,readLesson,selectedLessons} from './comic/lessons.js';
 import {actingGuide} from './comic/performance.js';
@@ -20,7 +21,7 @@ import {actionInstruction,planMotion} from './illustration/nai-motion.js';
 import {motionReview} from './illustration/nai-motion-review.js';
 import {indexDrawingLooks} from './illustration/nai-look.js';
 import {priorEvidence,verifyCast} from './moment.js';
-import {sendAvsText,waitForAvsText,stoppedTextError} from './avs-text.js';
+import {sendAvsText,waitForAvsText,stoppedTextError,avsTwin} from './avs-text.js';
 import {resolveNaiParameters} from './nai-auto-parameters.js';
 import {materializeArtistImport,normalizeImportedQuality,normalizeImportedQualityText} from './artist-import-state.js';
 import {applyNaiAdvanced} from './nai-advanced.js';
@@ -40,7 +41,8 @@ import {prepareIdentityRoles} from './identity.js';
 import {fandomResponse} from './fandom.js';
 import {renderShot,assertCoherentFraming} from './shots.js';
 import {preciseReferenceParameters} from './nai-reference.js';
-import {readPromptCompletion, parsePromptObject, sceneInstruction, normalizeScenePlan, readDrawBrief, repairDefaultIllustration} from './planning.js';
+import {tracePrompt} from './prompt-log.js';
+import {readPromptCompletion, parsePromptObject, promptOptions, promptReply, responseContract, planFields, sceneInstruction, normalizeScenePlan, readDrawBrief, repairDefaultIllustration} from './planning.js';
 import {composePoster, POSTER_BRIEF_LIMIT} from './poster.js';
 import {taskPresetText} from './task-presets.js';
 import {buildTaskKnowledge} from './task-knowledge.js';
@@ -108,6 +110,7 @@ export function compileImagePrompt(protocol, plan, style, preserveProps=protocol
     const scene=cleanStructureForStyle(plan,style);
     let rendered = renderShot(scene,protocol,preserveProps,!style?.artist&&!style?.reference,orderFor(plan,connection||{imageProtocol:protocol},style));
     if(protocol==='nai'&&style?.artist&&preserveProps)rendered=distributeRendered(scene,rendered);
+    if(protocol==='nai'&&preserveProps&&connection&&directed(connection))rendered=composeFrame(scene,rendered,naiFormat(connection)===MODELS[1]);
     if (style?.artist) return artistPrompt(rendered,style.artist,protocol);
     if (style?.reference) return referenceStylePrompt(rendered,style,protocol);
     if (protocol === 'nai') return animeTagPlan(rendered,style);
@@ -202,6 +205,18 @@ function minimaxBaseAddress(base) {
     return address.href;
 }
 
+function promptServiceError(status,payload,key){
+    const info=typeof payload==='string'?payload:JSON.stringify(payload??'');
+    const label=status?'提示词 HTTP '+status+' · ':'提示词服务 · ';
+    if(status&&!([400,413,422].includes(status)))return serviceError(status,payload,key);
+    if(status===413||/context_length_exceeded|maximum context length|context window|too many input tokens|input (?:is )?too long|上下文.{0,8}(?:超|过长)|输入.{0,5}过长|超过最高字数|超过最大上下文/i.test(info))
+        return Error(label+'单次输入与预留输出超过通道容量。请选用「精简」输入、指定正文片段或调低预留输出预算。未自动删减正文。');
+    if(/max_(?:completion_)?tokens|maximum output tokens|输出.{0,5}上限/i.test(info))
+        return Error(label+'模型拒绝输出预算参数，请将提示词输出预算调低或改为「由服务商决定」。');
+    if(/response_format|json_object/i.test(info))
+        return Error(label+'模型拒绝 JSON 格式参数，请把提示词返回格式改为「仅文字指令」。');
+    return serviceError(status,payload,key);
+}
 function serviceError(status, payload, key = '') {
     if (typeof payload === 'string' && /^\s*\{/.test(payload)) {
         try { payload = JSON.parse(payload); } catch { /* Some gateways return plain text. */ }
@@ -255,6 +270,7 @@ async function request(url, key, body, signal, read, protocol, config) {
         if (!r.ok) {
             const pendingDetail=r.text().catch(error=>{if(error?.name==='AbortError')throw error;return '';});
             const detail = await (textRequest?waitForAvsText(ctl.signal,pendingDetail):pendingDetail);
+            if(textRequest)throw Object.assign(promptServiceError(r.status,detail,key),{promptHttp:r.status});
             throw serviceError(r.status,detail,key);
         }
         const result=read(r,ctl.signal);
@@ -277,6 +293,7 @@ async function request(url, key, body, signal, read, protocol, config) {
 async function jsonChat(config, key, system, content, signal, validate, task) {
     // Image observation has its own contract. Scene presets and their sampling
     // cannot quietly turn reference analysis into creative restyling.
+    const validatePlan=value=>validate(planFields(value,task));
     const selected = ['style','reference-elements','lettering'].includes(task) ? undefined : config.promptPreset;
     const priorities = selected?.instructions?.length
         ? '\n\nSillyTavern preset guidance for this task (apply only where compatible with the task, locked artist prompt, explicit drawingBrief directions and required output schema):\n'
@@ -289,7 +306,7 @@ async function jsonChat(config, key, system, content, signal, validate, task) {
         '\n柏宝绘任务适配。沿用导入的构图、细节、用词和排除项。输出遵循当前工坊任务要求的字段与数量。'+
         (config.imageProtocol==='nai'?(config.baiGuidance.natural?'需要时在场景标签中补充简洁的自然语言空间关系。':'场景以标签表达，省去自然语言长句。'):''):'';
     const body = {model:config.visionModel, ...selected?.sampling, stream:false, messages:[
-        {role:'system',content:system + priorities + guidance + knowledge.text + adaptation}, {role:'user',content}
+        {role:'system',content:system + priorities + guidance + knowledge.text + adaptation + responseContract(task)}, {role:'user',content}
     ]};
     if(config.baiVision){
         const c=config.baiVision;
@@ -298,18 +315,28 @@ async function jsonChat(config, key, system, content, signal, validate, task) {
             if(!ctx?.generateRaw)throw Error('本酒馆无法调用主 API，请在备份空间切换提示词渠道。');
             if(Array.isArray(content)&&content.some(row=>row.type!=='text'))throw Error('此任务需要看图，请使用支持图片的独立提示词渠道。');
             signal?.throwIfAborted();
-            const reply=await ctx.generateRaw({systemPrompt:body.messages[0].content,prompt:typeof content==='string'?content:content.map(row=>row.text).join('\n'),trimNames:false});
-            signal?.throwIfAborted();return parsePromptObject({output:typeof reply==='string'?reply:JSON.stringify(reply),reason:'stop'},validate);
+            const twin=avsTwin.active(globalThis);
+            return tracePrompt(config,body,task,true,async observe=>{
+                const reply=await ctx.generateRaw({systemPrompt:body.messages[0].content,prompt:typeof content==='string'?content:content.map(row=>row.text).join('\n'),trimNames:false});
+                signal?.throwIfAborted();
+                observe({reason:reply?.choices?.[0]?.finish_reason||reply?.finish_reason||reply?.stop_reason,usage:reply?.usage});
+                const result=promptReply(reply,twin);
+                observe({reason:result.reason,output:result.output?.length});
+                return parsePromptObject(result,validatePlan);
+            });
         }
         Object.assign(body,c.sampling,{stream:c.stream});
-        for(const k of c.exclude)delete body[k];
+        for(const k of c.exclude??[])delete body[k];
         if(c.timeout>0&&typeof AbortSignal.any==='function')signal=AbortSignal.any([...(signal?[signal]:[]),AbortSignal.timeout(Math.min(300000,Math.max(1000,Math.round(c.timeout*1000))))]);
     }
+    promptOptions(body,config,task);
     const address=endpoint(config.visionBase,'/chat/completions');
     config.onRequest?.('vision','/chat/completions',body,knowledge.receipt);
-    return request(address, key, body, signal, async r => {
-        return parsePromptObject(await readPromptCompletion(r, error => serviceError(null,error,key)),validate);
-    });
+    return tracePrompt(config,body,task,false,observe=>request(address,key,body,signal,async r=>{
+        observe({http:r.status});
+        const reply=await readPromptCompletion(r,error=>promptServiceError(null,error,key),observe);
+        return parsePromptObject(reply,validatePlan);
+    }));
 }
 
 export async function extractStyle(config, key, data, signal) {
@@ -328,7 +355,7 @@ export async function analyzeArtistTemplate(config,key,artist,signal) {
         'Return only JSON {"positive":[{"index":0,"kind":"fixed"}],"negative":[]}. Include each supplied index exactly once in its original array with kind fixed, scene or review. ' +
         'Do not rewrite, translate, split, reorder or echo any fragment text.';
     return jsonChat({...config,promptPreset:undefined},key,system,JSON.stringify(input),signal,
-        decisions=>createArtistTemplate(artist,decisions));
+        decisions=>createArtistTemplate(artist,decisions),'artist');
 }
 
 export async function searchFandom(connection, canon, source, brief, works, signal) {
@@ -407,6 +434,10 @@ function referencePlanningContext(config) {
     return Object.keys(result).length ? result : undefined;
 }
 
+function plannerEvidence(literature,facts,compact){
+    if(!compact||!literature||!facts||typeof literature!=='object'||Array.isArray(literature))return literature;
+    return Object.fromEntries(Object.entries(literature).filter(([key])=>typeof facts[key]!=='string'||!facts[key].trim()));
+}
 function scenePlannerInput(source,looks,config) {
     if(config.baiStripTags?.length){
         const clean=t=>stripBaiSections(t,config.baiStripTags);
@@ -414,20 +445,25 @@ function scenePlannerInput(source,looks,config) {
             background:source.background?.map(clean),passage:source.passage&&{...source.passage,ranges:source.passage.ranges?.map(r=>({...r,text:clean(r.text)}))}};
     }
     const appearance = looks.filter(({facts,items,identity,literature}) => identity || Object.keys(facts||{}).length || Object.keys(literature||{}).length || items.length)
-        .map(({id,name,aliases,facts,literature,items,identity,archiveSource,canonReference}) => ({archiveId:id,name,...(canonReference?{canonReference}:{}),...(aliases?.length?{aliases}:{}),facts,literature,items,archiveSource,
+        .map(({id,name,aliases,facts,literature,items,identity,archiveSource,canonReference}) => ({archiveId:id,name,...(canonReference?{canonReference}:{}),...(aliases?.length?{aliases}:{}),facts,literature:plannerEvidence(literature,facts,config.visionInput==='compact'),items,archiveSource,
             fandomIdentity:identity && {name:identity.romanName || identity.name,work:identity.work,aliases:identity.aliases,
                 features:identity.features}}));
     const referenceDrawing=referencePlanningContext(config);
     return {planningFrame:planningFrame(config),...(referenceDrawing && {referenceDrawing}),selectedReply:source.selectedText ?? source.visualText ?? source.text, speaker:source.speaker,
         ...(source.passage?.ranges && {selectedPassages:source.passage.ranges.map(({start,end,text})=>({start,end,text}))}),
         ...(source.cardCanon && {cardCanon:source.cardCanon}),
-        optionalAppearance:appearance,optionalPriorContext:source.background ?? [],
+        optionalAppearance:appearance,optionalPriorContext:config.visionInput==='compact'?(source.background??[]).slice(-2):source.background??[],
         ...(source.referenceModules?.length && {supplementary_state:source.referenceModules}),
         ...(source.passage&&{moment:priorEvidence(source)}),
         earlierInSameReply:source.earlierInReply ?? '',archiveTiming:source.passage ? 'before this reply' : 'selected reply',
         requestedFocus:source.focus ?? ''};
 }
 
+function sceneGuidance(config,protocol){
+    if(config.visionInput!=='compact')return actionInstruction(protocol)+layoutInstruction(protocol);
+    return 'Keep limb ownership, depth and prop location explicit. Use a single crop with the key contact in view. '+
+        (protocol==='nai'?'Optional per-character naiFrame uses normalized x,y from top left for silhouette center. No IDs or coordinates in rendered text. ':'');
+}
 const cleanPlanner=(plan,protocol)=>filterArtistPlannerScene(plan,protocol==='nai'?plannerWords:undefined);
 // Only a direct, unambiguous request can resolve an internally contradictory
 // framing before the strict schema check. Do not invent a distance.
@@ -474,7 +510,8 @@ export async function planScene(config, key, source, looks, signal, brief, beatM
         return {skipIllustration:true,duplicate:true};
     }
     const archive=indexDrawingLooks(config,input,looks,source);
-    return jsonChat(config,key,sceneInstruction(compact,false,hasBrief,artistMode,config.referenceStyle,config.artistString?.mode==='adaptive')+archive.instruction+actionInstruction(protocol)+layoutInstruction(protocol)+await providerHint(config,locked,'scene')+editionGuide(config,'scene')+(selection?.instruction||''),JSON.stringify(input),signal,plan=>{
+    return jsonChat(config,key,sceneInstruction(compact,false,hasBrief,artistMode,config.referenceStyle,config.artistString?.mode==='adaptive',config.visionInput==='compact')+archive.instruction+sceneGuidance(config,protocol)+await providerHint(config,locked,'scene')+editionGuide(config,'scene')+(selection?.instruction||'')+directShot(config,input,'scene',compact),JSON.stringify(input),signal,plan=>{
+        if(directed(config))plan=groundQuote(plan,input.selectedReply);
         if(source.groupId && (Array.isArray(plan)||Array.isArray(plan?.panels)||Array.isArray(plan?.groups)||
             (plan?.sourceQuote && !input.selectedReply.includes(String(plan.sourceQuote).trim()))))
             throw Error('编写结果与本组选段不符，请核对后重新编写。');
@@ -494,6 +531,7 @@ export async function planScene(config, key, source, looks, signal, brief, beatM
         prepareCamera(scene,context);
         const cast=archive.apply(prepareIdentityRoles(scene,looks,atBeat,protocol !== 'nai',drawingBrief),plan,beat?.end);
         const result=arrangeScene(protocol,planMotion(protocol,cast,plan,context,looks,false,config),plan,context,looks,false,config);
+        if(directed(config))result.proof=buildProof(result,plan,input,'scene',beat?.end);
         if(beat&&Number.isInteger(source.index))result.autoBeat={start:beat.start,end:beat.end,reason:beat.reason};
         return result;
     },'illustration');
@@ -516,9 +554,11 @@ export async function planPoster(config,key,character,brief,signal) {
     const referenceDrawing=referencePlanningContext(config);
     const input = {planningFrame:planningFrame(config),...(referenceDrawing && {referenceDrawing}),character,posterDirections:typeof brief==='string' ? brief.trim().slice(0,POSTER_BRIEF_LIMIT) : '',lockedArtistPrompt:artist};
     const archive=indexDrawingLooks(config,input,[character]);
-    return jsonChat(config,key,system+archive.instruction+actionInstruction(protocol,true)+layoutInstruction(protocol,true)+await providerHint(config,artist,'poster')+editionGuide(config,'poster'),JSON.stringify(input),signal,result=>{
+    return jsonChat(config,key,system+archive.instruction+actionInstruction(protocol,true)+layoutInstruction(protocol,true)+await providerHint(config,artist,'poster')+editionGuide(config,'poster')+directShot(config,input,'poster',naiFormat(config)===MODELS[0]),JSON.stringify(input),signal,result=>{
         const plan = composePoster(result,tagMode);
-        return arrangeScene(protocol,planMotion(protocol,archive.apply(prepareCamera(artist ? cleanPlanner(plan,protocol) : plan,input,true),result),result,input,[],true,config),result,input,[],true,config);
+        const done=arrangeScene(protocol,planMotion(protocol,archive.apply(prepareCamera(artist ? cleanPlanner(plan,protocol) : plan,input,true),result),result,input,[],true,config),result,input,[],true,config);
+        if(directed(config))done.proof=buildProof(done,result,input,'poster');
+        return done;
     },'poster');
 }
 
@@ -564,8 +604,8 @@ export async function planComic(config,key,source,looks,spec,signal) {
     const artistMode=!!locked;
     if (locked) input.lockedArtistPrompt=locked;
     const archive=indexDrawingLooks(config,input,looks,source);
-    return jsonChat(config,key,sceneInstruction(compact,true,false,artistMode,config.referenceStyle,config.artistString?.mode==='adaptive')+
-        (spec.readingDirection?MANGA_DIRECTOR_GUIDANCE+actingGuide+MANGA_PACING+(spec.director?detailPrompt:sequenceGuide)+COMIC_CONTINUITY_GUIDANCE:'')+archive.instruction+actionInstruction(protocol)+layoutInstruction(protocol)+await providerHint(config,locked,'panel')+editionGuide(config,'panel'),JSON.stringify(input),signal,plan=>{
+    return jsonChat(config,key,sceneInstruction(compact,true,false,artistMode,config.referenceStyle,config.artistString?.mode==='adaptive',config.visionInput==='compact')+
+        (spec.readingDirection?MANGA_DIRECTOR_GUIDANCE+actingGuide+MANGA_PACING+(spec.director?detailPrompt:sequenceGuide)+COMIC_CONTINUITY_GUIDANCE:'')+archive.instruction+sceneGuidance(config,protocol)+await providerHint(config,locked,'panel')+editionGuide(config,'panel')+directShot(config,input,'panel',compact),JSON.stringify(input),signal,plan=>{
         const filtered=artistMode && Array.isArray(plan?.panels) ? {...plan,panels:plan.panels.map(panel=>
             ({...panel,scene:cleanPlanner(panel?.scene,protocol)}))} : plan;
         const corrected=new Set();
@@ -581,7 +621,9 @@ export async function planComic(config,key,source,looks,spec,signal) {
                 const panel={...input,planningFrame:frames[cell]};
                 prepareCamera(scene,panel);
                 const cast=archive.apply(scene,raw,end);
-                return arrangeScene(protocol,planMotion(protocol,cast,raw,panel,looks,false,config),raw,panel,looks,false,config);
+                const done=arrangeScene(protocol,planMotion(protocol,cast,raw,panel,looks,false,config),raw,panel,looks,false,config);
+                if(directed(config))done.proof=buildProof(done,raw,input,'panel',end);
+                return done;
             });
     },'comic');
 }
@@ -603,7 +645,7 @@ export async function planPortrait(config,character,design,observations,signal) 
     const archive=indexDrawingLooks(config,input,[character]);
     return jsonChat({...config,referenceStyle:config.referenceStyle||observations.some(o=>o.type==='style')},config.visionKey,PORTRAIT_DIRECTOR_GUIDANCE+
         keyArtGuidance(design)+FRAME_PLANNING_INSTRUCTION+' '+SCENE_STRUCTURE_INSTRUCTION+
-        ' Use p1 for the single selected character. Include only useful sceneStructure facts, chiefly supports, overlap and contact with specified objects. Keep camera and crop consistent throughout. '+archive.instruction+actionInstruction(config.imageProtocol,true)+layoutInstruction(config.imageProtocol,true)+await providerHint(config,artist,'poster')+editionGuide(config,'poster'),JSON.stringify(input),signal,result=>{
+        ' Use p1 for the single selected character. Include only useful sceneStructure facts, chiefly supports, overlap and contact with specified objects. Keep camera and crop consistent throughout. '+archive.instruction+actionInstruction(config.imageProtocol,true)+layoutInstruction(config.imageProtocol,true)+await providerHint(config,artist,'poster')+editionGuide(config,'poster')+directShot(config,input,'poster',naiFormat(config)===MODELS[0]),JSON.stringify(input),signal,result=>{
         const conflicts=Array.isArray(result.conflicts)?result.conflicts.filter(x=>typeof x==='string'&&x.trim()):[];
         if(conflicts.length)return {conflicts,summary:String(result.summary??'')};
         let borrowedStyle;
@@ -620,7 +662,9 @@ export async function planPortrait(config,character,design,observations,signal) 
             referenceStyle:!!(config.referenceStyle||config.referenceDrawing?.reference||borrowedStyle),
             tags:config.imageProtocol==='nai'||config.imageProtocol==='comfy'&&config.comfyPromptMode!=='prose'
         }));
-        return {plan:arrangeScene(config.imageProtocol,planMotion(config.imageProtocol,archive.apply(prepareCamera(artist?cleanPlanner(plan,config.imageProtocol):plan,input,true),result),result,input,[],true,config),result,input,[],true,config),summary:String(result.summary??''),
+        const done=arrangeScene(config.imageProtocol,planMotion(config.imageProtocol,archive.apply(prepareCamera(artist?cleanPlanner(plan,config.imageProtocol):plan,input,true),result),result,input,[],true,config),result,input,[],true,config);
+        if(directed(config))done.proof=buildProof(done,result,input,'poster');
+        return {plan:done,summary:String(result.summary??''),
             adopted:Array.isArray(result.adopted)?result.adopted.filter(x=>typeof x==='string'):[],conflicts:[],...(borrowedStyle?{borrowedStyle}:{})};
     },'poster');
 }
@@ -644,19 +688,21 @@ export async function auditComicDetails(config,regions,contexts,crop,signal){
 export async function reviewArtwork(config,url,brief,signal,crop){
     const {visionBase,visionKey,visionModel}=config;
     const content=[{type:'text',text:JSON.stringify(brief)},{type:'image_url',image_url:{url}}];
-    const first=await jsonChat({visionBase,visionModel},visionKey,inspectionPrompt+(crop?
+    const inspect={visionBase,visionModel,visionBudget:config.visionBudget,visionFormat:config.visionFormat};
+    const instruction=inspectionPrompt+evidencePrompt(brief);
+    const first=await jsonChat(inspect,visionKey,instruction+(crop?
         ' Also include top-level details:{feet:[],contacts:[],hands:[],faces:[],props:[]} with visible detail boxes [l,t,r,b] in 0..1000 on the full image. Include shoe ground contact.':''),
         content,signal,raw=>{
-            const report=normalizeArtReview(raw);
+            const report=normalizeArtReview(raw,brief);
             return {report,slots:crop?detailSlots([{...raw.details,contacts:[...report.issues.map(i=>i.region),...(Array.isArray(raw.details?.contacts)?raw.details.contacts:[])]}]):[]};
         },'art-review');
     if(!first.slots.length)return first.report;
     try{
         const crops=await crop(first.slots);signal.throwIfAborted();
         if(!crops.length)return first.report;
-        const report=await jsonChat({visionBase,visionModel},visionKey,inspectionPrompt+
+        const report=await jsonChat(inspect,visionKey,instruction+
             ' The first image is the full work. Additional images are labelled enlarged details of the SAME work. Ignore clipping at crop edges. Recheck initial findings against the actual pixels. Return a complete final report with regions only in full image coordinates.',
-            [...content,{type:'text',text:JSON.stringify({initial:first.report})},...cropParts(crops)],signal,normalizeArtReview,'art-review');
+            [...content,{type:'text',text:JSON.stringify({initial:first.report})},...cropParts(crops)],signal,raw=>normalizeArtReview(raw,brief),'art-review');
         return {...report,summary:('已放大复核 '+crops.length+' 处。'+report.summary).slice(0,600)};
     }catch(err){
         signal.throwIfAborted();
@@ -686,13 +732,13 @@ export async function rewriteScene(config,key,plan,fields,directions,signal) {
     });
 }
 
-export function naiBody(model, plan, style, options = {}) {
+export function naiBody(model, plan, style, options = {},directorMode) {
     if (!MODELS.includes(model)) throw Error('请选择 NAI 4.5 Full 或 NAI 5 Full。');
     const v5 = model === MODELS[1];
     if (!plan.base?.trim()) throw Error('请填写画面正面提示词。');
     const draw = drawOptions(options);
     const layout=computeLayout(plan,v5);
-    const compiled = compileImagePrompt('nai',projectedPlan(plan,layout),style);
+    const compiled = compileImagePrompt('nai',projectedPlan(plan,layout),style,true,{imageProtocol:'nai',naiModel:model,naiDirector:directorMode});
     const {negative,characters} = compiled;
     const input = style?.reference && !style.artist ? referenceNaiQuality(compiled.base,model,!!options.quality) : compiled.base;
     if (characters.length > (v5 ? 22 : 6)) throw Error('独立角色提示词超过当前模型的上限。');
@@ -764,7 +810,7 @@ export function makeImageBody(connection, plan, style, options, flow={}) {
             const result=resolveNaiParameters({connection,draw:{...drawOptions(options),quality:!!options?.quality},plan,style,adjustment:connection.naiAdjustment,bound:connection.naiParameterBinding});
             connection=boundNaiQuality(connection,result);options=result.draw;
         }
-        return finishBaiBody(importedNaiBody(applyNaiAdvanced({...naiBody(naiFormat(connection),plan,style,options),model},connection.naiAdvanced),connection),connection,style);
+        return finishBaiBody(importedNaiBody(applyNaiAdvanced({...naiBody(naiFormat(connection),plan,style,options,connection.naiDirector),model},connection.naiAdvanced),connection),connection,style);
     }
     const prompt = modelPromptText(connection,plan,style,flow);
     flow.prompt=prompt;
@@ -867,10 +913,18 @@ export function makeImageRequest(connection, plan, style, options, references = 
     const fit=freshFit(plan);
     if(fit?.duplicates||flow.compact)prepared.promptFit={duplicates:fit?.duplicates||0,compact:!!flow.compact};
     // UI-only provenance is never placed in the native or relay payload.
+    if(connection.imageProtocol==='nai'&&!plan.characters?.length&&directed(connection)&&!connection.naiReplay){
+        const note=storyReceipt(plan,references,{rows:[]});
+        if(note)prepared.storyNote=note;
+    }
     if(connection.imageProtocol==='nai'&&plan.characters?.length&&prepared.body.parameters?.characterPrompts?.length===plan.characters.length){
         const layout=computeLayout(plan,naiFormat(connection)===MODELS[1]);
         const projected=projectedPlan(plan,layout);
         prepared.naiLayout=layout;
+        if(directed(connection)&&!connection.naiReplay){
+            const note=storyReceipt(plan,references,layout);
+            if(note)prepared.storyNote=note;
+        }
         if(projected.characters.some(r=>r.naiLook))prepared.naiLooks=projected.characters.map(r=>r.naiLook?structuredClone(r.naiLook):null);
         const notes=motionReview(projected);
         if(notes)prepared.naiMotionNotes=notes;

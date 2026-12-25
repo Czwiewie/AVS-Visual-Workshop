@@ -1,3 +1,4 @@
+import {compareNames} from './illustration/director.js';
 import {subjects,labels,reviewHeadline} from './illustration/art-inspection.js';
 import {compareReport} from './illustration/rework.js';
 import {reviewKey} from './illustration/review-session.js';
@@ -10,7 +11,7 @@ export function autoReviewMarkup(prefix){
 export function artReviewMarkup(prefix){
     return `<details class="studio-card avs-inspect" data-field="${prefix}ReviewPanel">
         <summary data-field="${prefix}ReviewTitle">检查成图与局部返工</summary>
-        <p class="studio-note">将本张成图和出图提示词发给视觉模型核对。每张调用 1 次，可能收费。不会自动重画。</p>
+        <p class="studio-note">将本张成图和出图提示词发给视觉模型核对。若允许对照，还会发送短引文和可见档案摘录。全图调用 1 次，启用放大复核可能再调用 1 次。不会自动重画。</p>
         <button type="button" data-field="${prefix}Review">检查当前成图 · 不生图</button>
         ${prefix==='sample'?'':`<label class="studio-check"><input type="checkbox" autocomplete="off" data-field="${prefix}ReviewPrepare">本次检查后自动准备重点返工</label>`}
         <button type="button" hidden data-field="${prefix}ReviewStop">停止本张检查</button>
@@ -101,7 +102,7 @@ export function createArtReview({document,field,prefix,getCurrent,session,edit,r
         const heading=pending?(active?'正在检查':'等待检查'):error?'检查未完成':report?reviewHeadline(report):'';
         el('Title').textContent=(prefix==='sample'?'视觉检查':'检查成图与局部返工')+(heading?' · '+heading:'');
         el('').disabled=!key||!!pending||!!loading;
-        el('').textContent=report?'重新检查本张 · 调用 1 次':'检查当前成图 · 不生图';
+        el('').textContent=report?'重新检查本张':'检查当前成图 · 不生图';
         el('Stop').hidden=!pending;
         if(loading)item(root,'p','正在读取本机报告…','studio-note');
         if(error)item(root,'p',error+' 原图不变。','studio-note');
@@ -112,6 +113,11 @@ export function createArtReview({document,field,prefix,getCurrent,session,edit,r
             report.limited?'提示词有省略或隐藏':'',volatile?'仅本次可见':'本机报告'].filter(Boolean).join(' · '),'studio-note');
         if(receipt&&report.date>=receipt.checkedAt)item(root,'p',compareReport(receipt,report),'studio-note');
         if(report.summary)item(root,'p',report.summary);
+        if(report.noStory)item(root,'p','这张图没有可核验的选幕或档案快照，本次只检查画面与可用提示词。','studio-note');
+        for(const check of report.alignment??[]){
+            item(root,'p',[compareNames[check.pair],labels[check.status],check.evidence].join(' · '),'studio-note');
+        }
+        if(report.alignment)item(root,'p','优先核对有原句或档案支持的偏差。模型推断的细节可取消勾选。','studio-note');
         if(rework&&prefix!=='sample'&&!pending&&report.issues.length){
             const repair=button(root,'按报告自动返工',()=>withCurrent((row,valid)=>prepare(row,report,valid)));
             repair.dataset.rework=prefix;repair.className='studio-primary';

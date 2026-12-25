@@ -1,6 +1,6 @@
 import {surfaceCues,surfaceTags} from './figure-surfaces.js';
 import {frameCues,paintFinish} from './default-rendering.js';
-import {compileArtistTemplate} from './artist-template.js';
+import {compileArtistTemplate,artistNotation} from './artist-template.js';
 import {REFERENCE_TECHNIQUE_FIELDS,REFERENCE_NAI_TAG_FIELDS,REFERENCE_SIGNATURE_FIELDS} from './style-analysis.js';
 import {transformSceneStructure} from './scene-structure.js';
 export {REFERENCE_TECHNIQUE_FIELDS,REFERENCE_NAI_TAG_FIELDS,REFERENCE_SIGNATURE_FIELDS} from './style-analysis.js';
@@ -168,11 +168,11 @@ export const ARTIST_NEGATIVE_SLOT = '{{negative}}';
 
 export function readArtistString(input) {
     const name = typeof input?.name==='string' ? input.name.trim() : '';
-    const positive = typeof input?.positive==='string' ? input.positive : '';
-    const negative = typeof input?.negative==='string' ? input.negative : '';
+    const positive = typeof input?.positive==='string' ? artistNotation(input.positive) : '';
+    const negative = typeof input?.negative==='string' ? artistNotation(input.negative) : '';
     if (!name || !positive.replaceAll(ARTIST_SCENE_SLOT,'').trim()) throw Error('请填写画师串名称和正面词。');
-    if (name.length>ARTIST_NAME_LIMIT || Math.max(positive.length,negative.length)>ARTIST_PROMPT_LIMIT) {
-        throw Error('画师串名称或提示词超过输入上限。');
+    for(const [label,field,value,limit] of [['名称','artistName',name,ARTIST_NAME_LIMIT],['正面词','artistPositive',positive,ARTIST_PROMPT_LIMIT],['负面词','artistNegative',negative,ARTIST_PROMPT_LIMIT]]) {
+        if(value.length>limit)throw Object.assign(Error('画师串'+label+'有 '+value.length+' 个字符，最多 '+limit+' 个。'),{field});
     }
     return {name,positive,negative};
 }

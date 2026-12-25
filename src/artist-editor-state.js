@@ -10,5 +10,5 @@ export function artistEditorEntry({name,positive,negative,adaptive=false,templat
 
 // Existing entries keep their old mode; new/pasted/imported entries use raw text.
 export function artistEditorAdaptive(saved,draft) {
-    return draft ? draft.mode==='adaptive' : !!saved && saved.mode!=='raw';
+    return draft ? draft.mode==='adaptive' : !!saved && (saved.mode==='adaptive'||saved.mode==null && !!saved.template);
 }

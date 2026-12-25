@@ -15,23 +15,46 @@ const SLOT_PATTERN = /\{\{(?:scene|negative)\}\}/g;
 const MARKS = /[,，;；\r\n.!?。！？]/g;
 const WEIGHT_PREFIX = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 
+// Pasted notation only. Do not round weights, re-order tags or split artist aliases.
+export function artistNotation(text) {
+    if(typeof text!=='string')return text;
+    let s=text.replace(/[\u200b\ufeff\u2060]/g,'')
+        .replace(/^\s*\x60\x60\x60(?:txt|text|plaintext|nai|prompt)?[ \t]*\r?\n([\s\S]*?)\r?\n\x60\x60\x60\s*$/i,'$1')
+        .replace(/^\s*\x60([^\x60\n]+)\x60\s*$/,'$1')
+        .replace(/：：|：:|:：/g,'::').replace(/\bartist：/gi,'artist:')
+        .replace(/(^|[\s,，;；])([+＋－−\-]?[0-9０-９.．]+)(?=::)/gu,(_,a,n)=>a+n.normalize('NFKC').replace('−','-'));
+    // A pasted group delimited by :: on both sides without a multiplier
+    // at a tag boundary carries neutral weight. Never infer stronger emphasis.
+    s=s.replace(/(^|[,，;；\r\n])([ \t]*)::(?=[ \t]*[^\s,，;；:][^:\r\n]*::[ \t]*(?:[,，;；\r\n]|$))/g,
+        (_,boundary,space)=>boundary+space+'1::');
+    // A reset immediately after an already closed weight at the final tag
+    // cannot open a new weight. Repair only this unambiguous paste artifact.
+    const repaired=s.replace(/(::\s*[,，]\s*)::(?=\s*[a-z][^:,\n，{}\[\]]*$)/i,'$1');
+    return repaired===s?s:repaired.replace(/\bsimple backfround\b\s*$/i,'simple background');
+}
+
 function sources(artist) {
     if (!artist || typeof artist.positive !== 'string' ||
-        (artist.negative !== undefined && typeof artist.negative !== 'string')) {
+        (artist.negative != null && typeof artist.negative !== 'string')) {
         throw Error('画师串正面词和负面词须为文本。');
     }
-    return {positive:artist.positive, negative:artist.negative ?? ''};
+    return {positive:artistNotation(artist.positive), negative:artistNotation(artist.negative ?? '')};
 }
 
 function splitAtoms(value, field) {
     const atoms = [], stack = [];
-    let start = 0, boundary = 0;
-    const fail = detail => { throw Error((field==='positive' ? '正面' : '负面')+'画师串语法不完整：'+detail+'。请先修正原文。'); };
+    let start = 0, boundary = 0, position = 0;
+    const fail = detail => {
+        const where=field==='positive'?'正面':'负面';
+        const index=Array.from(value.slice(0,position)).length+1;
+        throw Object.assign(Error(where+'画师串第 '+index+' 个字符附近，'+detail+'。'),{field:field==='positive'?'artistPositive':'artistNegative',position});
+    };
     const push = end => {
         const text = value.slice(start,end);
         if (text.trim()) atoms.push({index:atoms.length,text,start,end});
     };
     for (let i=0;i<value.length;i++) {
+        position=i;
         const char = value[i];
         if (char==='\\') {
             if (i===value.length-1) fail('末尾转义符缺少后续字符');
@@ -46,18 +69,25 @@ function splitAtoms(value, field) {
             const closingNumericTag = stack.at(-1)?.kind==='weight' &&
                 (!following || /^(?:::|[,，;；)\]}])/.test(following));
             if (weighted && !closingNumericTag) {
-                stack.push({kind:'weight',contentStart:i+2});
+                stack.push({kind:'weight',contentStart:i+2,position:i});
                 boundary=i+2;
-            } else if (stack.at(-1)?.kind==='weight') {
-                if (!value.slice(stack.at(-1).contentStart,i).trim()) fail('加权组不能为空');
-                stack.pop();
+            } else {
+                // NovelAI :: also terminates brace/bracket emphasis. It cannot
+                // repair an unmatched parenthesis inside an artist's name.
+                let closed=false;
+                while (['{','['].includes(stack.at(-1)?.char)) {stack.pop();closed=true;}
+                if (stack.at(-1)?.kind==='weight') {
+                    if (!value.slice(stack.at(-1).contentStart,i).trim()) fail('加权组不能为空');
+                    stack.pop();
+                } else if (!closed) fail('多余的 :: 或缺少数字权重');
+                while (['{','['].includes(stack.at(-1)?.char)) stack.pop();
+                boundary=i+2;
             }
-            else fail('加权符号 :: 缺少匹配的权重或闭合位置');
             i++;
             continue;
         }
         if ('([{'.includes(char)) {
-            stack.push({kind:'bracket',char});
+            stack.push({kind:'bracket',char,position:i});
             boundary=i+1;
         }
         else if (')]}'.includes(char)) {
@@ -75,7 +105,7 @@ function splitAtoms(value, field) {
             boundary=i+1;
         }
     }
-    if (stack.length) fail(stack.some(row=>row.kind==='weight') ? '加权组未闭合' : '括号未闭合');
+    if (stack.length) {position=stack.at(-1).position;fail(stack.at(-1).kind==='weight' ? '加权组缺少结尾的 ::' : '括号 '+stack.at(-1).char+' 未闭合');}
     push(value.length);
     return atoms;
 }

@@ -1,3 +1,4 @@
+import {showStory} from './illustration/director.js';
 import {showFigureReceipt} from './illustration/figure-review.js';
 import {showInputStrip} from './reference-controls.js';
 import {assertBindings,showFrameCheck} from './illustration/request-preflight.js';
@@ -237,6 +238,7 @@ export function createPromptReview(host,lastTap=()=>undefined){
             }
             const fields=requestPromptFields(entry.request),inputs={},draftKey=JSON.stringify([scope,entry.reviewKey,entry.note,entry.label,entry.request.model,layoutReceipt(entry.request.naiLayout),(entry.request.naiLooks??entry.request.frameShapes)?.map(p=>[p?.id,p?.floor,p?.swipe,p?.revision,p?.wardrobe]),fields.map(f=>[f.key,f.value])]);
             for(const f of fields){const label=document.createElement('label'),input=document.createElement('textarea');label.textContent=f.label;input.rows=f.required?8:3;input.readOnly=!!entry.trial;input.value=entry.trial?f.value:drafts.get(draftKey)?.[f.key]??f.value;input.dataset.reviewField=f.key;input.setAttribute('aria-label',(entry.label||'第 '+(index+1)+' 张')+' '+f.label);label.append(input);card.append(label);inputs[f.key]=input;}
+            showStory(card,entry,inputs);
             editionReview(card,entry,inputs);
             showFrameCheck(card,entry,fields,inputs);
             showPromptBudget(card,entry,fields,inputs);

@@ -1,7 +1,8 @@
 import {sendAvsText,waitForAvsText,stoppedTextError} from './avs-text.js';
 import {endpoint,isGptImageModel} from './api.js';
 import {vibeBase64} from './nai-vibe.js';
-import {readPromptCompletion,parsePromptObject} from './planning.js';
+import {tracePrompt} from './prompt-log.js';
+import {readPromptCompletion,parsePromptObject,promptOptions} from './planning.js';
 
 // Mask conventions: https://docs.novelai.net/en/image/inpaint/
 // https://developers.openai.com/api/reference/resources/images/methods/edit
@@ -10,9 +11,10 @@ import {readPromptCompletion,parsePromptObject} from './planning.js';
 const NAI_MODEL='nai-diffusion-4-5-full';
 export function inpaintSupport(connection) {
     const protocol=connection?.imageProtocol || 'nai',model=connection?.imageModel || connection?.naiModel;
-    if(protocol==='nai' && model===NAI_MODEL) return {supported:true,protocol,model:NAI_MODEL+'-inpainting'};
+    if(protocol==='nai'&&[NAI_MODEL,'nai-diffusion-5-full'].includes(model))
+        return {supported:true,protocol,model:model+'-inpainting'};
     if(protocol==='openai' && isGptImageModel(model)) return {supported:true,protocol,model};
-    return {supported:false,protocol,reason:'当前局部修图支持 NAI 4.5 Full 和 GPT Image 编辑接口。当前线路尚未接入遮罩编辑。'};
+    return {supported:false,protocol,reason:'当前局部修图支持 NAI 4.5 Full、NAI 5 Full 和 GPT Image 编辑接口。当前线路尚未接入遮罩编辑。'};
 }
 
 export function originalEditPrompt(row) {
@@ -43,21 +45,25 @@ export async function prepareEditInstruction(connection,instruction,signal) {
         {role:'system',content:'Translate only the requested regional image edit into concise English visual phrases. Preserve requested part, material, color and details. Do not write an entire image prompt, artist names, style, quality tags, explanations or new scene details. Return JSON {"edit":"English change"}.'},
         {role:'user',content:JSON.stringify({change:value})}
     ]};
+    promptOptions(body,connection,'edit');
     connection.onRequest?.('vision','/chat/completions',body);
-    const controller=new AbortController(),stop=()=>controller.abort(signal?.reason),timer=setTimeout(()=>controller.abort('timeout'),300000);
-    signal?.addEventListener('abort',stop,{once:true});if(signal?.aborted)stop();
-    try {
-        const response=await sendAvsText(globalThis,endpoint(connection.visionBase,'/chat/completions'),{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+connection.visionKey.trim()},
-            body:JSON.stringify(body),signal:controller.signal,credentials:'omit',redirect:'error'});
-        if(!response.ok)throw Error('修图要求转换失败 · HTTP '+response.status+'。本次未提交生图。');
-        const completion=await waitForAvsText(controller.signal,readPromptCompletion(response,()=>Error('修图要求转换失败。')));
-        controller.signal.throwIfAborted();
-        return parsePromptObject(completion,result=>{
-            if(typeof result.edit!=='string'||!result.edit.trim()||result.edit.length>1200)throw Error('提示词模型未返回有效的局部修改要求。');
-            return result.edit.trim();
-        });
-    }catch(error){if(controller.signal.aborted)throw Error(controller.signal.reason==='timeout'?'修图要求转换等待超时。':'已取消修图要求转换。');throw stoppedTextError(error);}
-    finally{clearTimeout(timer);signal?.removeEventListener('abort',stop);}
+    return tracePrompt(connection,body,'edit',false,async observe=>{
+        const controller=new AbortController(),stop=()=>controller.abort(signal?.reason),timer=setTimeout(()=>controller.abort('timeout'),300000);
+        signal?.addEventListener('abort',stop,{once:true});if(signal?.aborted)stop();
+        try {
+            const response=await sendAvsText(globalThis,endpoint(connection.visionBase,'/chat/completions'),{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+connection.visionKey.trim()},
+                body:JSON.stringify(body),signal:controller.signal,credentials:'omit',redirect:'error'});
+            observe({http:response.status});
+            if(!response.ok)throw Error('修图要求转换失败 · HTTP '+response.status+'。本次未提交生图。');
+            const completion=await waitForAvsText(controller.signal,readPromptCompletion(response,()=>Error('修图要求转换失败。'),observe));
+            controller.signal.throwIfAborted();
+            return parsePromptObject(completion,result=>{
+                if(typeof result.edit!=='string'||!result.edit.trim()||result.edit.length>1200)throw Error('提示词模型未返回有效的局部修改要求。');
+                return result.edit.trim();
+            });
+        }catch(error){if(controller.signal.aborted)throw Error(controller.signal.reason==='timeout'?'修图要求转换等待超时。':'已取消修图要求转换。');throw stoppedTextError(error);}
+        finally{clearTimeout(timer);signal?.removeEventListener('abort',stop);}
+    });
 }
 
 async function pngSize(blob,label,limit) {
@@ -88,7 +94,8 @@ export async function makeInpaintRequest(connection,{row,prompt,negative,instruc
     }
     if(width%64||height%64||width>2048||height>2048||width*height>3145728)throw Error('NAI 局部修图要求宽高为 64 的倍数，单边最多 2048，总像素最多 3,145,728。');
     const draw=row.draw??{},seed=globalThis.crypto.getRandomValues(new Uint32Array(1))[0];
-    const parameters={params_version:3,width,height,scale:Number(draw.scale)||5,steps:Number(draw.steps)||28,
+    const v5=support.model==='nai-diffusion-5-full-inpainting';
+    const parameters={params_version:v5?4:3,...(v5?{straight_alpha:true}:{}),width,height,scale:Number(draw.scale)||5,steps:Number(draw.steps)||28,
         sampler:draw.sampler||'k_euler_ancestral',seed,n_samples:1,image_format:'png',image:vibeBase64(new Uint8Array(await image.arrayBuffer())),
         mask:vibeBase64(new Uint8Array(await mask.arrayBuffer())),strength:amount,noise:0,extra_noise_seed:seed,add_original_image:false,
         cfg_rescale:Number(draw.rescale)||0,prefer_brownian:true,dynamic_thresholding:false,deliberate_euler_ancestral_bug:false,
