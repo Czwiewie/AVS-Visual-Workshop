@@ -1,3 +1,4 @@
+import {reviewEvidence,alignmentFor} from './director.js';
 // AE7. The only data going into the vision request are one raster and this allow-list.
 export const subjects=Object.freeze({
     identity:'面容与发型', wardrobe:'服饰与配饰', anatomy:'轮廓、四肢与手脚',
@@ -16,7 +17,7 @@ function required(value,name,limit=360){
     if(!text)throw Error('审图结果的'+name+'缺失或过长。');
     return text;
 }
-export function normalizeArtReview(raw){
+export function normalizeArtReview(raw,brief={}){
     if(!Array.isArray(raw?.issues)||raw.issues.length>20)throw Error('审图模型未返回有效问题清单。');
     const legacy=raw.checks===undefined;
     if(!legacy&&(!Array.isArray(raw.checks)||raw.checks.length>8))throw Error('审图分类格式无效。');
@@ -32,15 +33,18 @@ export function normalizeArtReview(raw){
         if(region!==undefined&&(!Array.isArray(region)||region.length!==4||!region.every(n=>Number.isInteger(n)&&n>=0&&n<=1000)||region[2]<=region[0]||region[3]<=region[1]))throw Error('审图区域坐标无效。');
         if((!legacy||category!==undefined)&&(typeof category!=='string'||!Object.hasOwn(subjects,category)||(!legacy&&seen.get(category)?.status!=='issue')))throw Error('审图问题与分类结论矛盾。');
         if((!legacy||severity!==undefined)&&!['major','minor'].includes(severity))throw Error('审图问题级别无效。');
-        return {category:category??'other',severity:severity??'minor',description:required(issue?.description,'问题描述'),suggestion:required(issue?.suggestion,'修复建议',500),...(region?{region:[...region]}:{})};
+        const origin=brief.story&&['pixels','prompt','uncertain'].includes(issue.origin)?issue.origin:'';
+        const slot=issue.slot;
+        return {...(origin?{origin}:{}),...(origin&&Number.isInteger(slot)&&slot>=0&&slot<22&&brief.fields?.['character:'+slot]?{slot}:{}),category:category??'other',severity:severity??'minor',description:required(issue?.description,'问题描述'),suggestion:required(issue?.suggestion,'修复建议',500),...(region?{region:[...region]}:{})};
     });
     const checks=[...seen.values()];
     if(checks.some(c=>c.status==='issue'&&!issues.some(i=>i.category===c.category)))throw Error('审图模型遗漏了具体问题。');
     if(!checks.length&&!issues.length&&!visibleText(raw.summary,600))throw Error('正文与审图依据均为空。');
-    return {summary:raw.summary===undefined?'':required(raw.summary,'摘要',600),checks,issues};
+    const alignment=alignmentFor(raw,brief);
+    return {...(alignment?{alignment}:{}),summary:raw.summary===undefined?'':required(raw.summary,'摘要',600),checks,issues};
 }
 
-export function reviewBrief(row){
+export function reviewBrief(row,includeStory=false){
     const fields={},approved=row.promptReview?.fields;
     let budget=16000,limited=false;
     const add=(key,value,max=12000)=>{
@@ -81,6 +85,10 @@ export function reviewBrief(row){
     const layout=row.promptReview?.layout;
     const points=layout?.enabled===true?layout.rows:(!approved&&row.plan?.centers);
     const result={basis,limited,fields};
+    if(includeStory){
+        const story=reviewEvidence(row);
+        if(story)result.story=story;
+    }
     if(Array.isArray(points)&&points.length){
         const valid=points.length<=22&&points.length===Object.keys(fields).filter(k=>/^character:/.test(k)).length&&
             points.every((p,i)=>fields['character:'+i]&&[p?.x,p?.y].every(n=>Number.isFinite(n)&&n>=0&&n<=1));
@@ -94,6 +102,8 @@ export function reviewHeadline(report){
     const {checks,issues}=report;
     const unknown=checks.filter(c=>c.status==='uncertain').length;
     const parts=[];
+    if(report.alignment?.some(r=>r.status==='issue'))parts.push('画面对照有偏差');
+    if(report.alignment?.some(r=>r.status==='uncertain'))parts.push('部分对照待核实');
     if(issues.length)parts.push('发现 '+issues.length+' 处问题');
     if(unknown)parts.push(unknown+' 项看不清');
     if(checks.length<8)parts.push((8-checks.length)+' 项未返回');

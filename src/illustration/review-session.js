@@ -68,11 +68,11 @@ export function createReviewSession({storage,scope,connection,analyze}){
         if(states.get(key)===token)update(key,{report});
     }
     function route(){
-        const {visionBase,visionKey,visionModel}=connection();
+        const {visionBase,visionKey,visionModel,visionBudget,visionFormat,storyReview}=connection();
         if(!visionBase||!visionKey||!visionModel)throw Error('请在设置中填写支持读图的提示词 API 地址、密钥和模型。');
-        return {visionBase,visionKey,visionModel};
+        return {visionBase,visionKey,visionModel,visionBudget,visionFormat,storyReview};
     }
-    const same=(a,b)=>a.visionBase===b.visionBase&&a.visionModel===b.visionModel&&a.visionKey===b.visionKey;
+    const same=(a,b)=>a.visionBase===b.visionBase&&a.visionModel===b.visionModel&&a.visionKey===b.visionKey&&a.storyReview===b.storyReview;
     function valid(task){
         task.signal.throwIfAborted();
         if(disposed||task.owner!==scope()||!same(task.config,route())||(task.auto&&enabled!==task.auto)){
@@ -86,10 +86,11 @@ export function createReviewSession({storage,scope,connection,analyze}){
         update(key,{pending:true,active:true,report:prior,volatile:temporary});
         try{
             valid(task);
-            const brief=reviewBrief(row);
+            const brief=reviewBrief(row,config.storyReview==='on');
             const result=await analyze(config,row.blob,brief,signal,()=>valid(task),row.imageProtocol);
             valid(task);
             const report={key,date:Date.now(),basis:brief.basis,limited:brief.limited,automatic:!!auto||task.followUp,
+                ...(result.alignment?{alignment:result.alignment}:config.storyReview==='on'?{noStory:true}:{}),
                 summary:result.summary,checks:result.checks,issues:result.issues};
             let volatile=false;
             try{await storage.write(report,signal);}catch{volatile=true;}

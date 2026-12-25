@@ -58,9 +58,13 @@ export function readTerms(text){
             }
         }
         if(ch===':'&&text[i+1]===':'){
-            if(stack.at(-1)?.group.kind!=='::')return fail(i,'双冒号缺少对应的数字权重');
+            if(!stack.length)return fail(i,'双冒号缺少对应的数字权重');
             if(!text.slice(stack.at(-1).group.at+stack.at(-1).group.span,i).trim())return fail(i,'空的权重组');
-            end(i);close(i,2);first=i+2;i++;continue;
+            end(i);
+            while(stack.length&&stack.at(-1).group.kind!=='::')close(i,2);
+            if(stack.length)close(i,2);
+            while(stack.length&&stack.at(-1).group.kind!=='::')close(i,2);
+            first=i+2;i++;continue;
         }
         if(ch==='{'||ch==='['){
             end(i);

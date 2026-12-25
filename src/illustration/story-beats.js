@@ -107,7 +107,18 @@ export function verifyBeat(selection,raw,body){
         if(selection.auto)throw Error('选幕缺少原文依据。已停止本次自动选幕，未提交生图。');
         return;
     }
-    const match=quote?locate(body,quote,anchor):anchor;
+    let match=quote?locate(body,quote,anchor):anchor;
+    // A B hint may stop at a comma before a negation. The quoted complete
+    // P sentence is stronger evidence when it covers that exact B span.
+    // Never cross sentence boundaries, switch beats or relax history checks.
+    if(match===undefined&&entry&&point&&quote&&quote.length<=640&&point.text===body.slice(point.start,point.end)){
+        const start=point.text.indexOf(quote);
+        if(start>=0&&start===point.text.lastIndexOf(quote)){
+            const a=point.start+start,b=a+quote.length;
+            if(a<=entry.start&&entry.end<=b&&!selection.candidates.some(other=>other!==entry&&other.start<b&&other.end>a))
+                match={start:a,end:b};
+        }
+    }
     if(match===null){
         if(!selection.auto&&!anchor)return;
         throw Error('选幕引文在回复中重复，无法确定唯一位置。请点选正文片段，未提交生图。');

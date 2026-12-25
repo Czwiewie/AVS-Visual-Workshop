@@ -1,3 +1,4 @@
+import {preservePNG} from './repair-png.js';
 import {editMaskPixels} from '../inpaint.js';
 
 const png=canvas=>new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('无法导出修复图片。')),'image/png'));
@@ -24,7 +25,19 @@ export async function maskedSource(host,blob,boxes,protocol){
         for(const [l,t,r,b] of boxes)ctx.fillRect(l,t,r-l,b-t);
         const selection=ctx.getImageData(0,0,w,h),pixels=editMaskPixels(selection,protocol);
         if(pixels.selected>w*h*.35)throw Error('合计选区过大，请减少所选问题。');
-        const mask=ctx.createImageData(w,h);mask.data.set(pixels.data);ctx.putImageData(mask,0,0);
+        // Mask boundaries may be visible in relay results. Supply a small collar
+        // for generation only. Keep the user's exact selection for compositing.
+        let paint=pixels;
+        if(protocol==='nai'){
+            const edge=Math.min(24,Math.max(4,Math.round(Math.min(w,h)*.023)));
+            ctx.clearRect(0,0,w,h);
+            for(const [l,t,r,b] of boxes)ctx.fillRect(l-edge,t-edge,r-l+2*edge,b-t+2*edge);
+            const wider=editMaskPixels(ctx.getImageData(0,0,w,h),protocol);
+            if(wider.selected<=w*h*.35)paint=wider;
+            selection.avsSource=blob;
+            selection.avsFeather=Math.min(16,Math.max(3,Math.round(Math.min(w,h)/55)));
+        }
+        const mask=ctx.createImageData(w,h);mask.data.set(paint.data);ctx.putImageData(mask,0,0);
         return {width:w,height:h,image:original,mask:await png(canvas),selection};
     });
 }
@@ -68,8 +81,10 @@ export async function protectOutside(host,original,returned,selection){
         if(Math.abs(width*h/(height*w)-1)>.01)throw Error('回图宽高比变化超过 1%，已停止合成，原图保留。');
         ctx.drawImage(image,0,0,w,h);
     });
-    const result=blendSelection(base.data,ctx.getImageData(0,0,w,h).data,selection,Math.max(1,Math.min(6,Math.round(Math.min(w,h)/300))));
+    const result=blendSelection(base.data,ctx.getImageData(0,0,w,h).data,selection,selection.avsFeather||Math.max(1,Math.min(6,Math.round(Math.min(w,h)/300))));
     if(!result.changed)throw Error('选区像素没有变化，已保留原图，本轮不再重试。');
+    const exact=await preservePNG(selection.avsSource||original,selection,base.data).catch(()=>null);
+    if(exact)return exact;
     ctx.putImageData(base,0,0);
     return png(canvas);
 }

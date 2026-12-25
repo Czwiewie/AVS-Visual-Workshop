@@ -33,7 +33,8 @@ export function planRepair(config,issues,width,height,padding=10,forceFull=false
     const boxes=issues.filter(i=>i.region).map(i=>boxFor(i.region,width,height,padding));
     const coverage=unionArea(boxes)/(width*height);
     let reason='';
-    if(!support.supported)reason='当前模型没有接入遮罩编辑';
+    if(issues.some(i=>i.origin==='prompt'))reason='提示词本身存在偏差，请在发送前修正冲突字段';
+    else if(!support.supported)reason='当前模型没有接入遮罩编辑';
     else if(issues.some(i=>i.category==='framing'))reason='人数、机位或构图需要整体调整';
     else if(boxes.length!==issues.length)reason='部分问题缺少定位坐标';
     else if(Math.min(width,height)<64||Math.max(width,height)>4096||width*height>4194304||
@@ -94,6 +95,11 @@ export function compareReport(receipt,report){
         else results.unknown.push(name(id));
     }
     for(const id of now)if(!receipt.before.includes(id))results.extra.push(name(id));
+    const mismatched=report.alignment?.some(s=>s.status==='issue');
+    if(mismatched)results.remaining.push('原文、档案或提示词对照');
+    if(results.extra.length)return '新版另有偏差，建议保留原图并对照 · '+results.extra.join('、')+
+        (results.remaining.length?'　仍有问题 · '+results.remaining.join('、'):'')+
+        (results.unknown.length?'　仍需核对 · '+results.unknown.join('、'):'');
     return [['本次相符',results.matched],['仍有问题',results.remaining],['仍需核对',results.unknown],['本次另报',results.extra]]
         .filter(([,v])=>v.length).map(([label,v])=>label+' · '+v.join('、')).join('　');
 }

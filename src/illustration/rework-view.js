@@ -10,14 +10,14 @@ export function reworkMarkup(){
             <div data-field="repairInputs" class="studio-stack">
                 <p data-field="repairMode" role="status"></p>
                 <canvas data-field="repairCanvas" aria-label="返工预览，红色表示局部选区"></canvas>
-                <p class="studio-note">已优先勾选重点问题。可以调整范围和要求，未勾选的意见不会加入提示词。</p>
+                <p class="studio-note">已优先勾选依据明确的重点问题。同一只手有多个选框时，先选能覆盖问题的最小范围。可以调整范围和要求，未勾选的意见不会加入提示词。</p>
                 <div data-field="repairIssues" class="studio-stack"></div>
                 <label class="studio-check"><input type="checkbox" data-field="repairFull">主动改为整图返工</label>
                 <label data-field="repairBorderRow">选区扩边
                     <select data-field="repairBorder"><option value="0">不扩边</option><option value="10">短边的 1%</option><option value="20">短边的 2%</option><option value="40">短边的 4%</option></select>
                 </label>
                 <label data-field="repairStrengthRow">局部改动强度
-                    <select data-field="repairStrength"><option value="0.35">轻微</option><option value="0.6">适中</option><option value="0.85">较强</option></select>
+                    <select data-field="repairStrength"><option value="0.35">轻微</option><option value="0.6">适中</option><option value="0.73">细节重画</option><option value="0.85">较强</option></select>
                 </label>
                 <label data-field="repairConsentRow" class="studio-check"><input type="checkbox" data-field="repairConsent">同意整图重画，其他细节也可能改变</label>
                 <label class="studio-check"><input type="checkbox" data-field="repairRecheck">保存后自动复查一次，发送新版和提示词</label>
@@ -82,7 +82,7 @@ export function createReworkView({host,field,connection,busy,execute,show,downlo
         f('BorderRow').hidden=!plan||!plan.boxes.length;
         f('Start').disabled=!picked.length||picked.some(i=>!i.suggestion);
         f('Mode').textContent=!plan?'没有选中问题。':local?
-            '局部修复 · '+picked.length+' 项 · 选区占 '+(plan.coverage*100).toFixed(1)+'%。红色以外保留原图。':
+            '局部修复 · '+picked.length+' 项 · 选区占 '+(plan.coverage*100).toFixed(1)+'%。红色以外保留原图。'+(config.imageProtocol==='nai'?'模型在边缘留出过渡区，合成只写入红色范围。':''):
             '整图返工 · '+plan.reason+'。按本张提示词重新生成，无法锁定其他区域。';
         if(local){
             ctx.fillStyle='rgba(238,40,75,.33)';ctx.strokeStyle='#d92544';ctx.lineWidth=2;
@@ -119,9 +119,11 @@ export function createReworkView({host,field,connection,busy,execute,show,downlo
             const box=document.createElement('div'),label=document.createElement('label');
             const input=document.createElement('input'),text=document.createElement('textarea');
             box.className='studio-card';label.className='studio-check';input.type='checkbox';
-            input.checked=issue.severity==='major';
+            input.checked=issue.severity==='major'&&issue.origin!=='uncertain';
             const subject=subjects[issue.category]||'其他';
-            label.append(input,(input.checked?'重点':'细节')+' · '+subject+'　'+issue.description);
+            const owner=Number.isInteger(issue.slot)?'人物 '+(issue.slot+1)+' · ':'';
+            const origin={prompt:'提示词偏差',pixels:'成图偏差',uncertain:'依据待核对'}[issue.origin]||'';
+            label.append(input,owner+(origin?origin+' · ':'')+(issue.severity==='major'?'重点':'细节')+' · '+subject+'　'+issue.description);
             text.rows=2;text.maxLength=1200;text.value=issue.suggestion;text.setAttribute('aria-label',subject+'修改要求');
             input.onchange=refresh;text.oninput=refresh;entries.push({issue,input,text});box.append(label,text);root.append(box);
         }
