@@ -90,7 +90,7 @@ export function normalizeExtractedStyle(raw) {
     const extracted = {};
     for (const field of STYLE_FIELDS) {
         const value = own(raw, field) ? raw[field] : undefined;
-        extracted[field] = readString(value, 340, field, true);
+        extracted[field] = readString(value, 1360, field, true);
     }
 
     for (const [key, fields, limit] of [
@@ -98,7 +98,7 @@ export function normalizeExtractedStyle(raw) {
         ['signature', REFERENCE_SIGNATURE_FIELDS, 300]
     ]) {
         if (!own(raw, key) || raw[key] === undefined) continue;
-        const values = readStringFields(raw[key], key, fields, limit);
+        const values = readStringFields(raw[key], key, fields, limit*4);
         if (Object.keys(values).length) extracted[key] = values;
     }
 

@@ -9,19 +9,22 @@ import {renderSceneStructure,normalizeSceneStructure} from './scene-structure.js
 export const SHOT_FIELDS = {framing:'景别', camera:'视角与机位', layout:'构图', focus:'视觉焦点', lighting:'光线'};
 export const SHOT_ROLE_FIELDS = {outfit:'这一幕的穿搭', pose:'动作与姿势', expression:'表情', gaze:'视线'};
 export const SHOT_ROLE_LIMITS = {outfit:1600,pose:1200,expression:280,gaze:280};
+// Writing targets remain concise. The editor and validator tolerate longer
+// unique descriptions without slicing an action, name or contact in half.
+export const shotCapacity=key=>(SHOT_ROLE_LIMITS[key]??280)*4;
 export const SHOT_ACTION_FIELDS = {action:'发起者动作', response:'接收者动作', object:'互动道具', contact:'接触点与道具位置'};
 export const SHOT_SIDES = {auto:'自动', left:'左', center:'中', right:'右'};
 export const SHOT_DEPTHS = {auto:'自动', foreground:'前景', midground:'中景', background:'后景'};
 
 const shotText = (value, max = 280) => typeof value === 'string' ? value.trim().replace(/\s+/g,' ').slice(0,max) : '';
 const shotFields = (value, fields) => Object.fromEntries(Object.keys(fields).map(key => {
-    const text=shotText(value?.[key],281);
-    if(text.length>280)throw Error(fields[key]+'超过 280 字符，请保留关键镜头或接触信息后重试。');
+    const text=typeof value?.[key]==='string'?value[key].trim().replace(/\s+/g,' '):'';
+    if(text.length>shotCapacity(key))throw Error(fields[key]+'异常冗长（'+text.length+' / '+shotCapacity(key)+' 字符），请在提示词设置中切换精简输入或精简该字段。');
     return [key,text];
 }));
 const shotOption = (value, choices) => Object.hasOwn(choices,value) ? value : 'auto';
 const roleFields = (role,index) => Object.fromEntries(Object.keys(SHOT_ROLE_FIELDS).map(key => {
-    const limit = SHOT_ROLE_LIMITS[key];
+    const limit = shotCapacity(key);
     const text = typeof role?.[key]==='string' ? role[key].trim().replace(/\s+/g,' ') : '';
     if (text.length>limit) {
         if(key==='pose')throw Error('第 '+(index+1)+' 个人物的动作与姿势超过 '+limit+' 字符（当前 '+text.length+' 字符）。请重新提取镜头，只保留这一刻的姿势、支撑与接触关系；无需缩短正文或角色档案。');

@@ -1,3 +1,4 @@
+import {continuityBook,storyCopy,freshProof} from './illustration/director.js';
 import {sizeReceipt} from './nai-edition.js';
 import {cropDetails} from './illustration/detail-zoom.js';
 import {auditComicDetails} from './api.js';
@@ -54,7 +55,7 @@ import {comicPanelOptions,comicSpec,comicFingerprint} from './comics.js';
 import {editionSettings} from './nai-edition.js';
 import {createComicView,generationBaseline} from './comic-view.js';
 import {createComicHistory} from './comic-history.js';
-import {SHOT_FIELDS, SHOT_ROLE_FIELDS, SHOT_ACTION_FIELDS, SHOT_SIDES, SHOT_DEPTHS, SHOT_ROLE_LIMITS, normalizeShot} from './shots.js';
+import {SHOT_FIELDS, SHOT_ROLE_FIELDS, SHOT_ACTION_FIELDS, SHOT_SIDES, SHOT_DEPTHS, shotCapacity, normalizeShot} from './shots.js';
 import {NAI_REFERENCE_DEFAULTS, prepareNaiPortrait,prepareNaiReference} from './nai-reference.js';
 import {archiveScope} from './identity.js';
 import {FANDOM_WORK_TYPES, adaptedDrawingCard, configuredFandomWorks, fandomCardKey, mergeFandomLooks, readDrawingCanon, readCanonReference, scopeFandom} from './fandom.js';
@@ -112,7 +113,8 @@ import {createWorkspaceLayout} from './workspace-layout.js';
 
 import {chooseNames,momentReceipt,momentLabel} from './moment.js';
 import {makeIllustrationStorage} from './illustration-store.js';
-import {archiveTransport} from './avs-text.js';
+import {createPromptLog} from './prompt-log.js';
+import {archiveTransport,avsTwin} from './avs-text.js';
 // Within one release, AVS update builds follow the base release. Ordinary
 // prereleases still sort below it. Build metadata does not affect order.
 export function compareStudioVersions(a, b) {
@@ -128,7 +130,7 @@ export function compareStudioVersions(a, b) {
 }
 export function installStudio(host, owner, kind, css) {
     const {document, Option, MutationObserver, Image, URL} = host;
-    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.10.5';
+    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.11.0';
     const existing = host[slot];
     if (existing) {
         const order = compareStudioVersions(version, existing.version);
@@ -220,7 +222,8 @@ export function installStudio(host, owner, kind, css) {
         viewportStyle.remove();
     });
     const id = 'avs-illustration-studio';
-    const defaults = {visionBase:'https://api.openai.com/v1', visionModel:'', naiBase:OFFICIAL_NAI,
+    const continuity=continuityBook();
+    const defaults = {naiDirector:'story',storyReview:'off',visionInput:'auto',visionFormat:'auto',visionBudget:'auto',visionBase:'https://api.openai.com/v1', visionModel:'', naiBase:OFFICIAL_NAI,
         comfyBase:'http://127.0.0.1:8188',comfyPromptMode:'tags',
         naiModel:MODELS[0], imageProvider:'official', otherProtocol:'openai', otherBase:'', otherModel:'', otherSize:'auto', otherReply:'default',
         grokBase:NATIVE_IMAGE_PROVIDERS.grok.base, grokModel:'grok-imagine-image-2.0', grokAspect:'2:3', grokResolution:'1K', grokQuality:'auto',
@@ -255,10 +258,11 @@ export function installStudio(host, owner, kind, css) {
     let briefSource, briefRetry;
     let lastNaiPortrait, draftStyle, draftReference, draftUserDirected = false, artistDraftTemplate, qualityTouched=false;
     let artistDraftImportedRecipe,artistImportBatch,artistImportIndex=0,artistImportEpoch=0;
-    let draftSceneStructure,draftSceneStructureKey,draftNaiOrder,draftPromptFit,draftFrameCheck;
+    let draftProof,draftSceneStructure,draftSceneStructureKey,draftNaiOrder,draftPromptFit,draftFrameCheck;
     const thumbnailUrls = [];
     const roleBindings = new WeakMap();
     const requestLog = {};
+    const promptLog=createPromptLog(key=>field(key));
     let fandomFormCard,styleProfiles,workQueue,queueView,automatic,storageView,comfyProfiles,vibeStore,vibeView,imageEditor,inlineTools;
     let applyingProfile=false;
     let editionView,endfield,naiTrials,referenceStyleTests,comfyParameters,activeNaiAdvancedModel,lastNaiParameterDecision;
@@ -417,7 +421,7 @@ export function installStudio(host, owner, kind, css) {
         connection:()=>{
             const visionBase=text('visionBase'),visionKey=text('visionKey'),visionModel=text('visionModel');
             if(visionBase)endpoint(visionBase,'/chat/completions');
-            return {visionBase,visionKey,visionModel};
+            return {visionBase,visionKey,visionModel,visionBudget:text('visionBudget'),visionFormat:text('visionFormat'),storyReview:text('storyReview')};
         },
         analyze:async(config,blob,brief,signal,valid,protocol)=>{
             const pixels=await raster(blob,2560);
@@ -531,14 +535,16 @@ export function installStudio(host, owner, kind, css) {
     function openPreparation(issue) {
         const page=issue?.page??'settings';
         if(page!==activePage)go(page);
-        if(issue?.message&&page==='settings')setStatus(issue.message,'warning');
+        if(issue?.message&&(page==='settings'||page==='styles'))setStatus(issue.message,'warning');
         let target=issue?.field&&field(issue.field);
         if(issue?.field==='comicManualInputs'){
             const inputs=[...target.querySelectorAll('textarea')];
             target=inputs.find(input=>!input.value.trim())??inputs[0]??target;
         }
         if(target){for(let parent=target.parentElement;parent&&parent!==dialog;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
-            target.scrollIntoView?.({block:'center'});if(target.type!=='hidden')target.focus?.({preventScroll:true});}
+            target.scrollIntoView?.({block:'center'});if(target.type!=='hidden')target.focus?.({preventScroll:true});
+            if(Number.isInteger(issue.position))target.setSelectionRange?.(issue.position,issue.position+2);
+        }
     }
     function context() {
         const current = host.SillyTavern?.getContext?.();
@@ -836,6 +842,10 @@ export function installStudio(host, owner, kind, css) {
                 JSON.stringify(requestPreview(body,secrets),null,2).slice(0,120000);
             showRequestPreview();
         };
+        connection.onRequest.startPrompt=(...args)=>{
+            if(disposed||traceScope!==archiveScope(context()))return;
+            return promptLog.start(...args);
+        };
         connection.imageProtocol = other?text('otherProtocol') || 'openai':currentProtocol();
         connection.artistString = currentArtist();
         const imageKind = connection.imageProtocol==='comfy' || nativeProtocols.includes(connection.imageProtocol) ?
@@ -1064,7 +1074,7 @@ export function installStudio(host, owner, kind, css) {
         field('applyStyleGroup').hidden = !!artist;
         field('quality').disabled=!!job || !!artist;
         if(field('artistAdaptScene'))field('artistAdaptScene').hidden=!artist || protocol!=='nai';
-        const templateState=artist && artistTemplateStatus({...artist,mode:artist.mode==='raw'?'raw':'adaptive'});
+        const templateState=artist && artistTemplateStatus({...artist,mode:artistEditorAdaptive(artist)?'adaptive':'raw'});
         note.textContent = (templateState==='raw' ? '使用原串，旧画面内容会保留。' :
             templateState==='ready' ? '固定画风已锁定，人物与场景随正文替换。' :
             templateState==='review' ? '有画师串片段需要检查，尚未用于出图。' : '首次使用将自动分析画师串中的画风与旧画面。') +
@@ -1100,10 +1110,10 @@ export function installStudio(host, owner, kind, css) {
     }
     function sameArtistText(a,b) {
         return !!a && !!b && a.positive===b.positive && (a.negative || '')===(b.negative || '') &&
-            (a.mode==='raw')===(b.mode==='raw');
+            artistEditorAdaptive(a)===artistEditorAdaptive(b);
     }
     function showArtistTemplate(artist) {
-        const value=artist && {...artist,mode:artist.mode==='raw'?'raw':'adaptive'};
+        const value=artist && {...artist,mode:artistEditorAdaptive(artist)?'adaptive':'raw'};
         const state=value ? artistTemplateStatus(value) : 'pending';
         const status=field('artistTemplateStatus'), details=field('artistTemplateDetails'), rows=field('artistTemplateParts');
         rows.replaceChildren();
@@ -1169,7 +1179,10 @@ export function installStudio(host, owner, kind, css) {
                 if(!field('artistPositive').value.trim())showArtistEditor(style?.artist?.id || currentArtist()?.id);
                 const editor=dialog.querySelector('[data-panel="artist-editor"]');
                 if(editor)editor.open=true;
-                field('artistPositive').focus();
+                const problem=field(error.field||'artistPositive');
+                problem.closest('details')?.setAttribute('open','');
+                problem.focus();
+                if(Number.isInteger(error.position))problem.setSelectionRange?.(error.position,error.position+2);
             }
             throw error;
         }
@@ -1179,7 +1192,7 @@ export function installStudio(host, owner, kind, css) {
         requireCreationArtist(connection,reference);
         connection.referenceStyle=!!reference?.reference && !artist;
         if (!artist) { delete connection.artistString;await prepareEmbeddedReference(reference,connection,signal);return; }
-        let prepared={...artist,mode:artist.mode==='raw'?'raw':'adaptive'};
+        let prepared={...artist,mode:artistEditorAdaptive(artist)?'adaptive':'raw'};
         if(artistTemplateStatus(prepared)==='pending' && existing?.id===artist.id && sameArtistText(existing,artist) &&
             existing.mode===prepared.mode && artistTemplateStatus(existing)==='ready')prepared=existing;
         if (artistTemplateStatus(prepared)==='pending') {
@@ -1282,6 +1295,20 @@ export function installStudio(host, owner, kind, css) {
         // Validate every row and parameter proposal before touching saved settings.
         const proposed=entries.map((entry,index)=>({ ...artistEditorEntry({...entry.artist,adaptive:entry.artist.mode==='adaptive',
             importedRecipe:entry.recipe??entry.artist.importedRecipe},'导入画师串 '+(index+1)),id:index===0 && existing?existing.id:findArtist(entry.savedId)?.id ?? uniqueId()}));
+        if(artistImportConnection().imageProtocol==='nai'){
+            for (const [i,row] of proposed.entries()) {
+                try {artistTemplateInput(row);}
+                catch(error){
+                    if(proposed.length===1 && error.field){
+                        const input=field(error.field);
+                        input.value=error.field==='artistNegative'?row.negative:row.positive;
+                        input.closest('details')?.setAttribute('open','');
+                        input.focus();input.setSelectionRange(error.position,error.position+2);
+                    }
+                    throw Error((proposed.length>1?'第 '+(i+1)+' 条 · ':'')+error.message);
+                }
+            }
+        }
         const selected=proposed[selectedIndex]??proposed[0],applied=importedArtistProposal(selected);
         if(new Set(proposed.map(row=>row.id)).size!==proposed.length)throw Error('导入列表存在重复的已保存条目，请重新导入。');
         const replacements=new Map(proposed.map(row=>[row.id,row]));
@@ -2442,6 +2469,10 @@ export function installStudio(host, owner, kind, css) {
         if(!Object.hasOwn(STUDIO_PAGES,page))page='draw';
         dialog.avsJourney?.leave(activePage,page);
         dialog.dataset.activePage=page;
+        if(page==='settings'){
+            const note=field('avsTwinInfo'),twin=avsTwin.status(host);
+            if(note){note.hidden=!twin;note.textContent=twin?.notice||'';}
+        }
         if(page!==activePage&&!job)field('status').textContent='';
         const enteringComic = page === 'comic' && activePage !== 'comic';
         activePage = page;
@@ -2578,7 +2609,7 @@ export function installStudio(host, owner, kind, css) {
         input.dataset.lock = '';
         input.disabled = !!job;
         if (options) input.replaceChildren(...Object.entries(options).map(([id,title]) => new Option(title,id)));
-        else input.maxLength = SHOT_ROLE_LIMITS[key] ?? 280;
+        else input.maxLength = shotCapacity(key);
         input.value = value ?? '';
         wrapper.append(input);
         container.append(wrapper);
@@ -2678,7 +2709,7 @@ export function installStudio(host, owner, kind, css) {
         if (job) for (const node of card.querySelectorAll('[data-lock]')) node.disabled = true;
     }
     function setDraft(plan, source = null, applyStyle = true, savedStyle, savedReference) {
-        draftSceneStructure=undefined;draftSceneStructureKey=undefined;draftNaiOrder=undefined;draftPromptFit=undefined;draftFrameCheck=undefined;
+        draftProof=undefined;draftSceneStructure=undefined;draftSceneStructureKey=undefined;draftNaiOrder=undefined;draftPromptFit=undefined;draftFrameCheck=undefined;
         draftAnchor = source;
         draftStyle = savedStyle ? structuredClone(savedStyle) : undefined;
         draftReference = savedReference && (savedReference.history || savedStyle?.reference) ? structuredClone(savedReference) : undefined;
@@ -2695,6 +2726,7 @@ export function installStudio(host, owner, kind, css) {
         for (const role of plan.characters) addRole(role);
         showShot(plan);
         draftSceneStructureKey=scenePlanKey(getDraft());
+        draftProof=freshProof(plan)?structuredClone(plan.proof):undefined;
         draftSceneStructure=plan.sceneStructure ? structuredClone(plan.sceneStructure) : undefined;
         field('sceneStructureBox').hidden=!draftSceneStructure;
         field('sceneStructureSummary').textContent=sceneStructureSummary(plan);
@@ -2720,7 +2752,10 @@ export function installStudio(host, owner, kind, css) {
         }).filter(role => role.positive || role.negative);
         if (characters.some(role => !role.positive)) throw Error('有人物分栏只填了负面词，请补上人物正面词。');
         const draft = {base:text('positive'),negative:text('negative'),characters,...(draftUserDirected && {userDirected:true}),...(draftNaiOrder&&{naiOrder:draftNaiOrder}),...(draftPromptFit&&{promptFit:draftPromptFit}),...(draftFrameCheck&&{frameCheck:draftFrameCheck})};
-        if (field('shotDetails').hidden) return draft;
+        if (field('shotDetails').hidden){
+            if(draftProof&&freshProof({...draft,proof:draftProof}))draft.proof=structuredClone(draftProof);
+            return draft;
+        }
         const ids = new Set(characters.map(role => role.id).filter(Boolean));
         let number = 1;
         for (const role of characters) {
@@ -2732,7 +2767,11 @@ export function installStudio(host, owner, kind, css) {
         const shot = shotInputs(field('shotFields'));
         const interactions = Array.from(field('shotActions').children).filter(row => !row.hidden).map(shotInputs);
         const current={...draft,...normalizeShot({shot,interactions,characters},characters)};
-        if(draftSceneStructure && scenePlanKey(current)===draftSceneStructureKey) return {...current,sceneStructure:structuredClone(draftSceneStructure)};
+        if(scenePlanKey(current)===draftSceneStructureKey){
+            if(draftSceneStructure)current.sceneStructure=structuredClone(draftSceneStructure);
+            if(draftProof&&freshProof({...current,proof:draftProof}))current.proof=structuredClone(draftProof);
+            return current;
+        }
         if(draftSceneStructure)field('sceneStructureNote').textContent='你已修改画面或动作，旧自动关系已停用；本轮按当前填写的内容生成。重新提取草稿可更新关系。';
         return current;
     }
@@ -3476,6 +3515,7 @@ export function installStudio(host, owner, kind, css) {
         const form = body instanceof FormData;
         const naiSize=protocol==='nai'?sizeReceipt(request,img.naturalWidth,img.naturalHeight):undefined;
         if(naiSize?.warning)notify(naiSize.warning,'warning');
+        if(protocol==='nai'&&request.storyNote)continuity.remember(archiveScope(context()),plan,request);
         const result = {date:Date.now(),model,naiModel:connection.naiModel,styleName:style?.name,...(naiSize?{naiSize}:{}),
             ...(request.naiEdition?{naiEdition:{kind:request.naiEdition.kind,ink:request.naiEdition.ink,changed:request.naiEdition.changed,notes:request.naiEdition.notes}}:{}),...(request.promptReview?{promptReview:structuredClone(request.promptReview)}:{}),
             ...(protocol==='nai' && request.naiImportedQuality?{naiImportedQuality:structuredClone(request.naiImportedQuality)}:{}),
@@ -3991,6 +4031,7 @@ export function installStudio(host, owner, kind, css) {
             signal?.throwIfAborted();
         }
         let request=makeImageRequest(connection,plan,style,draw,references,reference);
+        continuity.compare(archiveScope(context()),plan,request);
         if(request.naiParameterDecision && typeof syncNaiAdjustmentUI==='function') {lastNaiParameterDecision=request.naiParameterDecision;syncNaiAdjustmentUI();}
         if (style?.artist) return request;
         connection.naiPreciseReferenceActive=!!(request.body?.parameters?.director_reference_images?.length || request.body?.parameters?.director_reference_images_cached?.length);
@@ -4471,7 +4512,7 @@ export function installStudio(host, owner, kind, css) {
         const current=()=>{
             if(!valid()||!selected())return false;
             const active=redrawConnection(row);
-            return sameRoute(active,config)&&['visionBase','visionModel','visionKey'].every(k=>active[k]===config[k]);
+            return sameRoute(active,config)&&['visionBase','visionModel','visionKey','storyReview'].every(k=>active[k]===config[k]);
         };
         const assertCurrent=()=>{signal.throwIfAborted();if(!current())throw Error('原图、报告或线路已变化。');};
         const verifySource=async()=>{
@@ -4819,6 +4860,19 @@ export function installStudio(host, owner, kind, css) {
             field(name).onchange=()=>{(settings().knowledgeSettings ??= {})[key]=checked(name);save();};
         }
         showTaskPreset();
+        promptLog.draw();
+        field('clearPromptLog').onclick=()=>promptLog.clear();
+        field('copyPromptLog').onclick=async()=>{
+            const report=promptLog.view();
+            if(!report)return setStatus('当前没有提示词运行记录。','info');
+            try{
+                await host.navigator.clipboard.writeText(report);
+                setStatus('已复制提示词运行记录。','success');
+            }catch{
+                field('promptLog').focus();field('promptLog').select();
+                setStatus('已选中记录，可长按复制。','info');
+            }
+        };
         field('requestStage').onchange = showRequestPreview;
         showRequestPreview();
         action('taskPresetSave',()=>{
@@ -4927,6 +4981,14 @@ export function installStudio(host, owner, kind, css) {
         action('naiAdvancedApply',applyNaiAdvancedFields);
         action('naiAdvancedReset',()=>{storeNaiAdvanced({});setStatus('已恢复本型号高级参数默认值。');});
         for(const name of ['naiNoiseSchedule','naiDecrisper','naiBrownian','naiEulerBug','naiUseOrder','naiSkipCfgSigma','naiExtraJson'])field(name).oninput=()=>{field('naiAdvancedStatus').textContent='高级参数有未应用修改，请点击“应用高级参数”。';};
+        action('artistStoryCopy',()=>{
+            const original=artistEditorValue();
+            const positive=storyCopy(original.positive);
+            if(!positive)throw Error('移除固定镜头词后没有剩余正面词。');
+            if(positive===original.positive.trim())throw Error('未找到可独立移除的平视、正视、简洁背景或景深词。权重组保持不变。');
+            showArtistEditor('',{name:('剧情 · '+original.name).slice(0,field('artistName').maxLength),positive,negative:original.negative,mode:'raw'});
+            notify('已在新建栏生成副本。请检查后保存，原串仍保留。','info');
+        });
         action('artistAdaptScene',()=>run(async signal=>{
             field('artistAdaptive').checked=true;saveArtist(!!editedArtist());
             await analyzeArtistEditor(signal);
@@ -5372,6 +5434,7 @@ export function installStudio(host, owner, kind, css) {
                     if(field('imageLibrary').open)field('imageLibrary').close();
                     comicHistory.close();
                     void illustrationStore.render();
+                    promptLog.clear();
                     delete requestLog.vision;
                     delete requestLog.image;
                     showRequestPreview();
@@ -5470,6 +5533,7 @@ export function installStudio(host, owner, kind, css) {
         close() { if (dialog?.open) dialog.close(); },
         dispose() {
             if (disposed) return;
+            if(dialog)promptLog.clear();
             disposed = true; if(dialog)rework.dispose(); reviews.dispose(); navigation?.reset(); job?.abort('user'); observer?.disconnect(); workspaceLayout.dispose();feedback.dispose();portraitView.dispose();recent.dispose();stylePicker.clear();promptReview.dispose();
             for (const remove of listeners) remove();
             if (previewUrl) URL.revokeObjectURL(previewUrl);

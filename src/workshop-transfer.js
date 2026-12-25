@@ -20,7 +20,7 @@ const arrays=new Set(['baiPacks','styles','artistStrings','drawingPresets','expe
 const maps=new Set(['baiTaskMap','baiPreferred','artistByProtocol','styleBindings','styleProfileByCard','identityBindings','fandomByCard','recipeAccents','taskPresets','naiAdvancedByModel']);
 const settingsKeys=new Set([
     'baiPacks','baiPreferred','baiPreferences','baiActive','baiTaskMap','baiChannel',
-    'analysisQuality','minimaxLegacyFit','visionBase','visionModel','naiBase','naiModel','comfyBase','comfyPromptMode','imageProvider','otherProtocol','otherBase','otherModel','otherSize','otherReply',
+    'analysisQuality','naiDirector','visionInput','visionFormat','visionBudget','minimaxLegacyFit','visionBase','visionModel','naiBase','naiModel','comfyBase','comfyPromptMode','imageProvider','otherProtocol','otherBase','otherModel','otherSize','otherReply',
     'geminiTransport','grokBase','grokModel','grokAspect','grokResolution','grokQuality','geminiBase','geminiModel','geminiAspect','geminiResolution',
     'seedreamBase','seedreamModel','seedreamAspect','seedreamResolution','seedreamWatermark','qwenBase','qwenModel','qwenAspect','qwenResolution',
     'minimaxBase','minimaxModel','minimaxAspect','minimaxResolution','minimaxWatermark',

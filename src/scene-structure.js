@@ -1,7 +1,17 @@
 /** Compact scene facts shared by every style and image-provider path.
  * Validation checks the data contract and explicit references, not physical truth.
  */
-export const SCENE_STRUCTURE_LIMITS = Object.freeze({objects:8,poses:22,relations:12,mustShow:6,totalText:6000});
+export const SCENE_STRUCTURE_LIMITS = Object.freeze({objects:8,poses:22,relations:12,mustShow:6,totalText:24000});
+
+export const SCENE_STRUCTURE_SCHEMA =
+    'Schema: "sceneStructure":{"intent":"character|action|environment|object|balanced","moment":"one visible instant",' +
+    '"environment":"visible setting structure","scale":"important relative scale","clearance":"visible spacing where relevant",' +
+    '"objects":[{"id":"o1","description":"short identifiable object phrase","placement":"","state":"","sizeRelation":""}],' +
+    '"poses":[{"actor":"p1","phase":"","orientation":"","limbs":"","support":"","visibility":""}],' +
+    '"relations":[{"actor":"p1","target":"o1","kind":"contact|support|occlusion|relative|scale","detail":"specific visible relationship"}],' +
+    '"mustShow":["key visible feature"]}. Use empty strings and empty arrays where not applicable. ' +
+    'At most 8 objects, 22 poses (one per character), 12 relations and 6 mustShow items; do not repeat information across fields. ' +
+    'Return the planned facts only, not your deliberation or a claim that geometry has been verified.';
 
 export const SCENE_STRUCTURE_INSTRUCTION =
     'Also return sceneStructure, a compact account of the SAME visible instant, separate from visual style. ' +
@@ -18,14 +28,7 @@ export const SCENE_STRUCTURE_INSTRUCTION =
     'Select a camera that accommodates those requirements and the actual supplied canvas; do not combine mutually exclusive close and full-scene framing. ' +
     'Use concise English phrases, no artist names, quality terms, rendering instructions or competing art direction. ' +
     'Each field has a capacity, not a target length: keep the entire structure brief, especially for NovelAI. ' +
-    'Schema: "sceneStructure":{"intent":"character|action|environment|object|balanced","moment":"one visible instant",' +
-    '"environment":"visible setting structure","scale":"important relative scale","clearance":"visible spacing where relevant",' +
-    '"objects":[{"id":"o1","description":"short identifiable object phrase","placement":"","state":"","sizeRelation":""}],' +
-    '"poses":[{"actor":"p1","phase":"","orientation":"","limbs":"","support":"","visibility":""}],' +
-    '"relations":[{"actor":"p1","target":"o1","kind":"contact|support|occlusion|relative|scale","detail":"specific visible relationship"}],' +
-    '"mustShow":["key visible feature"]}. Use empty strings and empty arrays where not applicable. ' +
-    'At most 8 objects, 22 poses (one per character), 12 relations and 6 mustShow items; do not repeat information across fields. ' +
-    'Return the planned facts only, not your deliberation or a claim that geometry has been verified.';
+    SCENE_STRUCTURE_SCHEMA;
 
 const intents = new Set(['character','action','environment','object','balanced']);
 const relationKinds = new Set(['contact','support','occlusion','relative','scale']);
@@ -42,7 +45,7 @@ function text(value,max,label) {
     if (value === undefined) return '';
     if (typeof value !== 'string') invalid(label+'须为文字。');
     const clean=value.trim().replace(/\s+/g,' ');
-    if (clean.length>max) invalid(label+'超过 '+max+' 字符，请保留关键空间和动作信息后重试。');
+    if (clean.length>max*4) invalid(label+'异常冗长（'+clean.length+' / '+(max*4)+' 字符），请精简该项后重试。');
     return clean;
 }
 function texts(value,fields,label) {

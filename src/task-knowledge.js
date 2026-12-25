@@ -39,7 +39,7 @@ export function buildTaskKnowledge(config={},task,content) {
             ids.push('scene-aesthetics');
         }
     }
-    const modules=[...new Set(ids)].map(id=>{
+    const modules=[...new Set(ids)].filter(id=>config.visionInput!=='compact'||(observation?!id.endsWith('-example'):['foundation','scene-aesthetics'].includes(id))).map(id=>{
         const module=catalog.get(id);
         if(!module)throw Error('视觉知识模块缺失：'+id);
         return module;
