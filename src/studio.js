@@ -75,7 +75,7 @@ import {decodeArtistImport,encodeArtistRecipe} from './artist-import.js';
 import {materializeArtistImport,normalizeImportedRecipe} from './artist-import-state.js';
 import {artistEditorEntry,artistEditorAdaptive} from './artist-editor-state.js';
 import {assertNaiArtist,isNaiArtistRequired} from './nai-artist-policy.js';
-import {artistTemplateInput, artistTemplateStatus, setArtistTemplatePart} from './artist-template.js';
+import {artistNotationDetails, artistTemplateInput, artistTemplateStatus, setArtistTemplatePart} from './artist-template.js';
 import {readImageMetadata} from './image-metadata.js';
 import {createEmbeddedStyleView} from './embedded-style-view.js';
 import {importComfyWorkflow, comfyWorkflowChoices, comfySeedBinding, validateComfyWorkflow, testComfyConnection, checkComfyWorkflow, inspectComfyServer} from './comfyui.js';
@@ -130,7 +130,7 @@ export function compareStudioVersions(a, b) {
 }
 export function installStudio(host, owner, kind, css) {
     const {document, Option, MutationObserver, Image, URL} = host;
-    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.11.0';
+    const slot = '__AVS_ILLUSTRATION_STUDIO__', legacy = '__AVS_VISUAL_WORKSHOP_R2__', version = '1.11.1';
     const existing = host[slot];
     if (existing) {
         const order = compareStudioVersions(version, existing.version);
@@ -1289,7 +1289,7 @@ export function installStudio(host, owner, kind, css) {
         } else messages.push('仅含提示词，未读取到可绑定的 NovelAI 参数；不会补造来源参数。');
         field('artistImportStatus').textContent=[...new Set(messages)].join('\n');
     }
-    function commitArtistEntries(entries,selectedIndex,{replace=false}={}) {
+    function commitArtistEntries(entries,selectedIndex,{replace=false,sealed=[]}={}) {
         const existing=replace?editedArtist():null;
         if(replace && (!existing || entries.length!==1))throw Error('请先选择要更新的画师串。');
         // Validate every row and parameter proposal before touching saved settings.
@@ -1334,12 +1334,16 @@ export function installStudio(host, owner, kind, css) {
         save();syncArtistChoice();showArtistEditor(selected.id,undefined,{keepImport:true});syncNaiAdjustmentUI();
         if(!applyingProfile)void styleProfiles?.selectionChanged();
         setStatus((existing?'已更新并启用':'已保存 '+proposed.length+' 条并启用')+'「'+selected.name+'」。'+
+            (sealed.length?'已为'+sealed.join('和')+'末尾的单个加权标签补齐 ::。':'')+
             (selected.importedRecipe?'来源参数与未采用字段均已随串保存，请查看导入结果。':''));
     }
     function saveArtist(replace) {
         const artist=artistEditorValue();
+        const sealed=[['artistPositive','正面'],['artistNegative','负面']]
+            .filter(([key])=>artistNotationDetails(field(key).value).closed)
+            .map(([,label])=>label);
         const savedId=artistImportBatch?.entries[artistImportIndex]?.savedId;
-        commitArtistEntries([{artist,...(savedId?{savedId}:{})}],0,{replace});
+        commitArtistEntries([{artist,...(savedId?{savedId}:{})}],0,{replace, sealed});
     }
     function rememberArtistImportDraft() {
         if(!artistImportBatch)return;
