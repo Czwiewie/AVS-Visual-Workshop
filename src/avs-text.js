@@ -1,4 +1,4 @@
-// AVS V4.7.3 / Workshop R1.11.0. Per-dispatch detection on the existing
+// AVS V4.7.3 / Workshop R1.11.1. Per-dispatch detection on the existing
 // host fetch chain. Never install a hook, call a private delegate or replay.
 const avsTwin = (()=>{
   function status(host){

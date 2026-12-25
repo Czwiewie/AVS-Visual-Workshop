@@ -17,7 +17,11 @@ const WEIGHT_PREFIX = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 
 // Pasted notation only. Do not round weights, re-order tags or split artist aliases.
 export function artistNotation(text) {
-    if(typeof text!=='string')return text;
+    return artistNotationDetails(text).value;
+}
+
+export function artistNotationDetails(text) {
+    if(typeof text!=='string')return {value:text,closed:false};
     let s=text.replace(/[\u200b\ufeff\u2060]/g,'')
         .replace(/^\s*\x60\x60\x60(?:txt|text|plaintext|nai|prompt)?[ \t]*\r?\n([\s\S]*?)\r?\n\x60\x60\x60\s*$/i,'$1')
         .replace(/^\s*\x60([^\x60\n]+)\x60\s*$/,'$1')
@@ -30,7 +34,32 @@ export function artistNotation(text) {
     // A reset immediately after an already closed weight at the final tag
     // cannot open a new weight. Repair only this unambiguous paste artifact.
     const repaired=s.replace(/(::\s*[,，]\s*)::(?=\s*[a-z][^:,\n，{}\[\]]*$)/i,'$1');
-    return repaired===s?s:repaired.replace(/\bsimple backfround\b\s*$/i,'simple background');
+    s=repaired===s?s:repaired.replace(/\bsimple backfround\b\s*$/i,'simple background');
+    const value=closeFinalWeight(s);
+    return {value,closed:value!==s};
+}
+
+// A style is followed by scene tags during composition. Seal only a single,
+// unambiguous last tag, never a multi-tag group or a literal Text: caption.
+function closeFinalWeight(source) {
+    const head=source.trimEnd().replace(/[,，;；]$/u,'').trimEnd();
+    const stop=head.length;
+    const at=head.lastIndexOf('::');
+    if (at<1 || at+2===stop) return source;
+    const body=head.slice(at+2).replace(/^[ \t]+/,'');
+    if (!/^(?:artist:[ \t]*)?[\p{L}\p{N}_][\p{L}\p{N}\p{M}_() &'’+\-~\t]*$/iu.test(body)) return source;
+    const prefix=head.slice(0,at);
+    const boundary=Math.max(...[',','，',';','；','\r','\n'].map(mark=>prefix.lastIndexOf(mark)))+1;
+    const number=prefix.slice(boundary).trimStart();
+    if (!WEIGHT_PREFIX.test(number) || !Number.isFinite(Number(number))) return source;
+    if (prefix[boundary-2]==='\\' || /(?:^|[\s,，;；])text\s*:/i.test(prefix)) return source;
+    // A malformed prefix, or a weight already open before this tag, must still
+    // be reported by normal validation. Only accept a top-level final opener.
+    try {
+        const atoms=splitAtoms(head+'::','positive');
+        if (atoms.at(-1)?.start!==boundary) return source;
+    } catch { return source; }
+    return head+'::'+source.slice(stop);
 }
 
 function sources(artist) {
@@ -105,7 +134,7 @@ function splitAtoms(value, field) {
             boundary=i+1;
         }
     }
-    if (stack.length) {position=stack.at(-1).position;fail(stack.at(-1).kind==='weight' ? '加权组缺少结尾的 ::' : '括号 '+stack.at(-1).char+' 未闭合');}
+    if (stack.length) {position=stack.at(-1).position;fail(stack.at(-1).kind==='weight' ? '加权组缺少结尾的 ::，请在希望加权的最后一个词后补上 ::' : '括号 '+stack.at(-1).char+' 未闭合');}
     push(value.length);
     return atoms;
 }
